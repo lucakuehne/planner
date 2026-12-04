@@ -1,0 +1,208 @@
+# Release: prüfen → Image bauen → Stack im Branch «deploy» festschreiben.
+#
+# Portainer zieht ausschliesslich den Branch «deploy» (docker-compose.yml).
+# Der wird erst geschrieben, wenn das Image mit genau diesem Tag in ghcr.io
+# liegt — Portainer sieht nie einen Tag, den es nicht gibt.
+# Rollback: den letzten Commit im Branch «deploy» zurücknehmen.
+# Ausführlich: docs/betrieb.md.
+
+name: Release
+
+on:
+  push:
+    branches: [main]
+    # Reine Doku-Änderungen bauen kein neues Image und starten die App nicht
+    # neu. Ein manueller Lauf bleibt jederzeit möglich.
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+  # Manuell nur auf main wirksam: Image und deploy prüfen github.ref.
+  workflow_dispatch:
+
+# Läufe nacheinander, nie parallel. Dazu prüft der Job «deploy», ob sein
+# Commit noch der neueste auf main ist — sonst schreibt er nichts. So kann
+# auch ein später wiederholter alter Lauf den Stand nicht zurückdrehen.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '24'
+
+jobs:
+  check:
+    name: Prüfen
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Nur für den OpenAPI-Export und die Konfigurationsprüfung; der
+      # Export braucht keine Datenbank. Kein echter Schlüssel im CI.
+      DATABASE_URL: postgres://ci:ci@127.0.0.1:1/ci
+      PUBLIC_BASE_URL: http://localhost:5173
+      JWT_ACCESS_SECRET: ci-nur-fuer-den-openapi-export-a
+      JWT_REFRESH_SECRET: ci-nur-fuer-den-openapi-export-b
+      ANTHROPIC_API_KEY: ''
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Abhängigkeiten
+        run: pnpm install --frozen-lockfile
+
+      - name: shared bauen
+        run: pnpm --filter @planner/shared build
+
+      - name: API-Vertrag erzeugen
+        run: pnpm api:generate
+
+      - name: Typprüfung
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Unit-Tests
+        run: pnpm test
+
+      # Testcontainers startet PostgreSQL im Docker des Runners.
+      - name: API-Integrationstests
+        run: pnpm test:api
+
+  image:
+    name: Image bauen
+    needs: check
+    # Ein manueller Lauf auf einem anderen Branch prüft nur, er baut nichts.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.names.outputs.image }}
+      tag: ${{ steps.names.outputs.tag }}
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Namen bestimmen
+        id: names
+        run: |
+          # ghcr.io verlangt Kleinbuchstaben.
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Bauen und pushen
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ steps.names.outputs.image }}:${{ steps.names.outputs.tag }}
+            ${{ steps.names.outputs.image }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.title=Planner
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+
+  deploy:
+    name: Stack festschreiben
+    needs: image
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Branch «deploy» aktualisieren
+        env:
+          IMAGE: ${{ needs.image.outputs.image }}
+          TAG: ${{ needs.image.outputs.tag }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+          # Nur der neueste Stand von main darf ausgerollt werden. Ist main
+          # inzwischen weiter (neuerer Lauf wartet oder lief schon), nichts
+          # schreiben — sonst dreht z. B. ein wiederholter alter Lauf zurück.
+          HEAD_MAIN="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ "$HEAD_MAIN" != "$GITHUB_SHA" ]; then
+            echo "::notice::main steht inzwischen auf ${HEAD_MAIN::7}; ${TAG} wird nicht ausgerollt."
+            exit 0
+          fi
+
+          WT="$(mktemp -d)"
+          if git ls-remote --exit-code --heads origin deploy >/dev/null; then
+            git fetch --depth=1 origin deploy
+            git worktree add -B deploy "$WT" FETCH_HEAD
+          else
+            # Erster Lauf: verwaister Branch ohne Verlauf von main.
+            git worktree add --detach "$WT"
+            git -C "$WT" checkout --orphan deploy
+            git -C "$WT" rm -rf --quiet .
+          fi
+
+          # Erzeugt docker-compose.yml und docker-compose.proxy-netz.yml und
+          # bricht ab, wenn die Vorlage nicht mehr passt.
+          sh ops/deploy/render.sh "${IMAGE}:${TAG}" "$WT"
+
+          # Beide Varianten müssen sich auflösen lassen (Dummy-Werte nur für
+          # die Prüfung).
+          for file in docker-compose.yml docker-compose.proxy-netz.yml; do
+            POSTGRES_PASSWORD=x PUBLIC_BASE_URL=https://x.invalid \
+            JWT_ACCESS_SECRET=x JWT_REFRESH_SECRET=x PROXY_NETWORK=x \
+              docker compose -f "$WT/$file" config --quiet
+          done
+
+          cat > "$WT/README.md" <<EOF
+          # Planner – Deploy-Branch
+
+          Automatisch geschrieben von \`.github/workflows/release.yml\`. Nicht von Hand ändern.
+
+          - Image: \`${IMAGE}:${TAG}\`
+          - Digest: \`${DIGEST}\`
+          - Quelle: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}
+
+          Portainer zieht eine der beiden Dateien aus diesem Branch:
+
+          - \`docker-compose.yml\`: Reverse Proxy direkt auf dem Host, App auf einem Host-Port.
+          - \`docker-compose.proxy-netz.yml\`: Reverse Proxy als Container, App in dessen Netz.
+
+          Rollback: den letzten Commit hier mit \`git revert\` zurücknehmen und pushen
+          (gilt bis zum nächsten Push auf main). Anleitung: \`docs/betrieb.md\` auf main.
+          EOF
+
+          cd "$WT"
+          git add docker-compose.yml docker-compose.proxy-netz.yml README.md
+          if git diff --cached --quiet; then
+            echo "Keine Änderung – deploy ist bereits auf ${TAG}."
+            exit 0
+          fi
+          git commit --quiet -m "Deploy ${TAG}" -m "Quelle: ${GITHUB_SHA}" -m "Image: ${IMAGE}:${TAG}@${DIGEST}"
+          git push origin deploy

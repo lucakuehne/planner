@@ -1,0 +1,51 @@
+{
+  "name": "planner",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @planner/shared build && pnpm -r --parallel dev",
+    "build": "pnpm --filter @planner/shared build && pnpm --filter @planner/backend build && pnpm --filter @planner/frontend build",
+    "test": "pnpm -r --filter \"./{shared,backend,frontend}\" test",
+    "test:api": "pnpm --filter @planner/backend test:api",
+    "test:e2e": "pnpm --filter @planner/frontend test:e2e",
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "pnpm -r typecheck",
+    "db:migrate": "pnpm --filter @planner/backend db:migrate",
+    "db:revert": "pnpm --filter @planner/backend db:revert",
+    "db:generate": "pnpm --filter @planner/backend db:generate",
+    "db:seed": "pnpm --filter @planner/backend db:seed",
+    "api:generate": "pnpm --filter @planner/backend openapi:emit && pnpm --filter @planner/frontend api:types",
+    "dev:db": "docker compose -f ops/docker-compose.dev.yml up -d",
+    "dev:db:stop": "docker compose -f ops/docker-compose.dev.yml down"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "@swc/core",
+      "argon2",
+      "@parcel/watcher",
+      "unrs-resolver"
+    ],
+    "overrides": {
+      "typescript": "5.9.3"
+    }
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.9.1",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-vue": "^10.10.0",
+    "globals": "^17.12.0",
+    "prettier": "^3.9.6",
+    "typescript-eslint": "^8.69.0",
+    "vue-eslint-parser": "^10.4.1"
+  }
+}

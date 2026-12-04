@@ -1,0 +1,364 @@
+import { Injectable } from '@nestjs/common'
+import {
+  addLocalDays,
+  APP_TIMEZONE,
+  localDateOf,
+  nextAfterCompletion,
+  nextShopTripDate,
+  slotStart,
+  startOfLocalDay,
+  type AfterCompletionInputDto,
+  type IsoWeekday,
+  type PlanSlot,
+  type TaskPrototype,
+} from '@planner/shared'
+import { IsNull, type EntityManager } from 'typeorm'
+import { Task } from '../tasks/task.entity'
+import { TimeBlock } from '../time-blocks/time-block.entity'
+import { RecurrenceSeries } from './recurrence-series.entity'
+
+/**
+ * „X nach Erledigung" an einer Aufgabe.
+ *
+ * Eine **eingebaute Funktion**, keine Automatisierungsregel — so steht es im
+ * Plan, und zwar aus zwei Gründen: sie muss auch dann wirken, wenn nie jemand
+ * eine Regel anlegt, und sie darf nicht in die Kaskadenzählung der späteren
+ * Engine fallen.
+ *
+ * Anders als bei Terminen sind Aufgaben-Instanzen **echte Zeilen**. Eine
+ * Aufgabe hat einen Status, Unteraufgaben, Kommentare und Zeitblöcke; nichts
+ * davon liesse sich an einem gerechneten Vorkommen festmachen. Die nächste
+ * Zeile entsteht deshalb erst beim Abhaken — und genau das verhindert den
+ * Stau überfälliger Instanzen, den ein fester Rhythmus erzeugen würde.
+ */
+@Injectable()
+export class TaskSeriesService {
+  /** Legt die Serie einer wiederkehrenden Aufgabe an und hängt sie daran. */
+  async attach(
+    manager: EntityManager,
+    task: Task,
+    input: AfterCompletionInputDto,
+    /** Wochentag-Einrastung und Zeitblock eines wiederkehrenden Einkaufs. */
+    planSlot?: PlanSlot | null,
+  ): Promise<RecurrenceSeries> {
+    const repo = manager.getRepository(RecurrenceSeries)
+    const prototype: TaskPrototype = {
+      title: task.title,
+      descriptionMd: task.descriptionMd,
+      priority: task.priority,
+      estimatedDurationMinutes: task.estimatedDurationMinutes,
+      assigneeUserId: task.assigneeUserId,
+      tagIds: [],
+      reminderOffsetMinutes: task.reminderOffsetMinutes,
+      dueOffsetDays: input.dueOffsetDays,
+      // Der Nachfolger entsteht aus dem Prototyp — ohne den Laden ginge der
+      // nächste Wocheneinkauf nirgendwohin.
+      shopId: task.shopId ?? null,
+      planSlot: planSlot ? normalizePlanSlot(planSlot) : null,
+    }
+
+    const anchor = task.earliestStartAt ?? task.createdAt ?? new Date()
+    const series = await repo.save(
+      repo.create({
+        workspaceId: task.workspaceId,
+        entityType: 'TASK',
+        mode: 'AFTER_COMPLETION',
+        rrule: null,
+        afterCompletionCount: input.offset.count,
+        afterCompletionUnit: input.offset.unit,
+        anchorStartAt: anchor,
+        anchorEndAt: anchor,
+        anchorTimezone: APP_TIMEZONE,
+        endsAt: null,
+        prototype,
+        splitFromSeriesId: null,
+      }),
+    )
+
+    await manager
+      .getRepository(Task)
+      .update({ id: task.id }, { seriesId: series.id, seriesOccurrenceStart: anchor })
+    return series
+  }
+
+  /** Löst eine Aufgabe von ihrer Serie — und entfernt die Serie, wenn sie leer wird. */
+  async detach(manager: EntityManager, task: Task): Promise<void> {
+    if (!task.seriesId) return
+    const seriesId = task.seriesId
+
+    await manager
+      .getRepository(Task)
+      .update({ id: task.id }, { seriesId: null, seriesOccurrenceStart: null })
+
+    const rest = await manager
+      .getRepository(Task)
+      .count({ where: { seriesId, deletedAt: IsNull() } })
+    if (rest === 0) await manager.getRepository(RecurrenceSeries).delete({ id: seriesId })
+  }
+
+  /**
+   * Ändert Abstand und Deadline-Versatz einer bestehenden Serie.
+   *
+   * `planSlot` bleibt (der Prototyp wird gespreizt): wer beim Wocheneinkauf
+   * «alle 2 Wochen» einstellt, behält Wochentag und Uhrzeit.
+   */
+  async retune(
+    manager: EntityManager,
+    series: RecurrenceSeries,
+    input: AfterCompletionInputDto,
+  ): Promise<void> {
+    const prototype = series.prototype as TaskPrototype
+    await manager.getRepository(RecurrenceSeries).update(
+      { id: series.id },
+      {
+        afterCompletionCount: input.offset.count,
+        afterCompletionUnit: input.offset.unit,
+        prototype: { ...prototype, dueOffsetDays: input.dueOffsetDays },
+      },
+    )
+  }
+
+  /**
+   * Erzeugt die nächste Instanz — beim Abhaken, in derselben Transaktion.
+   *
+   * Zusammen zu committen ist hier kein Luxus: bräche der Nachfolger nach dem
+   * Abschluss weg, wäre die Kette stillschweigend gerissen, und niemand
+   * bemerkte es, bis der Termin ausbleibt.
+   *
+   * Gibt `null` zurück, wenn es schon eine offene Instanz gibt. Der
+   * Eindeutigkeitsindex `ux_tasks_open_series_instance` sichert das zusätzlich
+   * ab — zweimaliges Abhaken erzeugt zwei verschiedene Schlüssel und liefe
+   * sonst durch.
+   */
+  async spawnNext(
+    manager: EntityManager,
+    series: RecurrenceSeries,
+    completedAt: Date,
+    /** `series_occurrence_start` der abgehakten Instanz — der Bezug der Einrastung. */
+    previousOccurrenceStart?: Date | null,
+  ): Promise<Task | null> {
+    if (series.mode !== 'AFTER_COMPLETION') return null
+    if (!series.afterCompletionCount || !series.afterCompletionUnit) return null
+
+    const tasks = manager.getRepository(Task)
+    // `IsNull()` und nicht `null`: TypeORM lässt eine schlichte `null` in der
+    // Bedingung stillschweigend fallen — die Abfrage zählte dann ALLE Aufgaben
+    // der Serie, und nach dem ersten Abhaken entstünde nie wieder eine.
+    const offen = await tasks.count({
+      where: { seriesId: series.id, completedAt: IsNull(), deletedAt: IsNull() },
+    })
+    if (offen > 0) return null
+
+    const proto = series.prototype as TaskPrototype
+    const zone = series.anchorTimezone || APP_TIMEZONE
+    const planSlot = proto.planSlot ?? null
+    // Die Einrastung rechnet in Wochen; hat jemand die Serie auf Tage oder
+    // Monate umgestellt, gilt wieder die schlichte Rechnung.
+    const { occurrenceStart, latestEndAt } =
+      planSlot && series.afterCompletionUnit === 'WEEK'
+        ? nextShopTrip(
+            planSlot,
+            series.afterCompletionCount,
+            completedAt,
+            previousOccurrenceStart,
+            {
+              zone,
+              dueOffsetDays: proto.dueOffsetDays,
+            },
+          )
+        : nextAfterCompletion(
+            completedAt,
+            { count: series.afterCompletionCount, unit: series.afterCompletionUnit },
+            zone,
+            proto.dueOffsetDays,
+          )
+
+    // Der Status kommt aus dem Status-Set des Mandanten, nicht aus dem
+    // Prototyp: das Set kann sich seit dem Anlegen geändert haben.
+    const statusRows = await manager.query<Array<{ id: string }>>(
+      `SELECT s.id FROM statuses s
+         JOIN status_sets ss ON ss.id = s.status_set_id
+        WHERE ss.workspace_id = $1 AND ss.is_default AND ss.deleted_at IS NULL
+          AND s.category = 'OPEN'
+        ORDER BY s.sort_order ASC LIMIT 1`,
+      [series.workspaceId],
+    )
+    const statusId = statusRows[0]?.id
+    if (!statusId) return null
+
+    const sortRows = await manager.query<Array<{ next: string }>>(
+      `SELECT COALESCE(MAX(sort_order), 0) + 1000 AS next FROM tasks WHERE workspace_id = $1`,
+      [series.workspaceId],
+    )
+
+    const successor = await tasks.save(
+      tasks.create({
+        workspaceId: series.workspaceId,
+        shopId: await this.usableShopId(manager, series.workspaceId, proto.shopId ?? null),
+        title: proto.title,
+        descriptionMd: proto.descriptionMd,
+        statusId,
+        priority: proto.priority,
+        assigneeUserId: proto.assigneeUserId,
+        earliestStartAt: occurrenceStart,
+        latestEndAt,
+        estimatedDurationMinutes: proto.estimatedDurationMinutes,
+        reminderOffsetMinutes: proto.reminderOffsetMinutes,
+        sortOrder: sortRows[0]?.next ?? '1000',
+        seriesId: series.id,
+        seriesOccurrenceStart: occurrenceStart,
+      }),
+    )
+
+    /*
+     * Mit Uhrzeit bekommt der Nachfolger seinen Zeitblock gleich mit — in
+     * derselben Transaktion, damit der nächste Einkauf schon im Kalender
+     * steht. `removeUntouchedSuccessor` erkennt diesen Block am Zeitpunkt
+     * seines Entstehens und hält ihn nicht für Arbeit am Nachfolger.
+     */
+    if (planSlot?.startTime) {
+      const blocks = manager.getRepository(TimeBlock)
+      const startsAt = slotStart(localDateOf(occurrenceStart, zone), planSlot.startTime, zone)
+      await blocks.save(
+        blocks.create({
+          workspaceId: series.workspaceId,
+          taskId: successor.id,
+          startsAt,
+          endsAt: new Date(startsAt.getTime() + planSlot.durationMinutes * 60_000),
+        }),
+      )
+    }
+    return successor
+  }
+
+  /**
+   * Räumt einen **unberührten** Nachfolger weg, wenn die Aufgabe wieder
+   * geöffnet wird.
+   *
+   * Unberührt heisst: nie geändert, keine Zeitblöcke, keine Kommentare,
+   * keine Unteraufgaben. Eine Unteraufgabe berührt die Zeile des Nachfolgers
+   * nicht — sie ist trotzdem Arbeit an ihm, und sie verschwände mit ihm.
+   *
+   * Entfernt wird hier nicht: der Aufrufer legt den Nachfolger in den
+   * Papierkorb und meldet es, damit Verlauf und offene Ansichten stimmen.
+   *
+   * Wer am Nachfolger schon gearbeitet hat, soll ihn **nicht** verlieren —
+   * sonst verschwände Arbeit durch einen Klick, der bloss „doch noch nicht
+   * fertig" bedeuten sollte. Beide offen stehen lassen geht aber auch nicht:
+   * eine wiederkehrende Aufgabe hat genau eine offene Instanz, und der
+   * Eindeutigkeitsindex `ux_tasks_open_series_instance` hält das fest. Bleibt
+   * als einziger ehrlicher Ausgang die Absage — mit dem Hinweis, was zu tun
+   * ist. Sie meldet `blocked`, der Aufrufer macht daraus einen 409.
+   *
+   * `{ removed: false, blocked: false }` heisst schlicht: es gab keinen
+   * Nachfolger. Das ist der Normalfall beim zweiten Wiederöffnen und darf
+   * nicht als Konflikt durchgehen.
+   */
+  async removeUntouchedSuccessor(
+    manager: EntityManager,
+    series: RecurrenceSeries,
+    exceptTaskId: string,
+  ): Promise<{ removed: Task | null; blocked: boolean }> {
+    const tasks = manager.getRepository(Task)
+    const kandidaten = await tasks.find({
+      where: { seriesId: series.id, completedAt: IsNull(), deletedAt: IsNull() },
+    })
+
+    let blocked = false
+    /*
+     * Ein Wocheneinkauf mit Uhrzeit bekommt seinen Zeitblock vom System, im
+     * selben Augenblick wie der Nachfolger selbst. Dieser Block ist keine
+     * Arbeit am Nachfolger — zählte er, gäbe jedes Wieder-Öffnen eines
+     * solchen Einkaufs 409 `SUCCESSOR_IN_USE`. Erkannt wird er daran, dass
+     * er höchstens eine Sekunde nach der Aufgabe entstand und seither nicht
+     * verschoben wurde (verschoben hat ihn jemand, und das ist Planung).
+     */
+    const systemBlocks = Boolean((series.prototype as TaskPrototype).planSlot?.startTime)
+
+    for (const kandidat of kandidaten) {
+      if (kandidat.id === exceptTaskId) continue
+      if (kandidat.updatedAt.getTime() - kandidat.createdAt.getTime() > 1000) {
+        blocked = true
+        continue
+      }
+
+      const spuren = await manager.query<Array<{ count: string }>>(
+        `SELECT (SELECT count(*) FROM time_blocks b
+                  WHERE b.task_id = t.id
+                    AND NOT ($2::boolean
+                         AND b.created_at <= t.created_at + interval '1 second'
+                         AND b.updated_at <= b.created_at + interval '1 second'))
+              + (SELECT count(*) FROM comments
+                  WHERE entity_type = 'TASK' AND entity_id = t.id)
+              + (SELECT count(*) FROM tasks c
+                  WHERE c.parent_task_id = t.id AND c.deleted_at IS NULL) AS count
+           FROM tasks t WHERE t.id = $1`,
+        [kandidat.id, systemBlocks],
+      )
+      if (Number(spuren[0]?.count ?? 0) > 0) {
+        blocked = true
+        continue
+      }
+
+      // Die Blöcke des Systems gehen mit: sonst hingen sie an einer Aufgabe
+      // im Papierkorb und belegten weiter den Kalender.
+      await manager.query(`DELETE FROM time_blocks WHERE task_id = $1`, [kandidat.id])
+      return { removed: kandidat, blocked: false }
+    }
+    return { removed: null, blocked }
+  }
+
+  /**
+   * Der Laden aus dem Prototyp, wenn es ihn noch gibt.
+   *
+   * Auch einer im Papierkorb bleibt verknüpft (ein Wiederherstellen verbindet
+   * den Einkauf wieder). Wurde er endgültig gelöscht, scheiterte das Einfügen
+   * am Fremdschlüssel — und mit ihm das ganze Abhaken.
+   */
+  private async usableShopId(
+    manager: EntityManager,
+    workspaceId: string,
+    shopId: string | null,
+  ): Promise<string | null> {
+    if (!shopId) return null
+    const rows = await manager.query<Array<{ id: string }>>(
+      `SELECT id FROM shops WHERE id::text = $1 AND workspace_id = $2`,
+      [shopId, workspaceId],
+    )
+    return rows[0]?.id ?? null
+  }
+}
+
+/** Aufsteigend und ohne Doppel — so steht der Rhythmus einheitlich im Prototyp. */
+function normalizePlanSlot(slot: PlanSlot): PlanSlot {
+  const weekdays = [...new Set(slot.weekdays)].sort((a, b) => a - b) as IsoWeekday[]
+  return { weekdays, startTime: slot.startTime, durationMinutes: slot.durationMinutes }
+}
+
+/**
+ * Der nächste Wocheneinkauf: auf einem der gewählten Wochentage, gezählt ab
+ * dem späteren von «abgehakt am» und «geplant am» (`nextShopTripDate`).
+ *
+ * Beginn und Deadline in Speicherform: Beginn = 00:00 Ortszeit, Deadline =
+ * exklusive Grenze nach `dueOffsetDays` Kalendertagen. Direkt gerechnet und
+ * nicht über die Normalisierung der Aufgaben — die ist für Eingaben gedacht.
+ */
+function nextShopTrip(
+  slot: PlanSlot,
+  intervalWeeks: number,
+  completedAt: Date,
+  previousOccurrenceStart: Date | null | undefined,
+  options: { zone: string; dueOffsetDays: number | null },
+): { occurrenceStart: Date; latestEndAt: Date | null } {
+  const { zone, dueOffsetDays } = options
+  const day = nextShopTripDate({
+    completedOn: localDateOf(completedAt, zone),
+    occurrenceOn: previousOccurrenceStart ? localDateOf(previousOccurrenceStart, zone) : null,
+    weekdays: slot.weekdays,
+    intervalWeeks,
+  })
+  const occurrenceStart = startOfLocalDay(day, zone)
+  const latestEndAt =
+    dueOffsetDays === null ? null : addLocalDays(occurrenceStart, dueOffsetDays + 1, zone)
+  return { occurrenceStart, latestEndAt }
+}

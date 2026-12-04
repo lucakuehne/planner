@@ -1,0 +1,68 @@
+import type { TagDto, TaskFilter } from '@planner/shared'
+import { computed, type ComputedRef, type WritableComputedRef } from 'vue'
+import { useTags } from '@/api/queries'
+import { useQueryState } from './useQueryState'
+
+/**
+ * Der Aufgabenfilter, den sich Liste, Board und Kalender teilen.
+ *
+ * Die Ansichten zeigen dieselben Aufgaben in anderer Form — „Tag Haushalt,
+ * Erledigte ausgeblendet" muss überall dasselbe bedeuten und einen Wechsel
+ * überstehen. Mehrere Kopien dieser Logik würden genau daran auseinanderlaufen.
+ *
+ * Geordnet wird nach Tags: der Tag in der Adresse (`?tag=…`) ist der
+ * Hauptfilter, den auch die Seitenleiste setzt und der Kalender übernimmt.
+ *
+ * Der Zustand liegt vollständig in der Adresszeile (siehe `useQueryState`);
+ * diese Funktion gibt ihm nur Namen und leitet die Abfrage daraus ab.
+ *
+ * **Einmal je Ansicht aufrufen und weiterreichen**, nicht je Komponente neu:
+ * sonst hat jede ihren eigenen Zwischenspeicher für noch nicht angekommene
+ * Änderungen, und die Filterleiste zeigt beim Tippen etwas anderes als die
+ * Liste darunter.
+ */
+export interface TaskFilterState {
+  query: WritableComputedRef<string>
+  tagId: WritableComputedRef<string>
+  includeCompleted: WritableComputedRef<boolean>
+  sort: WritableComputedRef<NonNullable<TaskFilter['sort']>>
+  /** Liste nach dem ersten Tag gruppieren (`?gruppe=tag`). */
+  groupByTag: WritableComputedRef<boolean>
+  /** Der fertige Filter für `useTasks`. */
+  filter: ComputedRef<TaskFilter>
+  tags: ComputedRef<TagDto[]>
+  /** Der Tag aus der Adresse — für Überschrift und Farbe. */
+  activeTag: ComputedRef<TagDto | undefined>
+}
+
+export function useTaskFilter(): TaskFilterState {
+  const { param, flag, patch, current } = useQueryState()
+  const tagsQuery = useTags()
+
+  const query = param('q', '')
+  const tagId = param('tag', '')
+  const includeCompleted = flag('erledigt')
+  const sort = param<NonNullable<TaskFilter['sort']>>('sort', 'dueDate')
+
+  // Die Gruppierung trägt einen sprechenden Wert statt einer 1 — die Adresse
+  // soll lesbar bleiben, wenn später nach Status oder Priorität gruppiert
+  // werden kann.
+  const groupByTag = computed({
+    get: () => current('gruppe') === 'tag',
+    set: (value: boolean) => patch({ gruppe: value ? 'tag' : undefined }),
+  }) as WritableComputedRef<boolean>
+
+  const tags = computed(() => tagsQuery.data.value ?? [])
+  const activeTag = computed(() => tags.value.find((tag) => tag.id === tagId.value))
+
+  const filter = computed<TaskFilter>(() => ({
+    ...(query.value.trim() ? { query: query.value.trim() } : {}),
+    ...(tagId.value ? { tagIds: [tagId.value] } : {}),
+    includeCompleted: includeCompleted.value,
+    topLevelOnly: true,
+    sort: sort.value,
+    limit: 200,
+  }))
+
+  return { query, tagId, includeCompleted, sort, groupByTag, filter, tags, activeTag }
+}

@@ -1,0 +1,333 @@
+import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common'
+import {
+  APP_TIMEZONE,
+  shipmentEventDate,
+  type PlainDate,
+  type TrashEntityType,
+  type TrashEntryDto,
+} from '@planner/shared'
+import { DataSource, type EntityManager } from 'typeorm'
+import { ActivityService } from '../activity/activity.service'
+import { ChangeFeedService, systemWriteContext } from '../activity/change-feed.service'
+import type { AuthContext } from '../auth/auth-context'
+import { AccessScopeService } from '../common/access-scope.service'
+import { tagColorSql } from '../common/tag-color'
+import { CONFIG, type AppConfig } from '../config/env'
+import { ShipmentEffectsService } from '../procurement/shipment-effects.service'
+
+export type { TrashEntityType, TrashEntryDto }
+
+/** Die Tabelle je Papierkorb-Typ. Fest verdrahtet — nie aus der Anfrage. */
+const TABLES: Record<TrashEntityType, string> = {
+  TASK: 'tasks',
+  EVENT: 'events',
+  PROCUREMENT_ITEM: 'procurement_items',
+  SHIPMENT: 'shipments',
+  SHOP: 'shops',
+}
+
+/**
+ * Papierkorb über alle Objekttypen.
+ *
+ * Bewusst ohne eigene Indextabelle: `deleted_at` steht bereits auf den
+ * Fachtabellen, und eine zweite Tabelle müsste bei jedem Löschen und
+ * Wiederherstellen konsistent gehalten werden. Der Papierkorb wird selten
+ * geöffnet — eine UNION über die Teilindizes ist dafür günstig genug.
+ */
+@Injectable()
+export class TrashService {
+  constructor(
+    @Inject(CONFIG) private readonly config: AppConfig,
+    private readonly dataSource: DataSource,
+    private readonly scopes: AccessScopeService,
+    private readonly activity: ActivityService,
+    private readonly changeFeed: ChangeFeedService,
+    private readonly shipmentEffects: ShipmentEffectsService,
+  ) {}
+
+  async list(ctx: AuthContext): Promise<TrashEntryDto[]> {
+    const scope = await this.scopes.forUser(ctx)
+
+    const rows = await this.dataSource.query<
+      Array<{
+        entity_type: TrashEntityType
+        entity_id: string
+        title: string
+        color: string | null
+        deleted_at: Date
+        parent_title: string | null
+      }>
+    >(
+      // Läden, Artikel und Sendungen haben keine Tags und damit keine Farbe.
+      `SELECT 'TASK' AS entity_type, t.id AS entity_id, t.title,
+              ${tagColorSql('TASK', 't.id')} AS color, t.deleted_at,
+              parent.title AS parent_title
+         FROM tasks t
+         LEFT JOIN tasks parent ON parent.id = t.parent_task_id
+        WHERE t.deleted_at IS NOT NULL
+          AND t.workspace_id = $1
+       UNION ALL
+       SELECT 'EVENT', e.id, e.title,
+              ${tagColorSql('EVENT', 'e.id')}, e.deleted_at, NULL
+         FROM events e
+        WHERE e.deleted_at IS NOT NULL
+          AND e.workspace_id = $1
+       UNION ALL
+       SELECT 'PROCUREMENT_ITEM', pi.id, pi.name, NULL, pi.deleted_at, NULL
+         FROM procurement_items pi
+        WHERE pi.deleted_at IS NOT NULL
+          AND pi.workspace_id = $1
+       UNION ALL
+       SELECT 'SHIPMENT', sp.id, sp.title, NULL, sp.deleted_at, NULL
+         FROM shipments sp
+        WHERE sp.deleted_at IS NOT NULL
+          AND sp.workspace_id = $1
+       UNION ALL
+       SELECT 'SHOP', sh.id, sh.name, NULL, sh.deleted_at, NULL
+         FROM shops sh
+        WHERE sh.deleted_at IS NOT NULL
+          AND sh.workspace_id = $1
+        ORDER BY deleted_at DESC
+        LIMIT 500`,
+      [scope.workspaceId],
+    )
+
+    const retentionMs = this.config.trash.retentionDays * 86_400_000
+    return rows.map((row) => ({
+      entityType: row.entity_type,
+      entityId: row.entity_id,
+      title: row.title,
+      color: row.color,
+      deletedAt: row.deleted_at.toISOString(),
+      purgeAt: new Date(row.deleted_at.getTime() + retentionMs).toISOString(),
+      parentTitle: row.parent_title,
+    }))
+  }
+
+  /**
+   * Stellt ein Objekt wieder her.
+   *
+   * Bei einer Unteraufgabe wird der Elternteil mit wiederhergestellt — sonst
+   * hinge sie an einem gelöschten Objekt und wäre nirgends sichtbar.
+   */
+  async restore(ctx: AuthContext, entityType: TrashEntityType, entityId: string): Promise<void> {
+    const scope = await this.scopes.forUser(ctx)
+    const table = TABLES[entityType]
+
+    const rows = await this.dataSource.query<
+      Array<{ workspace_id: string; parent_task_id: string | null }>
+    >(
+      `SELECT workspace_id,
+              ${entityType === 'TASK' ? 'parent_task_id' : 'NULL AS parent_task_id'}
+         FROM ${table} WHERE id = $1 AND deleted_at IS NOT NULL`,
+      [entityId],
+    )
+    const row = rows[0]
+    if (!row) throw new NotFoundException('Dieser Eintrag liegt nicht im Papierkorb.')
+    scope.assertCanWrite(row.workspace_id)
+
+    if (entityType === 'TASK' || entityType === 'EVENT') {
+      await this.dataSource.transaction(async (manager) => {
+        await manager.query(`UPDATE ${table} SET deleted_at = NULL WHERE id = $1`, [entityId])
+
+        if (entityType === 'TASK') {
+          if (row.parent_task_id) {
+            await manager.query(`UPDATE tasks SET deleted_at = NULL WHERE id = $1`, [
+              row.parent_task_id,
+            ])
+          }
+          // Unteraufgaben, die zusammen mit dieser Aufgabe geloescht wurden,
+          // kommen mit zurueck.
+          await manager.query(`UPDATE tasks SET deleted_at = NULL WHERE parent_task_id = $1`, [
+            entityId,
+          ])
+        }
+        await this.activity.record(ctx, { entityType, entityId, action: 'restored' }, manager)
+      })
+      return
+    }
+
+    /*
+     * Läden, Artikel und Sendungen melden sich über den Änderungs-Strom: so
+     * geht der Live-Zeiger an die offenen Browser, und die Besorgen-Ansichten
+     * zeigen das Zurückgeholte sofort.
+     */
+    await this.changeFeed.inTransaction(async (wc) => {
+      const manager = wc.manager
+      // Gesperrt gelesen: zwei gleichzeitige Wiederherstellungen reihen sich auf.
+      const locked = await manager.query<Array<{ id: string }>>(
+        `SELECT id FROM ${table} WHERE id = $1 AND deleted_at IS NOT NULL FOR UPDATE`,
+        [entityId],
+      )
+      if (locked.length === 0) {
+        throw new NotFoundException('Dieser Eintrag liegt nicht im Papierkorb.')
+      }
+
+      if (entityType === 'SHOP') await this.assertShopNameFree(manager, entityId)
+      if (entityType === 'SHIPMENT') await this.releaseTakenEvent(manager, entityId)
+
+      // Kein Trigger setzt `updated_at` — ein rohes UPDATE muss es selbst tun.
+      await manager.query(
+        `UPDATE ${table} SET deleted_at = NULL, updated_at = now() WHERE id = $1`,
+        [entityId],
+      )
+      await this.changeFeed.record(ctx, wc, {
+        entityType,
+        entityId,
+        action: 'restored',
+        workspaceId: row.workspace_id,
+      })
+      /*
+       * Ist das einzige Paket des Artikels angekommen, während er im
+       * Papierkorb lag, hat `markDone` ihn übergangen. Zurückgeholt wäre er
+       * sonst für immer offen — derselbe Abgleich wie nach dem Löschen einer
+       * Sendung.
+       */
+      if (entityType === 'PROCUREMENT_ITEM') {
+        const acquired = await this.shipmentEffects.reconcileAcquisition(wc, [entityId])
+        if (acquired.length > 0) {
+          await this.changeFeed.record(ctx, systemWriteContext(wc), {
+            entityType,
+            entityId,
+            action: 'acquired',
+            workspaceId: row.workspace_id,
+          })
+        }
+      }
+    })
+  }
+
+  /** Endgültig entfernen. Ohne Rückweg. */
+  async purge(ctx: AuthContext, entityType: TrashEntityType, entityId: string): Promise<void> {
+    const scope = await this.scopes.forUser(ctx)
+    const table = TABLES[entityType]
+
+    const rows = await this.dataSource.query<Array<{ workspace_id: string }>>(
+      `SELECT workspace_id FROM ${table} WHERE id = $1 AND deleted_at IS NOT NULL`,
+      [entityId],
+    )
+    const row = rows[0]
+    if (!row) throw new NotFoundException('Dieser Eintrag liegt nicht im Papierkorb.')
+    scope.assertCanWrite(row.workspace_id)
+
+    await this.dataSource.transaction(async (manager) => {
+      if (entityType === 'TASK' || entityType === 'EVENT') {
+        // Die polymorphen Tabellen haben keinen Fremdschluessel auf entity_id,
+        // also hier von Hand aufraeumen.
+        await manager.query(`DELETE FROM taggables WHERE entity_type = $1 AND entity_id = $2`, [
+          entityType,
+          entityId,
+        ])
+        await manager.query(`DELETE FROM comments WHERE entity_type = $1 AND entity_id = $2`, [
+          entityType,
+          entityId,
+        ])
+      }
+      /*
+       * Der Rest folgt den Fremdschlüsseln der Migration: Verknüpfungen
+       * (Läden eines Artikels, Artikel einer Sendung) gehen per CASCADE mit;
+       * Aufgaben und Sendungen, die auf einen Laden zeigen, verlieren nur den
+       * Verweis (`SET NULL (shop_id)`), der Mandant bleibt stehen.
+       */
+      await manager.query(`DELETE FROM ${table} WHERE id = $1 AND deleted_at IS NOT NULL`, [
+        entityId,
+      ])
+    })
+  }
+
+  /** Leert den ganzen Papierkorb des Mandanten. */
+  async empty(ctx: AuthContext): Promise<{ removed: number }> {
+    const scope = await this.scopes.forUser(ctx)
+    // Wer nur lesen darf, bekommt 403 statt eines stillen „0 entfernt".
+    scope.assertCanWrite(scope.workspaceId)
+    const entries = await this.list(ctx)
+
+    let removed = 0
+    for (const entry of entries) {
+      try {
+        await this.purge(ctx, entry.entityType, entry.entityId)
+        removed += 1
+      } catch {
+        // Ein Eintrag, den inzwischen jemand anderes entfernt oder
+        // wiederhergestellt hat, bleibt aussen vor - der ganze Vorgang soll
+        // daran nicht scheitern.
+      }
+    }
+    return { removed }
+  }
+
+  /**
+   * Ein Laden kommt nur zurück, wenn sein Name frei ist — sonst gäbe es zwei
+   * «Coop», und `ux_shops_name` schlüge ohnehin an.
+   */
+  private async assertShopNameFree(manager: EntityManager, shopId: string): Promise<void> {
+    const clash = await manager.query<Array<{ id: string }>>(
+      `SELECT other.id
+         FROM shops me
+         JOIN shops other
+           ON other.workspace_id = me.workspace_id
+          AND lower(other.name) = lower(me.name)
+          AND other.id <> me.id
+          AND other.deleted_at IS NULL
+        WHERE me.id = $1
+        LIMIT 1`,
+      [shopId],
+    )
+    if (clash.length > 0) {
+      throw new ConflictException({
+        message: 'Es gibt schon einen Laden mit diesem Namen. Benenne ihn zuerst um.',
+        code: 'SHOP_NAME_TAKEN',
+      })
+    }
+  }
+
+  /**
+   * Eine Sendung kommt ohne ein Lieferfenster zurück, das inzwischen nicht
+   * mehr ihres sein kann: hängt der Termin schon an einer anderen Sendung
+   * (`ux_shipments_event`) oder liegt er selbst im Papierkorb, wird
+   * `event_id` geleert. Der Tag des Termins wandert nach `expected_on`, wie
+   * beim Entfernen des Fensters — so geht das Datum nicht verloren.
+   */
+  private async releaseTakenEvent(manager: EntityManager, shipmentId: string): Promise<void> {
+    const rows = await manager.query<
+      Array<{
+        event_id: string
+        is_all_day: boolean | null
+        start_date: string | null
+        starts_at: Date | null
+        event_gone: boolean
+        taken: boolean
+      }>
+    >(
+      `SELECT sp.event_id, e.is_all_day, e.start_date, e.starts_at,
+              (e.id IS NULL OR e.deleted_at IS NOT NULL) AS event_gone,
+              EXISTS (SELECT 1 FROM shipments other
+                       WHERE other.event_id = sp.event_id AND other.id <> sp.id
+                         AND other.deleted_at IS NULL) AS taken
+         FROM shipments sp
+         LEFT JOIN events e ON e.id = sp.event_id
+        WHERE sp.id = $1 AND sp.event_id IS NOT NULL`,
+      [shipmentId],
+    )
+    const row = rows[0]
+    if (!row || (!row.taken && !row.event_gone)) return
+
+    const day =
+      row.starts_at !== null && row.is_all_day !== null
+        ? shipmentEventDate(
+            {
+              isAllDay: row.is_all_day,
+              startDate: row.start_date as PlainDate | null,
+              startsAt: row.starts_at,
+            },
+            APP_TIMEZONE,
+          )
+        : null
+    await manager.query(
+      `UPDATE shipments
+          SET event_id = NULL, expected_on = COALESCE(expected_on, $2::date), updated_at = now()
+        WHERE id = $1`,
+      [shipmentId, day],
+    )
+  }
+}

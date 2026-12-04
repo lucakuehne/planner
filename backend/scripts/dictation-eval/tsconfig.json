@@ -1,0 +1,10 @@
+{
+  // Nur für die Messreihe (ts-node und Typprüfung). Die Skripte liegen
+  // ausserhalb von src und gehören nicht in den Nest-Build.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "../..",
+    "noEmit": true
+  },
+  "include": ["./*.ts"]
+}

@@ -1,0 +1,27 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    // NestJS und TypeORM setzen auf Dekorator-Metadaten zur Laufzeit.
+    // Deshalb CommonJS und der klassische tsc-Emit, nicht esbuild/oxc.
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+
+    // TypeORM-Entitaeten deklarieren Spalten ohne Initialisierung.
+    "strictPropertyInitialization": false,
+
+    "declaration": false,
+    "outDir": "dist",
+    "rootDir": "src",
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"]
+    },
+    "types": ["node"]
+  },
+  // Die vitest-Konfigurationen liegen ausserhalb von rootDir und werden
+  // von vitest selbst transpiliert - sie gehoeren nicht in dieses Programm.
+  "include": ["src/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}

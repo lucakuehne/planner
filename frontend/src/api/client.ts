@@ -1,0 +1,137 @@
+import createClient, { type Middleware } from 'openapi-fetch'
+import type { paths } from './schema'
+
+/**
+ * Fehler mit Statuscode und - falls vorhanden - Feldfehlern aus Zod.
+ *
+ * `code` ist der fachliche Fehlercode einer 409-Antwort (etwa `ITEM_ACQUIRED`
+ * oder `SHOP_NAME_TAKEN`). Ohne ihn koennte die Oberflaeche verschiedene
+ * Konflikte nur am Statuscode erkennen und muesste raten, welcher es war.
+ */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly fieldErrors: Record<string, string> = {},
+    readonly code?: string,
+  ) {
+    super(message)
+    this.name = 'ApiError'
+  }
+}
+
+interface ErrorBody {
+  message?: string | string[]
+  code?: unknown
+  errors?: Array<{ path: string; message: string }>
+}
+
+/**
+ * Wandelt eine Fehlerantwort in eine ApiError um.
+ *
+ * Die Feldfehler kommen aus der ZodValidationPipe des Backends und werden
+ * direkt an die Formularfelder gehaengt - keine zweite Fehlerzuordnung im
+ * Frontend.
+ */
+export function toApiError(status: number, body: unknown): ApiError {
+  const parsed = (body ?? {}) as ErrorBody
+  const message = Array.isArray(parsed.message)
+    ? parsed.message.join(' ')
+    : (parsed.message ?? 'Es ist ein unerwarteter Fehler aufgetreten.')
+
+  const fieldErrors: Record<string, string> = {}
+  for (const issue of parsed.errors ?? []) {
+    if (issue.path && !fieldErrors[issue.path]) fieldErrors[issue.path] = issue.message
+  }
+  const code = typeof parsed.code === 'string' ? parsed.code : undefined
+  return new ApiError(status, message, fieldErrors, code)
+}
+
+/**
+ * Erneuert die Sitzung genau einmal und haelt parallele Anfragen zusammen.
+ *
+ * Ohne diese Buendelung wuerden bei einem abgelaufenen Zugriffstoken alle
+ * gleichzeitig laufenden Abfragen je eine eigene Erneuerung ausloesen. Da
+ * Erneuerungstoken rotieren, wuerde die zweite als Wiederverwendung gewertet
+ * und die gesamte Sitzung aus Sicherheitsgruenden beendet.
+ */
+let refreshInFlight: Promise<boolean> | null = null
+
+async function refreshSession(): Promise<boolean> {
+  refreshInFlight ??= (async () => {
+    try {
+      const response = await fetch('/api/v1/auth/refresh', {
+        method: 'POST',
+        credentials: 'same-origin',
+      })
+      return response.ok
+    } catch {
+      return false
+    } finally {
+      // Erst nach dem Abschluss freigeben, damit Nachzuegler das Ergebnis
+      // dieses Laufs sehen und keinen zweiten starten.
+      queueMicrotask(() => {
+        refreshInFlight = null
+      })
+    }
+  })()
+  return refreshInFlight
+}
+
+/** Wird gesetzt, wenn die Sitzung endgueltig verloren ist. */
+export type SessionLostHandler = () => void
+let onSessionLost: SessionLostHandler = () => {}
+export function setSessionLostHandler(handler: SessionLostHandler): void {
+  onSessionLost = handler
+}
+
+const AUTH_FREE_PATHS = ['/auth/login', '/auth/setup', '/auth/setup-status', '/auth/refresh']
+
+const retryOnUnauthorized: Middleware = {
+  async onResponse({ request, response }) {
+    if (response.status !== 401) return response
+
+    const url = new URL(request.url)
+    if (AUTH_FREE_PATHS.some((path) => url.pathname.endsWith(path))) return response
+
+    if (!(await refreshSession())) {
+      onSessionLost()
+      return response
+    }
+
+    // Der Anfragekoerper wurde beim ersten Versuch verbraucht, deshalb ueber
+    // den geklonten Request wiederholen.
+    return fetch(request.clone())
+  },
+}
+
+// Kein baseUrl-Praefix: die aus dem OpenAPI-Vertrag erzeugten Pfade
+// enthalten `/api/v1` bereits. Beides zusammen ergaebe `/api/v1/api/v1/...`.
+export const api = createClient<paths>({
+  baseUrl: '/',
+  credentials: 'same-origin',
+})
+
+/**
+ * Die Live-Sitzung dieses Tabs (aus dem `hello` des Ereignisstroms).
+ *
+ * Geht als `X-Session-Id` mit jeder Anfrage: ein Termin-Vorschlag, den eine
+ * Änderung auslöst, soll in genau dem Tab aufgehen, in dem sie gemacht wurde.
+ */
+let liveSessionId: string | null = null
+export function setLiveSessionId(sessionId: string | null): void {
+  liveSessionId = sessionId
+}
+export function getLiveSessionId(): string | null {
+  return liveSessionId
+}
+
+const sessionHeader: Middleware = {
+  onRequest({ request }) {
+    if (liveSessionId) request.headers.set('X-Session-Id', liveSessionId)
+    return request
+  },
+}
+
+api.use(sessionHeader)
+api.use(retryOnUnauthorized)

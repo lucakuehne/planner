@@ -1,0 +1,678 @@
+<script setup lang="ts">
+import type {
+  AfterCompletionInputDto,
+  DictationTaskDraft,
+  TaskDto,
+  TemplateDto,
+} from '@planner/shared'
+import { Package, ShoppingBasket, X } from 'lucide-vue-next'
+import { computed, ref, useId, watch } from 'vue'
+import { RouterLink } from 'vue-router'
+import {
+  useCreateTask,
+  useDeleteTask,
+  useShipments,
+  useShops,
+  useStatusSet,
+  useUpdateTask,
+} from '@/api/queries'
+import { ApiError } from '@/api/client'
+import ChainingPanel from '@/components/automation/ChainingPanel.vue'
+import CommentsPanel from '@/components/CommentsPanel.vue'
+import FormField from '@/components/FormField.vue'
+import TagPicker from '@/components/TagPicker.vue'
+import ReminderPicker from '@/components/notifications/ReminderPicker.vue'
+import AfterCompletionEditor from '@/components/task/AfterCompletionEditor.vue'
+import DependencyPanel from '@/components/task/DependencyPanel.vue'
+import SubtaskPanel from '@/components/task/SubtaskPanel.vue'
+import SaveAsTemplate from '@/components/template/SaveAsTemplate.vue'
+import TemplatePicker from '@/components/template/TemplatePicker.vue'
+import Alert from '@/components/ui/Alert.vue'
+import Button from '@/components/ui/Button.vue'
+import Input from '@/components/ui/Input.vue'
+import { timeSummary as summarise } from '@/composables/useCompletion'
+import { applyTaskTemplate } from '@/composables/useTemplates'
+import { deadlineToIso, isoToDayInput, PRIORITY_LABELS } from '@/composables/useFormat'
+import { useModalFocus } from '@/composables/useModalFocus'
+import { openShipment } from '@/composables/useProcurementDialogs'
+import { taskDraftToForm, taskFormToDraft } from '@/lib/dictation-forms'
+
+/**
+ * Aufgaben anlegen und ändern.
+ *
+ * Zeigt alle **vier** Datumsfelder — das ist der Grund, warum es die
+ * Anwendung gibt. „Spätestens beginnen" bekommt einen Vorschlag aus Deadline
+ * und Dauer, bleibt aber eigenständig: es bildet externe Fristen ab.
+ */
+const props = defineProps<{
+  task?: TaskDto | null
+  /**
+   * Der Tag, nach dem die aufrufende Ansicht gerade filtert. Eine neue Aufgabe
+   * bekommt ihn mit — sonst verschwände sie nach dem Anlegen aus genau der
+   * Ansicht, in der man sie eben erfasst hat.
+   */
+  defaultTagId?: string | null
+  /**
+   * Vorgabe für den Titel einer neuen Aufgabe («Details …» der
+   * Schnellerfassung): angelegt wird erst beim Speichern.
+   */
+  defaultTitle?: string | null
+  open: boolean
+  /**
+   * Entwurfsmodus der Diktat-Prüfliste: Formular aus dem Entwurf, «In
+   * Prüfliste übernehmen» statt Speichern, keine API-Aufrufe. Ausgeblendet
+   * ist, was der Entwurf nicht trägt: Vorlagen, Status, «Spätestens
+   * beginnen», Erinnerung, Wiederholung, Laden, Löschen
+   * (`docs/spec-diktat.md`, 5.7).
+   */
+  dictationDraft?: DictationTaskDraft | null
+}>()
+const emit = defineEmits<{
+  close: []
+  saved: [TaskDto]
+  /** Entwurfsmodus: der geänderte Entwurf zurück an die Karte. */
+  adopt: [DictationTaskDraft]
+}>()
+
+/** Fokus hinein beim Öffnen, Tab im Kreis, zurück beim Schliessen. */
+const dialogRoot = ref<HTMLElement | null>(null)
+useModalFocus(dialogRoot)
+const headingId = useId()
+
+const createTask = useCreateTask()
+const updateTask = useUpdateTask()
+const deleteTask = useDeleteTask()
+
+const form = ref({
+  title: '',
+  descriptionMd: '',
+  statusId: '',
+  priority: 'NONE',
+  earliestStartAt: '',
+  latestStartAt: '',
+  latestEndAt: '',
+  estimatedDurationMinutes: '' as string,
+  tagIds: [] as string[],
+  /** Höchstens ein Wert: eine Erinnerung vor der Deadline. */
+  reminderOffsets: [] as number[],
+  /** Der Laden eines Einkaufs oder Gangs; leer heisst: kein Laden. */
+  shopId: '',
+})
+const formError = ref('')
+const fieldErrors = ref<Record<string, string>>({})
+const confirmDelete = ref(false)
+
+/** „X nach Erledigung" — `null` heisst: einmalige Aufgabe. */
+const afterCompletion = ref<AfterCompletionInputDto | null>(null)
+
+/**
+ * Ob der Laden im Formular geändert wurde.
+ *
+ * `shopId` geht nur dann mit. Das DTO zeigt einen gelöschten Laden als
+ * `null`; schickte der Dialog das Feld immer, löste jedes Speichern den Gang
+ * endgültig von einem Laden im Papierkorb — und Wiederherstellen verbände ihn
+ * nicht mehr.
+ */
+const shopTouched = ref(false)
+
+/**
+ * «Rhythmus beenden» bei einem eingeplanten Wocheneinkauf (`planSlot`).
+ *
+ * Dessen Wiederholung lässt sich im Dialog nicht umbauen — Wochentage und
+ * Uhrzeit legt «Einkauf einplanen» fest, der `AfterCompletionEditor` kennt
+ * sie nicht. Er könnte nur einen Abstand schicken und so die Einrastung
+ * verfälschen. Deshalb gibt es hier nur: beenden, beim Speichern.
+ */
+const rhythmEnded = ref(false)
+
+const shops = useShops()
+const shopOptions = computed(() => shops.data.value ?? [])
+
+/**
+ * Die Sendungen an diesem Gang — für «Sendung öffnen» und die Paketzeile.
+ * Nur geladen, wenn es überhaupt welche gibt.
+ */
+const shipmentsWanted = computed(() =>
+  Boolean(props.open && props.task && (props.task.deadlineLocked || props.task.shipmentCount > 0)),
+)
+const shipments = useShipments(() => ({ taskId: props.task?.id ?? '' }), shipmentsWanted)
+const taskShipments = computed(() =>
+  shipmentsWanted.value ? (shipments.data.value?.items ?? []) : [],
+)
+
+/** Die Deadline folgt der Frist einer Sendung und ist hier nicht änderbar. */
+const deadlineLocked = computed(() => Boolean(props.task?.deadlineLocked))
+
+function showShipment(id: string): void {
+  openShipment(id)
+}
+
+/**
+ * Werte der zuletzt gewählten Vorlage, für die der Dialog kein Feld hat.
+ * Sie gehen beim Anlegen mit — was die Vorlage sagt, soll das Objekt tragen.
+ */
+const templateExtras = ref<Record<string, unknown>>({})
+
+function applyTemplate(template: TemplateDto): void {
+  const applied = applyTaskTemplate(form.value, template.items[0]?.payload ?? {})
+  form.value = applied.form
+  templateExtras.value = applied.extras
+}
+
+const statusSet = useStatusSet()
+/** Entwurfsmodus: nie zugleich mit einer bestehenden Aufgabe. */
+const draftMode = computed(() => Boolean(props.dictationDraft) && !props.task)
+const isEdit = computed(() => Boolean(props.task))
+
+/**
+ * Was die Aufgabe gekostet hat — nur Anzeige, nicht änderbar.
+ *
+ * Die Ist-Dauer entsteht beim Abhaken und bleibt dort stehen. Ein Feld, in
+ * dem sie sich jederzeit überschreiben liesse, wäre keine Messung mehr,
+ * sondern eine zweite Schätzung — und genau die gibt es schon. Wer sich
+ * vertippt hat, öffnet die Aufgabe wieder und hakt sie erneut ab; dann steht
+ * der alte Wert im Feld.
+ */
+const timeSummary = computed(() => (props.task ? summarise(props.task) : null))
+
+/** Vorschlag aus Deadline minus Dauer — nur Anzeige, nie gespeichert. */
+const suggestedStart = computed(() => {
+  const minutes = Number(form.value.estimatedDurationMinutes)
+  if (!form.value.latestEndAt || !minutes) return ''
+  const end = new Date(`${form.value.latestEndAt}T23:59:59`)
+  return isoToDayInput(new Date(end.getTime() - minutes * 60_000).toISOString())
+})
+
+// Bewusst nur `open` und die **Id**, nicht das Aufgabenobjekt: Unteraufgaben
+// und Kommentare wirken sofort und entwerten die Abfrage, die Aufgabe kommt
+// also als neues Objekt zurueck. Auf das Objekt zu horchen hiesse, das
+// Formular mitten im Tippen auf den gespeicherten Stand zurueckzusetzen.
+watch(
+  () => [props.open, props.task?.id, draftMode.value] as const,
+  ([open]) => {
+    if (!open) return
+    formError.value = ''
+    fieldErrors.value = {}
+    confirmDelete.value = false
+    templateExtras.value = {}
+    const draft = props.dictationDraft
+    if (draftMode.value && draft) {
+      // Nur die Felder, die der Entwurf trägt; der Rest bleibt leer und
+      // ausgeblendet.
+      form.value = {
+        statusId: '',
+        latestStartAt: '',
+        reminderOffsets: [],
+        shopId: '',
+        ...taskDraftToForm(draft),
+      }
+      shopTouched.value = false
+      rhythmEnded.value = false
+      afterCompletion.value = null
+      return
+    }
+    const task = props.task
+    form.value = {
+      title: task?.title ?? props.defaultTitle ?? '',
+      descriptionMd: task?.descriptionMd ?? '',
+      statusId: task?.statusId ?? '',
+      priority: task?.priority ?? 'NONE',
+      earliestStartAt: isoToDayInput(task?.earliestStartAt ?? null),
+      latestStartAt: isoToDayInput(task?.latestStartAt ?? null),
+      // Die Deadline ist die exklusive Grenze — angezeigt wird der Tag davor.
+      latestEndAt: isoToDayInput(task?.latestEndAt ?? null, true),
+      estimatedDurationMinutes: task?.estimatedDurationMinutes
+        ? String(task.estimatedDurationMinutes)
+        : '',
+      tagIds: task ? [...task.tagIds] : props.defaultTagId ? [props.defaultTagId] : [],
+      reminderOffsets:
+        task?.reminderOffsetMinutes !== null && task?.reminderOffsetMinutes !== undefined
+          ? [task.reminderOffsetMinutes]
+          : [],
+      shopId: task?.shopId ?? '',
+    }
+    shopTouched.value = false
+    rhythmEnded.value = false
+
+    // Kommt mit der Antwort mit — der Dialog muss nichts nachladen.
+    afterCompletion.value = task?.afterCompletion
+      ? { offset: task.afterCompletion, dueOffsetDays: task.afterCompletionDueOffsetDays }
+      : null
+  },
+  { immediate: true },
+)
+
+/**
+ * Löschen ist weich: die Aufgabe landet im Papierkorb und bleibt 30 Tage
+ * wiederherstellbar. Deshalb genügt hier eine Rückfrage statt einer Warnung.
+ */
+async function remove(): Promise<void> {
+  if (!props.task) return
+  formError.value = ''
+  try {
+    await deleteTask.mutateAsync(props.task.id)
+    emit('close')
+  } catch (error) {
+    formError.value = error instanceof ApiError ? error.message : 'Das Löschen hat nicht geklappt.'
+    confirmDelete.value = false
+  }
+}
+
+/**
+ * Entwurfsmodus: der geänderte Entwurf geht an die Karte zurück, gespeichert
+ * wird nichts. `fragment`, Marken, Hinweise und Duplikat bleiben; neu
+ * bewertet wird in der Karte (`applyDraftEdit`).
+ */
+function adoptDraft(): void {
+  const previous = props.dictationDraft
+  if (!previous) return
+  const result = taskFormToDraft(form.value, previous)
+  if (!result.ok) {
+    fieldErrors.value = result.fieldErrors
+    return
+  }
+  emit('adopt', result.draft)
+  emit('close')
+}
+
+async function submit(): Promise<void> {
+  formError.value = ''
+  fieldErrors.value = {}
+  if (draftMode.value) {
+    adoptDraft()
+    return
+  }
+
+  const duration = form.value.estimatedDurationMinutes.trim()
+  const body: Record<string, unknown> = {
+    ...(props.task ? {} : templateExtras.value),
+    title: form.value.title.trim(),
+    descriptionMd: form.value.descriptionMd.trim() || null,
+    priority: form.value.priority,
+    earliestStartAt: deadlineToIso(form.value.earliestStartAt),
+    latestStartAt: deadlineToIso(form.value.latestStartAt),
+    latestEndAt: deadlineToIso(form.value.latestEndAt),
+    estimatedDurationMinutes: duration ? Number(duration) : null,
+    tagIds: form.value.tagIds,
+    // Ohne Deadline gibt es kein „vorher" — dann auch keine Erinnerung.
+    reminderOffsetMinutes: form.value.latestEndAt ? (form.value.reminderOffsets[0] ?? null) : null,
+  }
+  if (form.value.statusId) body.statusId = form.value.statusId
+  if (shopTouched.value) body.shopId = form.value.shopId || null
+  // Eine gesperrte Deadline gehört der Sendung. Mitgeschickt würde sie zwar
+  // als gleich erkannt, aber jede Abweichung (etwa ein Tag, den die Sendung
+  // inzwischen verschoben hat) gäbe einen 409.
+  if (deadlineLocked.value) delete body.latestEndAt
+  if (props.task?.planSlot) {
+    // Ein eingeplanter Einkauf: nur «beenden» geht mit, sonst bleibt der
+    // Rhythmus unberührt (siehe `rhythmEnded`).
+    if (rhythmEnded.value) body.afterCompletion = null
+  } else {
+    // Immer mitgeschickt, auch als `null`: so hebt das Abwählen die
+    // Wiederholung wirklich auf, statt sie nur nicht zu erwähnen.
+    body.afterCompletion = afterCompletion.value
+  }
+
+  try {
+    const saved = props.task
+      ? await updateTask.mutateAsync({ id: props.task.id, body })
+      : await createTask.mutateAsync(body)
+    emit('saved', saved)
+    emit('close')
+  } catch (error) {
+    if (error instanceof ApiError) {
+      fieldErrors.value = error.fieldErrors
+      formError.value = Object.keys(error.fieldErrors).length ? '' : error.message
+    } else {
+      formError.value = 'Die Aufgabe konnte nicht gespeichert werden.'
+    }
+  }
+}
+</script>
+
+<template>
+  <div
+    v-if="open"
+    ref="dialogRoot"
+    class="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 focus:outline-none sm:items-center sm:p-4"
+    role="dialog"
+    aria-modal="true"
+    :aria-labelledby="headingId"
+    tabindex="-1"
+    @click.self="emit('close')"
+  >
+    <div
+      class="max-h-dvh w-full max-w-2xl overflow-y-auto rounded-t-xl border bg-card p-6 shadow-lg sm:rounded-xl max-sm:h-dvh max-sm:max-w-none max-sm:rounded-none max-sm:border-0 max-sm:p-4 max-sm:pb-[calc(1rem+env(safe-area-inset-bottom))]"
+    >
+      <!-- Auf dem Telefon füllt der Dialog den Bildschirm: Schliessen oben, wo man es sucht. -->
+      <button
+        type="button"
+        class="float-right -mr-2 -mt-2 flex size-11 items-center justify-center rounded-md text-muted-foreground sm:hidden"
+        aria-label="Schliessen"
+        @click="emit('close')"
+      >
+        <X class="size-5" aria-hidden="true" />
+      </button>
+      <div class="mb-5 flex flex-wrap items-center justify-between gap-2">
+        <h2 :id="headingId" class="text-lg font-semibold">
+          {{
+            draftMode ? 'Aufgabe aus dem Diktat' : isEdit ? 'Aufgabe bearbeiten' : 'Neue Aufgabe'
+          }}
+        </h2>
+        <p
+          v-if="draftMode && dictationDraft?.fragment"
+          class="w-full text-sm text-muted-foreground"
+          data-testid="dictation-fragment"
+        >
+          ‹{{ dictationDraft.fragment }}›
+        </p>
+        <SaveAsTemplate
+          v-if="task"
+          entity-type="TASK"
+          :entity-id="task.id"
+          :suggested-name="task.title"
+        />
+        <TemplatePicker v-else-if="!draftMode" entity-type="TASK" @apply="applyTemplate" />
+      </div>
+
+      <form class="space-y-5" novalidate @submit.prevent="submit">
+        <Alert v-if="formError" variant="destructive">{{ formError }}</Alert>
+
+        <FormField id="title" label="Titel" :error="fieldErrors.title">
+          <Input id="title" v-model="form.title" autofocus :invalid="!!fieldErrors.title" />
+        </FormField>
+
+        <div class="grid gap-4 sm:grid-cols-2">
+          <FormField v-if="!draftMode" id="status" label="Status">
+            <select
+              id="status"
+              v-model="form.statusId"
+              class="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+            >
+              <!-- Leer lässt den Server wählen: den ersten offenen Status des Sets. -->
+              <option value="">Erster offener Status</option>
+              <option
+                v-for="status in statusSet.data.value?.statuses ?? []"
+                :key="status.id"
+                :value="status.id"
+              >
+                {{ status.name }}
+              </option>
+            </select>
+          </FormField>
+
+          <FormField id="priority" label="Priorität">
+            <select
+              id="priority"
+              v-model="form.priority"
+              class="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+            >
+              <option v-for="(label, value) in PRIORITY_LABELS" :key="value" :value="value">
+                {{ label }}
+              </option>
+            </select>
+          </FormField>
+        </div>
+
+        <!--
+          Die vier Datumsfelder. ClickUp kennt nur zwei davon — hier steht die
+          Planung vollständig: von wann bis wann, und wie lange es dauert.
+        -->
+        <fieldset class="space-y-4 rounded-lg border p-4">
+          <legend class="px-1 text-sm font-medium">Zeitliche Randbedingungen</legend>
+
+          <div class="grid gap-4 sm:grid-cols-2">
+            <FormField
+              id="earliestStart"
+              label="Frühestens beginnen"
+              :error="fieldErrors.earliestStartAt"
+            >
+              <Input id="earliestStart" v-model="form.earliestStartAt" type="date" />
+            </FormField>
+
+            <FormField
+              id="latestEnd"
+              label="Spätestens abschliessen"
+              :error="fieldErrors.latestEndAt"
+            >
+              <Input
+                id="latestEnd"
+                v-model="form.latestEndAt"
+                type="date"
+                :disabled="deadlineLocked"
+              />
+              <!-- Die Frist der Sendung bestimmt die Deadline; ändern lässt sie
+                   sich nur dort. -->
+              <p
+                v-if="deadlineLocked"
+                class="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground"
+                data-testid="deadline-lock"
+              >
+                {{ task?.deadlineLockLabel ?? 'aus der Sendung' }}
+                <button
+                  v-if="taskShipments[0]"
+                  type="button"
+                  class="text-foreground underline underline-offset-2"
+                  @click="showShipment(taskShipments[0].id)"
+                >
+                  Sendung öffnen
+                </button>
+              </p>
+            </FormField>
+          </div>
+
+          <!-- Erinnert im Benachrichtigungszentrum, solange die Aufgabe offen ist. -->
+          <FormField
+            v-if="form.latestEndAt && !draftMode"
+            id="taskReminder"
+            label="Erinnerung vor der Deadline"
+          >
+            <ReminderPicker v-model="form.reminderOffsets" kind="DAY" single />
+          </FormField>
+
+          <div class="grid gap-4 sm:grid-cols-2">
+            <FormField
+              id="duration"
+              label="Voraussichtliche Dauer (Minuten)"
+              :error="fieldErrors.estimatedDurationMinutes"
+            >
+              <Input
+                id="duration"
+                v-model="form.estimatedDurationMinutes"
+                type="number"
+                min="1"
+                placeholder="z.B. 90"
+              />
+            </FormField>
+
+            <FormField
+              v-if="!draftMode"
+              id="latestStart"
+              label="Spätestens beginnen"
+              :error="fieldErrors.latestStartAt"
+              :hint="
+                suggestedStart && !form.latestStartAt
+                  ? `Vorschlag aus Deadline und Dauer: ${suggestedStart}`
+                  : 'Für externe Fristen — unabhängig von der Dauer.'
+              "
+            >
+              <div class="flex gap-2">
+                <Input id="latestStart" v-model="form.latestStartAt" type="date" />
+                <Button
+                  v-if="suggestedStart && !form.latestStartAt"
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  @click="form.latestStartAt = suggestedStart"
+                >
+                  Übernehmen
+                </Button>
+              </div>
+            </FormField>
+          </div>
+
+          <!-- Die Zeitbilanz: geplant, gebraucht, und wie weit die Schätzung
+               danebenlag. Sie steht nur da, wenn es etwas zu berichten gibt. -->
+          <p v-if="timeSummary" class="text-xs text-muted-foreground">{{ timeSummary }}</p>
+
+          <!-- Die Wiederholung gehört zu den zeitlichen Randbedingungen: sie
+               sagt, wann es das nächste Mal wieder losgeht. -->
+          <!-- Ein eingeplanter Wocheneinkauf hat seinen festen Rhythmus. -->
+          <div
+            v-if="task?.planSlot"
+            class="flex flex-wrap items-center gap-2 text-sm"
+            data-testid="plan-slot"
+          >
+            <span :class="rhythmEnded ? 'text-muted-foreground line-through' : ''">
+              Wiederholt sich {{ task.recurrenceText }}
+            </span>
+            <Button
+              v-if="!rhythmEnded"
+              type="button"
+              variant="outline"
+              size="sm"
+              @click="rhythmEnded = true"
+            >
+              Rhythmus beenden
+            </Button>
+            <template v-else>
+              <span class="text-muted-foreground">endet beim Speichern</span>
+              <Button type="button" variant="ghost" size="sm" @click="rhythmEnded = false">
+                Doch nicht
+              </Button>
+            </template>
+          </div>
+          <AfterCompletionEditor v-else-if="!draftMode" v-model="afterCompletion" />
+        </fieldset>
+
+        <!-- Einkauf oder Gang: an welchem Laden. -->
+        <FormField v-if="!draftMode" id="taskShop" label="Laden">
+          <div class="flex flex-wrap gap-2">
+            <select
+              id="taskShop"
+              v-model="form.shopId"
+              class="h-10 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm"
+              @change="shopTouched = true"
+            >
+              <option value="">Kein Laden</option>
+              <option v-for="shop in shopOptions" :key="shop.id" :value="shop.id">
+                {{ shop.name }}
+              </option>
+            </select>
+            <RouterLink
+              v-if="task?.shopId"
+              :to="{ name: 'besorgen-laden', params: { shopId: task.shopId } }"
+              class="inline-flex h-10 items-center gap-2 rounded-md border px-3 text-sm hover:bg-accent"
+              @click="emit('close')"
+            >
+              <ShoppingBasket class="size-4" aria-hidden="true" />
+              Einkaufsliste öffnen
+            </RouterLink>
+          </div>
+        </FormField>
+
+        <!-- Pakete, die mit diesem Gang abgeholt oder abgegeben werden. -->
+        <div
+          v-if="task && task.shipmentCount > 0"
+          class="space-y-1 rounded-lg border px-3 py-2 text-sm"
+          data-testid="task-shipments"
+        >
+          <p class="flex items-center gap-2">
+            <Package class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            {{
+              task.shipmentCount === 1
+                ? '1 Paket hängt an diesem Gang'
+                : `${task.shipmentCount} Pakete hängen an diesem Gang`
+            }}
+          </p>
+          <ul v-if="taskShipments.length" class="space-y-0.5 pl-6">
+            <li v-for="shipment in taskShipments" :key="shipment.id">
+              <button
+                type="button"
+                class="text-left underline-offset-2 hover:underline"
+                @click="showShipment(shipment.id)"
+              >
+                {{ shipment.title }}
+              </button>
+            </li>
+          </ul>
+        </div>
+
+        <FormField id="tags" label="Tags">
+          <TagPicker v-model="form.tagIds" :allow-create="!draftMode" />
+        </FormField>
+
+        <FormField id="description" label="Beschreibung">
+          <textarea
+            id="description"
+            v-model="form.descriptionMd"
+            rows="4"
+            class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            placeholder="Markdown wird unterstützt."
+          />
+        </FormField>
+
+        <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+          <!-- Löschen links abgesetzt: es ist die einzige Handlung hier, die
+               nicht zum Speichern gehört. -->
+          <template v-if="isEdit">
+            <Button
+              v-if="!confirmDelete"
+              type="button"
+              variant="ghost"
+              class="mr-auto text-destructive"
+              @click="confirmDelete = true"
+            >
+              Löschen
+            </Button>
+            <div v-else class="mr-auto flex items-center gap-2">
+              <span class="text-sm text-muted-foreground">In den Papierkorb?</span>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                :loading="deleteTask.isPending.value"
+                @click="remove"
+              >
+                Ja
+              </Button>
+              <Button type="button" variant="ghost" size="sm" @click="confirmDelete = false">
+                Nein
+              </Button>
+            </div>
+          </template>
+
+          <Button type="button" variant="ghost" @click="emit('close')">Abbrechen</Button>
+          <Button
+            type="submit"
+            :loading="!draftMode && (createTask.isPending.value || updateTask.isPending.value)"
+          >
+            {{ draftMode ? 'In Prüfliste übernehmen' : isEdit ? 'Speichern' : 'Anlegen' }}
+          </Button>
+        </div>
+      </form>
+
+      <!--
+        Unteraufgaben, Abhängigkeiten, Verkettungen und Kommentare wirken sofort und nicht
+        erst beim Speichern — deshalb stehen sie ausserhalb des Formulars.
+        Bei einer noch nicht angelegten Aufgabe gäbe es nichts, woran sie
+        hängen könnten.
+      -->
+      <div v-if="task" class="mt-6 space-y-6 border-t pt-5">
+        <section>
+          <h3 class="mb-2 text-sm font-medium">Unteraufgaben</h3>
+          <SubtaskPanel :task="task" />
+        </section>
+
+        <section>
+          <h3 class="mb-2 text-sm font-medium">Abhängigkeiten</h3>
+          <DependencyPanel :task="task" />
+        </section>
+
+        <ChainingPanel entity-type="TASK" :entity-id="task.id" :entity-title="task.title" />
+
+        <CommentsPanel entity-type="tasks" :entity-id="task.id" />
+      </div>
+    </div>
+  </div>
+</template>

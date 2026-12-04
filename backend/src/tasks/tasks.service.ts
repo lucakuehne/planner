@@ -1,0 +1,1356 @@
+import { assertAssignable } from '../common/assignee'
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common'
+import {
+  APP_TIMEZONE,
+  buildSignals,
+  canTransitionStatus,
+  detectDependencyCycle,
+  diffFields,
+  firstStatusOfCategory,
+  deadlineDayStart,
+  normalizeTaskDate,
+  validateTaskDates,
+  type BlockerRef,
+  type CompleteTaskRequest,
+  type CreateTaskRequest,
+  type PlanSlot,
+  type StatusCategory,
+  type TaskDto,
+  type TaskFilter,
+  type TaskPageDto,
+  type TriggerChange,
+  type UpdateTaskRequest,
+} from '@planner/shared'
+import { DataSource, IsNull, type EntityManager } from 'typeorm'
+import type { ActivityChange } from '../activity/activity-log.entity'
+import { ActivityService } from '../activity/activity.service'
+import {
+  ChangeFeedService,
+  systemWriteContext,
+  type WriteContext,
+} from '../activity/change-feed.service'
+import type { AuthContext } from '../auth/auth-context'
+import { AccessScopeService, type Scope } from '../common/access-scope.service'
+import { containsPattern } from '../common/like'
+import { orderBetween, toSortNumber } from '../common/sort-order'
+import { ShipmentEffectsService } from '../procurement/shipment-effects.service'
+import { StatusSet } from '../status-sets/status-set.entity'
+import { Status } from '../status-sets/status.entity'
+import { toStatusRefs } from '../status-sets/status-sets.service'
+import { TagsService } from '../tags/tags.service'
+import { RecurrenceSeries } from '../recurrence/recurrence-series.entity'
+import { TaskSeriesService } from '../recurrence/task-series.service'
+import { TASK_JOINS, TASK_SELECT, toTaskDto, type TaskRelations, type TaskRow } from './task-mapper'
+import { Task, TaskDependency } from './task.entity'
+
+/** Felder, deren Änderung im Verlauf protokolliert wird. */
+const LOGGED_FIELDS = [
+  'title',
+  'descriptionMd',
+  'statusId',
+  'priority',
+  'assigneeUserId',
+  'earliestStartAt',
+  'latestStartAt',
+  'latestEndAt',
+  'estimatedDurationMinutes',
+  'parentTaskId',
+  // Im Verlauf als Ladenname, nicht als Id (siehe `withShopNames`).
+  'shopId',
+] as const
+
+/** Eine Zeichenkette in UUID-Form — sonst scheitert Postgres mit 22P02 statt mit 404. */
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+@Injectable()
+export class TasksService {
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly scopes: AccessScopeService,
+    private readonly changeFeed: ChangeFeedService,
+    private readonly taskSeries: TaskSeriesService,
+    private readonly tags: TagsService,
+    private readonly effects: ShipmentEffectsService,
+  ) {}
+
+  // ── Lesen ──────────────────────────────────────────────────────────────────
+
+  async list(ctx: AuthContext, filter: TaskFilter): Promise<TaskPageDto> {
+    const scope = await this.scopes.forUser(ctx)
+    const limit = filter.limit ?? 50
+
+    const { where, params } = this.buildFilter(scope, filter)
+    const order = this.buildOrder(filter)
+
+    const rows = await this.dataSource.query<TaskRow[]>(
+      `SELECT ${TASK_SELECT} ${TASK_JOINS} WHERE ${where} ${order} LIMIT ${limit + 1}`,
+      params,
+    )
+
+    const hasMore = rows.length > limit
+    const page = hasMore ? rows.slice(0, limit) : rows
+
+    const totalRows = await this.dataSource.query<Array<{ count: string }>>(
+      `SELECT count(*) AS count ${TASK_JOINS} WHERE ${where}`,
+      params,
+    )
+
+    return {
+      items: await this.decorate(page),
+      nextCursor: hasMore ? (page[page.length - 1]?.id ?? null) : null,
+      total: Number(totalRows[0]?.count ?? 0),
+    }
+  }
+
+  async get(ctx: AuthContext, taskId: string): Promise<TaskDto> {
+    const scope = await this.scopes.forUser(ctx)
+    const rows = await this.dataSource.query<TaskRow[]>(
+      `SELECT ${TASK_SELECT} ${TASK_JOINS} WHERE t.id = $1 AND t.deleted_at IS NULL`,
+      [taskId],
+    )
+    const row = rows[0]
+    if (!row) throw new NotFoundException('Diese Aufgabe gibt es nicht.')
+    scope.assertCanRead(row.workspace_id)
+
+    const [dto] = await this.decorate([row])
+    return dto!
+  }
+
+  /**
+   * Aufgaben **eines** Mandanten als DTOs — der Lesepfad der
+   * Automatisierung.
+   *
+   * Ohne die Filterlogik der Listenansicht: erledigte und Unteraufgaben
+   * gehören dazu, denn eine Regel fragt nach Feldern und nicht nach dem, was
+   * die Liste gerade zeigt. Das DTO ist zugleich der Feldsatz, gegen den der
+   * Bedingungsbaum auswertet — Vorschau und Dispatcher lesen dieselben Werte.
+   */
+  async forAutomation(
+    workspaceId: string,
+    options: { ids?: string[]; limit: number },
+  ): Promise<{ items: TaskDto[]; total: number }> {
+    const params: unknown[] = [workspaceId]
+    const where = ['t.workspace_id = $1', 't.deleted_at IS NULL']
+    if (options.ids) {
+      params.push(options.ids)
+      where.push(`t.id = ANY($${params.length}::uuid[])`)
+    }
+    const clause = where.join(' AND ')
+
+    const [rows, total] = await Promise.all([
+      this.dataSource.query<TaskRow[]>(
+        `SELECT ${TASK_SELECT} ${TASK_JOINS} WHERE ${clause}
+          ORDER BY t.updated_at DESC, t.id LIMIT ${Math.max(0, Math.floor(options.limit))}`,
+        params,
+      ),
+      this.dataSource.query<Array<{ count: string }>>(
+        `SELECT count(*) AS count ${TASK_JOINS} WHERE ${clause}`,
+        params,
+      ),
+    ])
+    return { items: await this.decorate(rows), total: Number(total[0]?.count ?? 0) }
+  }
+
+  /** Unteraufgaben einer Aufgabe, in Sortierreihenfolge. */
+  async subtasks(ctx: AuthContext, taskId: string): Promise<TaskDto[]> {
+    await this.get(ctx, taskId)
+    const rows = await this.dataSource.query<TaskRow[]>(
+      `SELECT ${TASK_SELECT} ${TASK_JOINS}
+        WHERE t.parent_task_id = $1 AND t.deleted_at IS NULL
+        ORDER BY t.sort_order ASC`,
+      [taskId],
+    )
+    return this.decorate(rows)
+  }
+
+  // ── Schreiben ──────────────────────────────────────────────────────────────
+
+  async create(ctx: AuthContext, request: CreateTaskRequest): Promise<TaskDto> {
+    const task = await this.changeFeed.inTransaction((wc) => this.createWithin(ctx, wc, request))
+    return this.get(ctx, task.id)
+  }
+
+  /**
+   * Anlegen in einer **bestehenden** Transaktion — der Weg der Regel-Aktionen.
+   *
+   * Dieselben Prüfungen wie beim Anlegen von Hand: eine Regel, die an den
+   * Fachprüfungen vorbeischriebe, könnte genau den Zustand herstellen, den
+   * kein Formular erlaubt. Gelesen wird über den Manager der Transaktion,
+   * damit sichtbar ist, was frühere Aktionen derselben Regel schon taten.
+   */
+  async createWithin(
+    ctx: AuthContext,
+    wc: WriteContext,
+    request: CreateTaskRequest,
+    /** `planSlot`: Wochentag-Einrastung eines wiederkehrenden Einkaufs (geht an die Serie). */
+    options?: { planSlot?: PlanSlot | null },
+  ): Promise<Task> {
+    const db = wc.manager
+    const scope = await this.scopes.forUser(ctx, db)
+    // Angelegt wird immer im eigenen Mandanten — wer dort nur lesen darf, nicht.
+    scope.assertCanWrite(scope.workspaceId)
+    const workspaceId = scope.workspaceId
+
+    if (request.parentTaskId) {
+      await this.assertParentUsable(scope, request.parentTaskId, undefined, db)
+    }
+    await assertAssignable(db, workspaceId, request.assigneeUserId)
+    if (request.shopId) await this.assertShopUsable(workspaceId, request.shopId, db)
+
+    // Ohne Angabe: der erste offene Status aus dem Status-Set des Mandanten.
+    const statusId = request.statusId
+      ? (await this.assertStatusInWorkspace(workspaceId, request.statusId, db)).id
+      : await this.firstStatusId(workspaceId, 'OPEN', db)
+
+    const dates = this.normalizeDates(request)
+    this.assertDatesValid(dates)
+
+    {
+      const manager = wc.manager
+      const repo = manager.getRepository(Task)
+      const task = await repo.save(
+        repo.create({
+          workspaceId,
+          parentTaskId: request.parentTaskId ?? null,
+          title: request.title,
+          descriptionMd: request.descriptionMd ?? null,
+          statusId,
+          priority: request.priority ?? 'NONE',
+          assigneeUserId: request.assigneeUserId ?? null,
+          shopId: request.shopId ?? null,
+          ...dates,
+          reminderOffsetMinutes: request.reminderOffsetMinutes ?? null,
+          sortOrder: String(await this.nextSortOrder(manager, workspaceId, request.parentTaskId)),
+        }),
+      )
+
+      if (request.tagIds?.length) {
+        await this.tags.setTags(manager, {
+          workspaceId,
+          entityType: 'TASK',
+          entityId: task.id,
+          tagIds: request.tagIds,
+        })
+      }
+      // „X nach Erledigung": die Serie entsteht mit der Aufgabe, in derselben
+      // Transaktion. Eine Aufgabe, die sich wiederholen soll und deren Serie
+      // fehlt, waere eine stille Kette, die nie beginnt.
+      if (request.afterCompletion) {
+        await this.taskSeries.attach(
+          manager,
+          task,
+          request.afterCompletion,
+          options?.planSlot ?? null,
+        )
+      }
+      await this.recordCreated(ctx, wc, task)
+      return task
+    }
+  }
+
+  async update(ctx: AuthContext, taskId: string, request: UpdateTaskRequest): Promise<TaskDto> {
+    await this.changeFeed.inTransaction((wc) => this.updateWithin(ctx, wc, taskId, request))
+    return this.get(ctx, taskId)
+  }
+
+  /** Ändern in einer bestehenden Transaktion — siehe `createWithin`. */
+  async updateWithin(
+    ctx: AuthContext,
+    wc: WriteContext,
+    taskId: string,
+    request: UpdateTaskRequest,
+  ): Promise<void> {
+    const db = wc.manager
+    const scope = await this.scopes.forUser(ctx, db)
+    const task = await this.loadWritable(scope, taskId, db)
+    await assertAssignable(db, task.workspaceId, request.assigneeUserId)
+
+    const patch: Partial<Task> = {}
+
+    for (const field of ['title', 'descriptionMd', 'priority', 'assigneeUserId'] as const) {
+      if (request[field] !== undefined) Object.assign(patch, { [field]: request[field] })
+    }
+    if (request.reminderOffsetMinutes !== undefined) {
+      patch.reminderOffsetMinutes = request.reminderOffsetMinutes
+    }
+
+    const dates = this.normalizeDates(request)
+    await this.applyDeadlineLock(wc, task.id, dates)
+    Object.assign(patch, dates)
+    this.assertDatesValid({ ...this.currentDates(task), ...dates })
+
+    // Der Laden eines Einkaufs bzw. Gangs. Nur ein Wechsel zählt: wer den
+    // bisherigen Wert mitschickt, ändert nichts (auch nicht bei einem Laden
+    // im Papierkorb — so verbindet Wiederherstellen den Gang wieder).
+    if (request.shopId !== undefined && request.shopId !== task.shopId) {
+      if (request.shopId !== null) {
+        await this.assertShopUsable(task.workspaceId, request.shopId, db)
+      }
+      patch.shopId = request.shopId
+    }
+
+    if (request.parentTaskId !== undefined && request.parentTaskId !== task.parentTaskId) {
+      if (request.parentTaskId !== null) {
+        await this.assertParentUsable(scope, request.parentTaskId, taskId, db)
+      }
+      patch.parentTaskId = request.parentTaskId
+    }
+
+    // Statuswechsel: erst die Sperre aus den Abhaengigkeiten pruefen.
+    if (request.statusId && request.statusId !== task.statusId) {
+      const status = await this.assertStatusInWorkspace(task.workspaceId, request.statusId, db)
+      await this.assertTransitionAllowed(task, status.category, request.overrideDependencyLock, db)
+      patch.statusId = request.statusId
+      // Der Abschlusszeitpunkt haengt an der Kategorie, nicht am Statusnamen.
+      patch.completedAt = status.category === 'DONE' ? (task.completedAt ?? new Date()) : null
+    }
+
+    if (request.sortAfterTaskId !== undefined) {
+      patch.sortOrder = String(
+        await this.orderAfter(
+          task.workspaceId,
+          patch.parentTaskId !== undefined ? patch.parentTaskId : task.parentTaskId,
+          request.sortAfterTaskId,
+          db,
+        ),
+      )
+    }
+
+    const changes = await this.withShopNames(
+      db,
+      ActivityService.diff(task, patch, [...LOGGED_FIELDS]),
+    )
+
+    {
+      const manager = wc.manager
+      // Vor dem Schreiben gelesen: die Signale brauchen den alten Stand.
+      const tagsBefore =
+        request.tagIds !== undefined
+          ? ((await this.tags.tagIdsFor('TASK', [taskId], manager)).get(taskId) ?? [])
+          : null
+
+      if (Object.keys(patch).length > 0) {
+        await manager.getRepository(Task).update({ id: taskId }, patch)
+      }
+      if (request.tagIds !== undefined) {
+        await this.tags.setTags(manager, {
+          workspaceId: task.workspaceId,
+          entityType: 'TASK',
+          entityId: taskId,
+          tagIds: request.tagIds,
+        })
+      }
+      if (patch.shopId !== undefined) {
+        /*
+         * Der Nachfolger eines Wocheneinkaufs entsteht aus dem Prototyp: ohne
+         * diesen Nachzug ginge der nächste Einkauf wieder zum alten Laden.
+         */
+        if (task.seriesId) {
+          await manager.query(
+            `UPDATE recurrence_series
+                SET prototype = prototype || jsonb_build_object('shopId', $2::uuid),
+                    updated_at = now()
+              WHERE id = $1`,
+            [task.seriesId, patch.shopId],
+          )
+        }
+        // Für `attach` unten: eine neue Serie soll den neuen Laden tragen.
+        task.shopId = patch.shopId
+      }
+
+      /*
+       * Die Wiederholung an- oder abschalten.
+       *
+       * `undefined` heisst „nicht mitgeschickt" und laesst alles, wie es ist;
+       * `null` hebt die Wiederholung ausdruecklich auf. Ohne diese
+       * Unterscheidung loeschte jedes Speichern des Dialogs die Serie, das
+       * Feld war ja nicht ausgefuellt.
+       */
+      if (request.afterCompletion !== undefined) {
+        const series = task.seriesId
+          ? await manager.getRepository(RecurrenceSeries).findOne({ where: { id: task.seriesId } })
+          : null
+
+        if (request.afterCompletion === null) {
+          await this.taskSeries.detach(manager, task)
+        } else if (series) {
+          await this.taskSeries.retune(manager, series, request.afterCompletion)
+        } else {
+          await this.taskSeries.attach(manager, task, request.afterCompletion)
+        }
+      }
+
+      /*
+       * Die Signale tragen mehr als der Verlauf: die Kategorie des Status
+       * (sonst müsste `triggerMatches` eine Statustabelle nachschlagen) und
+       * die Tags (Bedingungsfeld, aber bisher nicht im Verlauf).
+       */
+      // Ohne Laden: `shopId` ist kein Feld der Regeln (nicht in
+      // `taskWritableFields`), also sehen sie seine Änderung auch nicht.
+      const signalChanges: TriggerChange[] = changes.filter((change) => change.field !== 'shopId')
+      const fromCategory = await this.categoryOf(manager, task.statusId)
+      const toCategory = patch.statusId
+        ? await this.categoryOf(manager, patch.statusId)
+        : fromCategory
+      if (fromCategory !== toCategory) {
+        signalChanges.push({ field: 'statusCategory', from: fromCategory, to: toCategory })
+      }
+      if (tagsBefore !== null) {
+        // Gegen das Gespeicherte vergleichen, nicht gegen die Anfrage:
+        // `setTags` entdoppelt, und [a, a] statt [a] ist keine Änderung.
+        const tagsAfter = [...new Set(request.tagIds ?? [])]
+        signalChanges.push(...diffFields({ tagIds: tagsBefore }, { tagIds: tagsAfter }, ['tagIds']))
+      }
+      // Wer über das Statusfeld auf „Erledigt" stellt, hat abgehakt — dieselbe
+      // Regel soll greifen wie beim Häkchen.
+      const op =
+        toCategory === 'DONE' && fromCategory !== 'DONE'
+          ? 'COMPLETED'
+          : fromCategory === 'DONE' && toCategory !== 'DONE'
+            ? 'REOPENED'
+            : 'UPDATED'
+
+      if (changes.length > 0 || signalChanges.length > 0) {
+        await this.changeFeed.record(ctx, wc, {
+          entityType: 'TASK',
+          entityId: taskId,
+          action: 'updated',
+          changes,
+          // Eine reine Tag-Änderung stand bisher nicht im Verlauf; ein
+          // leerer „geändert"-Eintrag sagte dort nichts.
+          logActivity: changes.length > 0,
+          workspaceId: task.workspaceId,
+          signals: buildSignals({
+            entityType: 'TASK',
+            entityId: taskId,
+            op,
+            changes: signalChanges,
+            triggerDate: taskTriggerDate(
+              patch.latestEndAt !== undefined ? patch.latestEndAt : task.latestEndAt,
+            ),
+          }),
+        })
+      }
+
+      // Ein Gang, der über das Statusfeld erledigt wird, erledigt seine
+      // Sendungen genauso wie das Häkchen (Folge 5) — und zurück.
+      if (op === 'COMPLETED') await this.effects.onTaskCompleted(ctx, wc, taskId)
+      else if (op === 'REOPENED') await this.effects.onTaskReopened(ctx, wc, taskId)
+    }
+  }
+
+  /**
+   * Abschliessen.
+   *
+   * Hat die Aufgabe offene Unteraufgaben, wird mit 409 geantwortet, damit die
+   * Oberfläche fragen kann („3 offene Unteraufgaben — alle mit abschliessen?").
+   * Stillschweigend mitzuschliessen wäre gefährlich: es kann Automatisierungs-
+   * regeln an den Unteraufgaben auslösen, die niemand erwartet hat.
+   */
+  async complete(ctx: AuthContext, taskId: string, request: CompleteTaskRequest): Promise<TaskDto> {
+    /*
+     * Eine Kaskade für den ganzen Vorgang: die Aufgabe und alle mit
+     * abgeschlossenen Unteraufgaben teilen sie. Hätte jede ihre eigene, bekäme
+     * jede ihr eigenes Budget von 200 Aktionen.
+     */
+    await this.changeFeed.inTransaction(async (wc) => {
+      const manager = wc.manager
+      const repo = manager.getRepository(Task)
+      const scope = await this.scopes.forUser(ctx, manager)
+
+      /*
+       * Die Zeile sperren und DANN lesen. Zwei Häkchen gleichzeitig (Doppel-
+       * klick, zweiter Tab, Netzwiederholung) reihen sich hier auf, und das
+       * zweite sieht, was das erste tat. Ohne die Sperre lasen beide „offen",
+       * und eine Regel „wenn erledigt" lief zweimal.
+       */
+      await manager.query(`SELECT id FROM tasks WHERE id = $1 FOR UPDATE`, [taskId])
+      const task = await this.loadWritable(scope, taskId, manager)
+      // Schon erledigt — etwa nach dem Ziehen in „Erledigt" im Board, wenn
+      // danach „Unteraufgaben mit abschliessen?" folgt. Dann ist dies kein
+      // zweites Abhaken: kein neuer Abschlusszeitpunkt, kein TASK_COMPLETED.
+      const alreadyDone = (await this.categoryOf(manager, task.statusId)) === 'DONE'
+
+      if (!alreadyDone) {
+        await this.assertTransitionAllowed(task, 'DONE', request.overrideDependencyLock, manager)
+      }
+
+      const openSubtasks = await this.openSubtaskIds(taskId, manager)
+      if (openSubtasks.length > 0 && !request.completeSubtasks) {
+        throw new ConflictException({
+          message: `Diese Aufgabe hat ${openSubtasks.length} offene Unteraufgaben.`,
+          code: 'OPEN_SUBTASKS',
+          openSubtaskCount: openSubtasks.length,
+        })
+      }
+
+      // Ein Status-Set für den ganzen Mandanten: derselbe Erledigt-Status
+      // gilt für die Aufgabe und alle ihre Unteraufgaben.
+      const doneStatusId = await this.firstStatusId(task.workspaceId, 'DONE', manager)
+      const now = new Date()
+
+      // Die Ist-Dauer gehoert in den Verlauf: sie ist die einzige Zahl an der
+      // Aufgabe, die nachtraeglich gemessen und nicht geplant wurde.
+      const changes: { field: string; from: unknown; to: unknown }[] = []
+      if (openSubtasks.length > 0)
+        changes.push({ field: 'subtasks', from: openSubtasks.length, to: 0 })
+      if (
+        request.actualDurationMinutes !== undefined &&
+        request.actualDurationMinutes !== task.actualDurationMinutes
+      ) {
+        changes.push({
+          field: 'actualDurationMinutes',
+          from: task.actualDurationMinutes,
+          to: request.actualDurationMinutes,
+        })
+      }
+      const durationChanges = changes.filter((change) => change.field === 'actualDurationMinutes')
+
+      let successor: Task | null = null
+      if (!alreadyDone) {
+        await repo.update(
+          { id: taskId },
+          {
+            statusId: doneStatusId,
+            completedAt: now,
+            ...(request.actualDurationMinutes !== undefined && {
+              actualDurationMinutes: request.actualDurationMinutes,
+            }),
+          },
+        )
+
+        // Der Nachfolger entsteht IN dieser Transaktion. Braeche er nach dem
+        // Abschluss weg, waere die Kette stillschweigend gerissen, und niemand
+        // bemerkte es, bis der Termin ausbleibt.
+        if (task.seriesId) {
+          const series = await manager
+            .getRepository(RecurrenceSeries)
+            .findOne({ where: { id: task.seriesId } })
+          // Der Tag der abgehakten Instanz: ein Wocheneinkauf rastet von ihm
+          // aus wieder auf seinen Wochentag ein, egal wann abgehakt wurde.
+          if (series) {
+            successor = await this.taskSeries.spawnNext(
+              manager,
+              series,
+              now,
+              task.seriesOccurrenceStart,
+            )
+          }
+          if (successor) {
+            // Die Tags ordnen und färben — der Nachfolger übernimmt sie vom
+            // Vorgänger, sonst fiele er beim ersten Abhaken aus seiner Ordnung.
+            const tagIds = (await this.tags.tagIdsFor('TASK', [taskId], manager)).get(taskId)
+            if (tagIds?.length) {
+              await this.tags.setTags(manager, {
+                workspaceId: successor.workspaceId,
+                entityType: 'TASK',
+                entityId: successor.id,
+                tagIds,
+              })
+            }
+          }
+        }
+
+        await this.changeFeed.record(ctx, wc, {
+          entityType: 'TASK',
+          entityId: taskId,
+          action: 'completed',
+          changes: changes.length > 0 ? changes : undefined,
+          workspaceId: task.workspaceId,
+          signals: buildSignals({
+            entityType: 'TASK',
+            entityId: taskId,
+            op: 'COMPLETED',
+            changes: [
+              ...(await this.statusChanges(manager, task.statusId, doneStatusId)),
+              ...durationChanges,
+            ],
+            triggerDate: taskTriggerDate(task.latestEndAt),
+          }),
+        })
+      } else if (changes.length > 0) {
+        if (durationChanges.length > 0) {
+          await repo.update(
+            { id: taskId },
+            { actualDurationMinutes: request.actualDurationMinutes },
+          )
+        }
+        await this.changeFeed.record(ctx, wc, {
+          entityType: 'TASK',
+          entityId: taskId,
+          action: 'updated',
+          changes,
+          workspaceId: task.workspaceId,
+          signals: buildSignals({
+            entityType: 'TASK',
+            entityId: taskId,
+            op: 'UPDATED',
+            changes: durationChanges,
+            triggerDate: taskTriggerDate(task.latestEndAt),
+          }),
+        })
+      }
+
+      if (openSubtasks.length > 0) {
+        for (const subtaskId of openSubtasks) {
+          const subtask = await repo.findOneByOrFail({ id: subtaskId })
+          await repo.update({ id: subtaskId }, { statusId: doneStatusId, completedAt: now })
+
+          // Jede Unteraufgabe meldet sich selbst — eine Regel „Aufgabe wird
+          // erledigt" gilt auch für sie. Dieselbe Kaskade wie die Elternaufgabe.
+          await this.changeFeed.record(ctx, wc, {
+            entityType: 'TASK',
+            entityId: subtaskId,
+            action: 'completed',
+            workspaceId: subtask.workspaceId,
+            signals: buildSignals({
+              entityType: 'TASK',
+              entityId: subtaskId,
+              op: 'COMPLETED',
+              changes: await this.statusChanges(manager, subtask.statusId, doneStatusId),
+              triggerDate: taskTriggerDate(subtask.latestEndAt),
+            }),
+          })
+        }
+      }
+
+      /*
+       * Erledigte Gänge erledigen ihre Sendungen (Folge 5) — die Aufgabe und
+       * jede mit abgeschlossene Unteraufgabe. Erst nachdem alle Aufgaben
+       * geschrieben (und damit gesperrt) sind: so bleibt es bei der einen
+       * Sperr-Reihenfolge Aufgabe → Termin → Sendung.
+       */
+      const completedIds = [...(alreadyDone ? [] : [taskId]), ...openSubtasks]
+      for (const completedId of completedIds) {
+        await this.effects.onTaskCompleted(ctx, wc, completedId)
+      }
+
+      // Der Serien-Nachfolger ist fachlich eine von Hand angelegte Aufgabe:
+      // eigene Kaskade, Herkunft SYSTEM.
+      if (successor) await this.recordCreated(ctx, systemWriteContext(wc), successor)
+    })
+
+    return this.get(ctx, taskId)
+  }
+
+  /** Wieder öffnen: zurück auf den ersten OPEN-Status des Mandanten. */
+  async reopen(ctx: AuthContext, taskId: string): Promise<TaskDto> {
+    await this.changeFeed.inTransaction(async (wc) => {
+      const manager = wc.manager
+      const scope = await this.scopes.forUser(ctx, manager)
+      // Gesperrt gelesen, wie beim Abhaken: ein doppeltes „wieder öffnen"
+      // meldet sich nur einmal.
+      await manager.query(`SELECT id FROM tasks WHERE id = $1 FOR UPDATE`, [taskId])
+      const task = await this.loadWritable(scope, taskId, manager)
+      const fromCategory = await this.categoryOf(manager, task.statusId)
+      // Offen oder in Arbeit: es gibt nichts wieder zu öffnen.
+      if (fromCategory !== 'DONE' && fromCategory !== 'CANCELLED') return
+      const openStatusId = await this.firstStatusId(task.workspaceId, 'OPEN', manager)
+      /*
+       * Ein beim Abhaken entstandener Nachfolger wird wieder weggeraeumt -
+       * aber nur, wenn ihn seither niemand angefasst hat.
+       *
+       * Sonst verschwaende Arbeit durch einen Klick, der bloss "doch noch
+       * nicht fertig" bedeuten sollte. Wer am Nachfolger schon geplant oder
+       * kommentiert hat, behaelt ihn; dann stehen eben beide da.
+       */
+      if (task.seriesId && fromCategory === 'DONE') {
+        const series = await manager
+          .getRepository(RecurrenceSeries)
+          .findOne({ where: { id: task.seriesId } })
+        if (series) {
+          const ausgang = await this.taskSeries.removeUntouchedSuccessor(manager, series, taskId)
+          if (ausgang.blocked) {
+            throw new ConflictException({
+              message:
+                'Die Folgeaufgabe ist schon verplant oder kommentiert. Schliesse sie ab oder ' +
+                'lösche sie, bevor du diese Aufgabe wieder öffnest.',
+              code: 'SUCCESSOR_IN_USE',
+            })
+          }
+          if (ausgang.removed) {
+            const successor = ausgang.removed
+            // In den Papierkorb, nicht weg — und aus der Serie gelöst: holt
+            // ihn jemand zurück, ist er eine gewöhnliche Aufgabe und keine
+            // zweite offene Instanz neben der wieder geöffneten.
+            await manager
+              .getRepository(Task)
+              .update({ id: successor.id }, { seriesId: null, seriesOccurrenceStart: null })
+            await manager.getRepository(Task).softDelete({ id: successor.id })
+            await this.changeFeed.record(ctx, wc, {
+              entityType: 'TASK',
+              entityId: successor.id,
+              action: 'deleted',
+              workspaceId: successor.workspaceId,
+            })
+          }
+        }
+      }
+      await manager
+        .getRepository(Task)
+        .update({ id: taskId }, { statusId: openStatusId, completedAt: null })
+      await this.changeFeed.record(ctx, wc, {
+        entityType: 'TASK',
+        entityId: taskId,
+        action: 'reopened',
+        workspaceId: task.workspaceId,
+        signals: buildSignals({
+          entityType: 'TASK',
+          entityId: taskId,
+          // Nur wer aus „Erledigt" zurückkommt, wird wieder geöffnet; aus
+          // „Abgebrochen" ist es ein gewöhnlicher Statuswechsel.
+          op: fromCategory === 'DONE' ? 'REOPENED' : 'UPDATED',
+          changes: await this.statusChanges(manager, task.statusId, openStatusId),
+          triggerDate: taskTriggerDate(task.latestEndAt),
+        }),
+      })
+      // Was das Abhaken an Sendungen erledigt hat, wird wieder offen.
+      if (fromCategory === 'DONE') await this.effects.onTaskReopened(ctx, wc, taskId)
+    })
+    return this.get(ctx, taskId)
+  }
+
+  async remove(ctx: AuthContext, taskId: string): Promise<void> {
+    const scope = await this.scopes.forUser(ctx)
+    const task = await this.loadWritable(scope, taskId)
+    // Soft-Delete: Unteraufgaben wandern per Kaskade mit in den Papierkorb.
+    // Eine Transaktion: sonst läge bei einem Abbruch die Elternaufgabe im
+    // Papierkorb und ihre Unteraufgaben nicht.
+    await this.changeFeed.inTransaction(async (wc) => {
+      const repo = wc.manager.getRepository(Task)
+      await repo.softDelete({ id: taskId })
+      await repo
+        .createQueryBuilder()
+        .softDelete()
+        .where('parent_task_id = :taskId', { taskId })
+        .execute()
+      await this.changeFeed.record(ctx, wc, {
+        entityType: 'TASK',
+        entityId: taskId,
+        action: 'deleted',
+        workspaceId: task.workspaceId,
+      })
+    })
+  }
+
+  // ── Abhängigkeiten ─────────────────────────────────────────────────────────
+
+  async addDependency(ctx: AuthContext, taskId: string, blockedByTaskId: string): Promise<TaskDto> {
+    const scope = await this.scopes.forUser(ctx)
+    const task = await this.loadWritable(scope, taskId)
+    const blocker = await this.loadWritable(scope, blockedByTaskId)
+
+    if (task.id === blocker.id) {
+      throw new BadRequestException('Eine Aufgabe kann nicht von sich selbst abhängen.')
+    }
+
+    const existing = await this.dataSource.getRepository(TaskDependency).find({
+      where: { workspaceId: task.workspaceId },
+    })
+    const titles = await this.titlesOf([
+      ...new Set(existing.flatMap((edge) => [edge.taskId, edge.blockedByTaskId])),
+      taskId,
+      blockedByTaskId,
+    ])
+
+    /*
+     * Zyklen werden BEIM ANLEGEN geprueft, nicht erst beim Speichern einer
+     * Aufgabe: ein eingetragener Kreis macht jede beteiligte Aufgabe dauerhaft
+     * unabschliessbar, weil sich die Beteiligten gegenseitig sperren.
+     */
+    const cycle = detectDependencyCycle(
+      existing.map((edge) => ({ taskId: edge.taskId, blockedByTaskId: edge.blockedByTaskId })),
+      { taskId, blockedByTaskId },
+      titles,
+    )
+    if (!cycle.ok) throw new ConflictException(cycle.reason)
+
+    await this.changeFeed.inTransaction(async (wc) => {
+      const repo = wc.manager.getRepository(TaskDependency)
+      const already = await repo.findOne({ where: { taskId, blockedByTaskId } })
+      if (already) return
+      await repo.insert(repo.create({ workspaceId: task.workspaceId, taskId, blockedByTaskId }))
+      await this.changeFeed.record(ctx, wc, {
+        entityType: 'TASK',
+        entityId: taskId,
+        action: 'dependency_added',
+        changes: [{ field: 'blockedBy', from: null, to: titles.get(blockedByTaskId) }],
+        workspaceId: task.workspaceId,
+      })
+    })
+    return this.get(ctx, taskId)
+  }
+
+  async removeDependency(
+    ctx: AuthContext,
+    taskId: string,
+    blockedByTaskId: string,
+  ): Promise<TaskDto> {
+    const scope = await this.scopes.forUser(ctx)
+    const task = await this.loadWritable(scope, taskId)
+    await this.changeFeed.inTransaction(async (wc) => {
+      await wc.manager.getRepository(TaskDependency).delete({ taskId, blockedByTaskId })
+      await this.changeFeed.record(ctx, wc, {
+        entityType: 'TASK',
+        entityId: taskId,
+        action: 'dependency_removed',
+        workspaceId: task.workspaceId,
+      })
+    })
+    return this.get(ctx, taskId)
+  }
+
+  // ── Intern: Melden ─────────────────────────────────────────────────────────
+
+  /** Eine neue Aufgabe meldet sich — beim Anlegen und als Serien-Nachfolger. */
+  private async recordCreated(ctx: AuthContext, wc: WriteContext, task: Task): Promise<void> {
+    await this.changeFeed.record(ctx, wc, {
+      entityType: 'TASK',
+      entityId: task.id,
+      action: 'created',
+      workspaceId: task.workspaceId,
+      signals: buildSignals({
+        entityType: 'TASK',
+        entityId: task.id,
+        op: 'CREATED',
+        changes: [],
+        triggerDate: taskTriggerDate(task.latestEndAt),
+      }),
+    })
+  }
+
+  /** Die Kategorie eines Status — für das Pseudo-Feld `statusCategory` der Signale. */
+  private async categoryOf(manager: EntityManager, statusId: string): Promise<StatusCategory> {
+    const status = await manager.getRepository(Status).findOneByOrFail({ id: statusId })
+    return status.category
+  }
+
+  /** Status und Kategorie als Änderungspaar, so wie `triggerMatches` sie liest. */
+  private async statusChanges(
+    manager: EntityManager,
+    fromStatusId: string,
+    toStatusId: string,
+  ): Promise<TriggerChange[]> {
+    if (fromStatusId === toStatusId) return []
+    const [from, to] = await Promise.all([
+      this.categoryOf(manager, fromStatusId),
+      this.categoryOf(manager, toStatusId),
+    ])
+    const changes: TriggerChange[] = [{ field: 'statusId', from: fromStatusId, to: toStatusId }]
+    if (from !== to) changes.push({ field: 'statusCategory', from, to })
+    return changes
+  }
+
+  // ── Intern: Laden und Prüfen ───────────────────────────────────────────────
+
+  private async loadWritable(
+    scope: Scope,
+    taskId: string,
+    db: Db = this.dataSource,
+  ): Promise<Task> {
+    const task = await db
+      .getRepository(Task)
+      .findOne({ where: { id: taskId, deletedAt: IsNull() } })
+    if (!task) throw new NotFoundException('Diese Aufgabe gibt es nicht.')
+    scope.assertCanWrite(task.workspaceId)
+    return task
+  }
+
+  /** Der Laden muss im Mandanten liegen und darf nicht im Papierkorb sein. */
+  private async assertShopUsable(workspaceId: string, shopId: string, db: Db): Promise<void> {
+    const rows = UUID_PATTERN.test(shopId)
+      ? await db.query<Array<{ id: string }>>(
+          `SELECT id FROM shops WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL`,
+          [shopId, workspaceId],
+        )
+      : []
+    if (rows.length === 0) throw new NotFoundException('Diesen Laden gibt es nicht.')
+  }
+
+  /**
+   * Die Deadline-Sperre eines Gangs (Folge 6): hängt die Aufgabe an einer
+   * Sendung, für die sie erzeugt wurde, gibt deren Frist die Deadline vor.
+   *
+   * Verglichen wird **nach** `normalizeDates`: der Dialog schickt die Deadline
+   * als Mittag des Tages, und derselbe Tag ist keine Änderung. Ein Mensch
+   * erfährt mit 409, warum es nicht geht; eine Regel oder das System verliert
+   * nur dieses Feld — die übrigen Felder ihrer Aktion gelten, und der Lauf
+   * scheitert nicht an etwas, das der Regel-Autor nicht sehen konnte.
+   */
+  private async applyDeadlineLock(
+    wc: WriteContext,
+    taskId: string,
+    dates: Partial<Task>,
+  ): Promise<void> {
+    if (dates.latestEndAt === undefined) return
+    const lock = await this.effects.deadlineLockOf(wc.manager, taskId)
+    if (!lock) return
+    const wanted = dates.latestEndAt?.getTime() ?? null
+    const locked = lock.latestEndAt?.getTime() ?? null
+    if (wanted === locked) return
+
+    if (wc.origin === 'USER') {
+      const frist = lock.label.startsWith('aus ') ? lock.label.slice(4) : 'Frist'
+      throw new ConflictException({
+        message: `Die Deadline folgt der ${frist} der Sendung.`,
+        code: 'DEADLINE_FROM_SHIPMENT',
+      })
+    }
+    delete dates.latestEndAt
+  }
+
+  /**
+   * Der Verlauf nennt Läden beim Namen: eine UUID sagte dort niemandem etwas.
+   * Auch gelöschte Läden haben noch ihren Namen.
+   */
+  private async withShopNames(db: Db, changes: ActivityChange[]): Promise<ActivityChange[]> {
+    const change = changes.find((entry) => entry.field === 'shopId')
+    if (!change) return changes
+    const ids = [change.from, change.to].filter((id): id is string => typeof id === 'string')
+    const rows =
+      ids.length > 0
+        ? await db.query<Array<{ id: string; name: string }>>(
+            `SELECT id, name FROM shops WHERE id = ANY($1::uuid[])`,
+            [ids],
+          )
+        : []
+    const names = new Map(rows.map((row) => [row.id, row.name]))
+    const nameOf = (id: unknown): string | null =>
+      typeof id === 'string' ? (names.get(id) ?? null) : null
+    return changes.map((entry) =>
+      entry === change
+        ? { field: 'shopId', from: nameOf(entry.from), to: nameOf(entry.to) }
+        : entry,
+    )
+  }
+
+  /**
+   * Genau eine Ebene: der Elternteil darf selbst keinen Elternteil haben.
+   *
+   * Dass Elternteil und Unteraufgabe im selben Mandanten liegen, sichert
+   * `loadWritable` — ein fremder Elternteil ist dort schlicht nicht zu finden.
+   */
+  private async assertParentUsable(
+    scope: Scope,
+    parentTaskId: string,
+    childId?: string,
+    db: Db = this.dataSource,
+  ): Promise<void> {
+    if (parentTaskId === childId) {
+      throw new BadRequestException('Eine Aufgabe kann nicht ihre eigene Unteraufgabe sein.')
+    }
+
+    const parent = await this.loadWritable(scope, parentTaskId, db)
+    if (parent.parentTaskId !== null) {
+      throw new ConflictException('Unteraufgaben sind nur eine Ebene tief möglich.')
+    }
+    if (childId) {
+      const hasChildren = await db
+        .getRepository(Task)
+        .count({ where: { parentTaskId: childId, deletedAt: IsNull() } })
+      if (hasChildren > 0) {
+        throw new ConflictException(
+          'Diese Aufgabe hat selbst Unteraufgaben und kann deshalb keine werden.',
+        )
+      }
+    }
+  }
+
+  /**
+   * Die Status des Mandanten.
+   *
+   * Es gibt genau ein Status-Set je Mandant (das Standard-Set), und es gilt
+   * für alle Aufgaben darin.
+   */
+  private workspaceStatuses(workspaceId: string, db: Db = this.dataSource) {
+    return db
+      .getRepository(Status)
+      .createQueryBuilder('s')
+      .innerJoin(StatusSet, 'ss', 'ss.id = s.statusSetId')
+      .where('ss.workspaceId = :workspaceId', { workspaceId })
+      .andWhere('ss.isDefault = true')
+      .andWhere('ss.deletedAt IS NULL')
+  }
+
+  private async assertStatusInWorkspace(
+    workspaceId: string,
+    statusId: string,
+    db: Db = this.dataSource,
+  ): Promise<Status> {
+    const status = await this.workspaceStatuses(workspaceId, db)
+      .andWhere('s.id = :statusId', { statusId })
+      .getOne()
+    if (!status) {
+      throw new BadRequestException('Diesen Status gibt es in diesem Mandanten nicht.')
+    }
+    return status
+  }
+
+  private async firstStatusId(
+    workspaceId: string,
+    category: StatusCategory,
+    db: Db = this.dataSource,
+  ): Promise<string> {
+    const statuses = toStatusRefs(await this.workspaceStatuses(workspaceId, db).getMany())
+    const status = firstStatusOfCategory(statuses, category)
+    if (!status) {
+      // Kann nicht passieren: ein Status-Set braucht per Pruefung OPEN und DONE.
+      throw new Error(`Status-Set von Mandant ${workspaceId} hat keinen ${category}-Status.`)
+    }
+    return status.id
+  }
+
+  /** Prüft die Statussperre aus den Abhängigkeiten. */
+  private async assertTransitionAllowed(
+    task: Task,
+    targetCategory: StatusCategory,
+    override?: boolean,
+    db: Db = this.dataSource,
+  ): Promise<void> {
+    // Über die Verbindung der Transaktion: eine Regel, die erst den Blocker
+    // erledigt und dann die blockierte Aufgabe weiterschiebt, muss ihre
+    // eigene erste Aktion sehen.
+    const blockers = await this.blockersOf([task.id], db)
+    const verdict = canTransitionStatus({
+      targetCategory,
+      blockers: blockers.get(task.id) ?? [],
+      override,
+    })
+    if (!verdict.allowed) {
+      throw new ConflictException({
+        message: verdict.reason,
+        code: 'BLOCKED_BY_DEPENDENCY',
+        blockers: verdict.blockers,
+      })
+    }
+  }
+
+  private async blockersOf(
+    taskIds: string[],
+    db: Db = this.dataSource,
+  ): Promise<Map<string, BlockerRef[]>> {
+    if (taskIds.length === 0) return new Map()
+    const rows = await db.query<
+      Array<{ task_id: string; id: string; title: string; category: StatusCategory }>
+    >(
+      `SELECT d.task_id, b.id, b.title, s.category
+         FROM task_dependencies d
+         JOIN tasks b ON b.id = d.blocked_by_task_id AND b.deleted_at IS NULL
+         JOIN statuses s ON s.id = b.status_id
+        WHERE d.task_id = ANY($1::uuid[])`,
+      [taskIds],
+    )
+
+    const map = new Map<string, BlockerRef[]>()
+    for (const row of rows) {
+      const entry = { taskId: row.id, title: row.title, category: row.category }
+      const list = map.get(row.task_id)
+      if (list) list.push(entry)
+      else map.set(row.task_id, [entry])
+    }
+    return map
+  }
+
+  private async openSubtaskIds(taskId: string, db: Db = this.dataSource): Promise<string[]> {
+    const rows = await db.query<Array<{ id: string }>>(
+      `SELECT c.id FROM tasks c
+         JOIN statuses s ON s.id = c.status_id
+        WHERE c.parent_task_id = $1 AND c.deleted_at IS NULL
+          AND s.category NOT IN ('DONE', 'CANCELLED')`,
+      [taskId],
+    )
+    return rows.map((row) => row.id)
+  }
+
+  private async titlesOf(taskIds: string[]): Promise<Map<string, string>> {
+    if (taskIds.length === 0) return new Map()
+    const rows = await this.dataSource.query<Array<{ id: string; title: string }>>(
+      `SELECT id, title FROM tasks WHERE id = ANY($1::uuid[])`,
+      [taskIds],
+    )
+    return new Map(rows.map((row) => [row.id, row.title]))
+  }
+
+  // ── Intern: Daten aufbereiten ──────────────────────────────────────────────
+
+  /**
+   * Ergänzt Tags, Blocker und Blockierte in genau drei Abfragen —
+   * unabhängig davon, wie viele Aufgaben die Seite enthält.
+   */
+  private async decorate(rows: TaskRow[]): Promise<TaskDto[]> {
+    if (rows.length === 0) return []
+    const ids = rows.map((row) => row.id)
+    const now = new Date()
+
+    const [tagIds, edges] = await Promise.all([
+      this.tags.tagIdsFor('TASK', ids),
+      this.dataSource.query<
+        Array<{
+          task_id: string
+          blocked_by_task_id: string
+          task_title: string
+          task_category: StatusCategory
+          blocker_title: string
+          blocker_category: StatusCategory
+        }>
+      >(
+        `SELECT d.task_id, d.blocked_by_task_id,
+                t.title AS task_title, ts.category AS task_category,
+                b.title AS blocker_title, bs.category AS blocker_category
+           FROM task_dependencies d
+           JOIN tasks t ON t.id = d.task_id AND t.deleted_at IS NULL
+           JOIN statuses ts ON ts.id = t.status_id
+           JOIN tasks b ON b.id = d.blocked_by_task_id AND b.deleted_at IS NULL
+           JOIN statuses bs ON bs.id = b.status_id
+          WHERE d.task_id = ANY($1::uuid[]) OR d.blocked_by_task_id = ANY($1::uuid[])`,
+        [ids],
+      ),
+    ])
+
+    const relations: TaskRelations = {
+      tagIds,
+      blockedBy: new Map(),
+      blocks: new Map(),
+    }
+
+    for (const edge of edges) {
+      push(relations.blockedBy, edge.task_id, {
+        id: edge.blocked_by_task_id,
+        title: edge.blocker_title,
+        statusCategory: edge.blocker_category,
+      })
+      push(relations.blocks, edge.blocked_by_task_id, {
+        id: edge.task_id,
+        title: edge.task_title,
+        statusCategory: edge.task_category,
+      })
+    }
+
+    return rows.map((row) => toTaskDto(row, relations, now))
+  }
+
+  private normalizeDates(
+    request: Pick<
+      UpdateTaskRequest,
+      'earliestStartAt' | 'latestStartAt' | 'latestEndAt' | 'estimatedDurationMinutes'
+    >,
+  ): Partial<Task> {
+    const patch: Partial<Task> = {}
+
+    /*
+     * Die vier Datumsfelder sind Randbedingungen, keine Zeitpunkte — deshalb
+     * auf Tagesgrenzen normalisiert. `latestEndAt` wird zur EXKLUSIVEN Grenze
+     * (Folgetag 00:00 Ortszeit): mit 23:59:59 laufen Vergleiche an
+     * Zeitumstellungstagen um genau eine Sekunde daneben.
+     */
+    if (request.earliestStartAt !== undefined) {
+      patch.earliestStartAt = request.earliestStartAt
+        ? normalizeTaskDate(new Date(request.earliestStartAt), 'inclusive', APP_TIMEZONE)
+        : null
+    }
+    if (request.latestStartAt !== undefined) {
+      patch.latestStartAt = request.latestStartAt
+        ? normalizeTaskDate(new Date(request.latestStartAt), 'inclusive', APP_TIMEZONE)
+        : null
+    }
+    if (request.latestEndAt !== undefined) {
+      patch.latestEndAt = request.latestEndAt
+        ? normalizeTaskDate(new Date(request.latestEndAt), 'exclusive-end', APP_TIMEZONE)
+        : null
+    }
+    if (request.estimatedDurationMinutes !== undefined) {
+      patch.estimatedDurationMinutes = request.estimatedDurationMinutes
+    }
+    return patch
+  }
+
+  private currentDates(task: Task) {
+    return {
+      earliestStartAt: task.earliestStartAt,
+      latestStartAt: task.latestStartAt,
+      latestEndAt: task.latestEndAt,
+      estimatedDurationMinutes: task.estimatedDurationMinutes,
+    }
+  }
+
+  private assertDatesValid(fields: Partial<Task>): void {
+    const violations = validateTaskDates({
+      earliestStartAt: fields.earliestStartAt ?? null,
+      latestStartAt: fields.latestStartAt ?? null,
+      latestEndAt: fields.latestEndAt ?? null,
+      estimatedDurationMinutes: fields.estimatedDurationMinutes ?? null,
+    })
+    if (violations.length > 0) {
+      throw new BadRequestException({
+        message: violations.map((violation) => violation.message).join(' '),
+        errors: violations.map((violation) => ({
+          path: violation.field,
+          code: violation.code,
+          message: violation.message,
+        })),
+      })
+    }
+  }
+
+  /** Ans Ende der Geschwister: oberste Ebene des Mandanten oder unter demselben Elternteil. */
+  private async nextSortOrder(
+    manager: EntityManager,
+    workspaceId: string,
+    parentTaskId: string | null | undefined,
+  ): Promise<number> {
+    const rows = await manager.query<Array<{ sort_order: string }>>(
+      `SELECT sort_order FROM tasks
+        WHERE workspace_id = $1 AND deleted_at IS NULL
+          AND parent_task_id IS NOT DISTINCT FROM $2
+        ORDER BY sort_order DESC LIMIT 1`,
+      [workspaceId, parentTaskId ?? null],
+    )
+    return orderBetween(toSortNumber(rows[0]?.sort_order) || null, null)
+  }
+
+  private async orderAfter(
+    workspaceId: string,
+    parentTaskId: string | null,
+    afterTaskId: string | null,
+    db: Db = this.dataSource,
+  ): Promise<number> {
+    const rows = await db.query<Array<{ id: string; sort_order: string }>>(
+      `SELECT id, sort_order FROM tasks
+        WHERE workspace_id = $1 AND deleted_at IS NULL
+          AND parent_task_id IS NOT DISTINCT FROM $2
+        ORDER BY sort_order ASC`,
+      [workspaceId, parentTaskId],
+    )
+    const orders = rows.map((row) => toSortNumber(row.sort_order))
+
+    if (afterTaskId === null) return orderBetween(null, orders[0] ?? null)
+
+    const index = rows.findIndex((row) => row.id === afterTaskId)
+    if (index === -1) throw new NotFoundException('Die Zielaufgabe gibt es nicht.')
+    return orderBetween(orders[index]!, orders[index + 1] ?? null)
+  }
+
+  // ── Intern: Filter ─────────────────────────────────────────────────────────
+
+  private buildFilter(scope: Scope, filter: TaskFilter): { where: string; params: unknown[] } {
+    const params: unknown[] = []
+    const clauses: string[] = ['t.deleted_at IS NULL']
+
+    const add = (value: unknown): string => {
+      params.push(value)
+      return `$${params.length}`
+    }
+
+    // Sichtbarkeit: genau der eigene Mandant.
+    clauses.push(`t.workspace_id = ${add(scope.workspaceId)}`)
+
+    if (filter.statusIds?.length) {
+      clauses.push(`t.status_id = ANY(${add(filter.statusIds)}::uuid[])`)
+    }
+    if (filter.statusCategories?.length) {
+      clauses.push(`s.category = ANY(${add(filter.statusCategories)}::text[])`)
+    }
+    if (filter.priorities?.length) {
+      clauses.push(`t.priority = ANY(${add(filter.priorities)}::text[])`)
+    }
+    if (filter.assigneeUserIds?.length) {
+      clauses.push(`t.assignee_user_id = ANY(${add(filter.assigneeUserIds)}::uuid[])`)
+    }
+    if (filter.tagIds?.length) {
+      // Alle angegebenen Tags muessen gesetzt sein (UND, nicht ODER).
+      clauses.push(
+        `(SELECT count(DISTINCT tg.tag_id) FROM taggables tg
+           WHERE tg.entity_type = 'TASK' AND tg.entity_id = t.id
+             AND tg.tag_id = ANY(${add(filter.tagIds)}::uuid[])) = ${add(filter.tagIds.length)}`,
+      )
+    }
+    if (filter.dueFrom) clauses.push(`t.latest_end_at >= ${add(new Date(filter.dueFrom))}`)
+    if (filter.dueTo) clauses.push(`t.latest_end_at <= ${add(new Date(filter.dueTo))}`)
+    if (filter.onlyOverdue) {
+      clauses.push(`t.latest_end_at <= now() AND t.completed_at IS NULL`)
+    }
+    if (filter.topLevelOnly) clauses.push(`t.parent_task_id IS NULL`)
+    if (filter.shopId !== undefined) {
+      // Über den Join: ein Laden im Papierkorb hat keine Einkäufe mehr (wie im
+      // DTO, wo `shopId` dann `null` ist). Keine UUID: schlicht kein Treffer.
+      clauses.push(UUID_PATTERN.test(filter.shopId) ? `sh.id = ${add(filter.shopId)}` : 'false')
+    }
+    if (filter.onlyUndated) {
+      // Ohne jedes Datum, das sie in einen Kalender einordnen könnte. Die
+      // geschätzte Dauer zählt nicht: sie sagt nichts über das Wann.
+      clauses.push(
+        `t.earliest_start_at IS NULL AND t.latest_start_at IS NULL AND t.latest_end_at IS NULL`,
+      )
+    }
+
+    // Erledigte sind standardmaessig ausgeblendet.
+    if (!filter.includeCompleted) clauses.push(`s.category NOT IN ('DONE', 'CANCELLED')`)
+
+    if (filter.query) {
+      /*
+       * Volltext ueber Titel/Beschreibung der Aufgabe ODER ihre Kommentare.
+       * Getrennte tsvector-Spalten statt einer aggregierten Suchtabelle: die
+       * Aggregation waere bei jedem Kommentar ein Schreib-Hotspot.
+       *
+       * Dazu ein Teilwort-Treffer im Titel: Der Volltext kennt nur ganze
+       * (gestammte) Woerter, «zzprobe» faende «Zzprobeladen» sonst nicht.
+       */
+      const q = add(filter.query)
+      const like = add(containsPattern(filter.query))
+      clauses.push(
+        `(t.search_tsv @@ websearch_to_tsquery('german_unaccent', ${q})
+          OR lower(t.title) LIKE ${like}
+          OR EXISTS (SELECT 1 FROM comments cm
+                      WHERE cm.entity_type = 'TASK' AND cm.entity_id = t.id
+                        AND cm.deleted_at IS NULL
+                        AND cm.search_tsv @@ websearch_to_tsquery('german_unaccent', ${q})))`,
+      )
+    }
+
+    return { where: clauses.join(' AND '), params }
+  }
+
+  private buildOrder(filter: TaskFilter): string {
+    const direction = filter.direction === 'desc' ? 'DESC' : 'ASC'
+    switch (filter.sort) {
+      case 'dueDate':
+        // NULLS LAST: Aufgaben ohne Deadline gehoeren ans Ende, nicht an den Anfang.
+        return `ORDER BY t.latest_end_at ${direction} NULLS LAST, t.sort_order ASC`
+      case 'priority':
+        return `ORDER BY CASE t.priority
+                  WHEN 'URGENT' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2
+                  WHEN 'LOW' THEN 3 ELSE 4 END ${direction}, t.sort_order ASC`
+      case 'title':
+        return `ORDER BY lower(t.title) ${direction}`
+      case 'createdAt':
+        return `ORDER BY t.created_at ${direction}`
+      case 'updatedAt':
+        return `ORDER BY t.updated_at ${direction}`
+      default:
+        return `ORDER BY t.sort_order ${direction}, t.created_at ASC`
+    }
+  }
+}
+
+function push<T>(map: Map<string, T[]>, key: string, value: T): void {
+  const list = map.get(key)
+  if (list) list.push(value)
+  else map.set(key, [value])
+}
+
+/** Lesezugang: die Datenquelle oder der Manager einer laufenden Transaktion. */
+type Db = Pick<EntityManager, 'getRepository' | 'query'>
+
+/** `trigger_date` einer Aufgabe: der Tag der Deadline, nicht die exklusive Grenze dahinter. */
+function taskTriggerDate(latestEndAt: Date | null | undefined): string | null {
+  return isoOrNull(deadlineDayStart(latestEndAt ?? null, APP_TIMEZONE))
+}
+
+function isoOrNull(value: Date | null | undefined): string | null {
+  return value ? value.toISOString() : null
+}

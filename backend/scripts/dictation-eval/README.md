@@ -1,0 +1,59 @@
+# Messreihe Diktat-Erfassung: Datensatz
+
+`dataset.json` enthält 30 **erfundene** Diktate für die Messreihe aus Paket 0 von `docs/entwurf-diktat.md` (Entscheid 22). Zu jedem Diktat steht das erwartete Ergebnis im **Modellschema** (Abschnitt «PROMPT UND MODELLSCHEMA»), nicht im Draft-Schema der App. Personen, Firmen und Sendungsnummern sind ausgedacht.
+
+Die Texte sind so geschrieben, wie das iPhone mit «Deutsch (Schweiz)» sie aufschreibt: mit Satzzeichen, Zahlen teils als Ziffern, vereinzelt mit Erkennungsfehlern («Rüben Lee», «Nasen Spray»).
+
+## Fester Kontext (für alle Fälle)
+
+- Diktiert am `2026-12-02T09:15:00+01:00`, Mittwoch, Zone `Europe/Zurich`.
+- Läden: Coop, Migros, Coop City, Coop Bahnhof, Post Bahnhof, Galaxus, Zalando, Apotheke.
+- Tags: Arbeit, Familie, Haus.
+
+Bestehende Einträge gibt es keine. Duplikate gegen den Planer prüft die App selbst, ohne KI; der Datensatz prüft nur, dass zweimal Genanntes zweimal erscheint (d16).
+
+## Aufbau eines Falls
+
+`{ id, title, text, focus[], expected: { countExact, entries[], maxEntries?, forbiddenTitles? } }`
+
+Pro erwartetem Eintrag: `kind` (TASK, EVENT, PURCHASE, SHIPMENT, UNKNOWN), `titleAny`, `fields`, optional `unsureAny`, `mustNotHave`, `titleNone`.
+
+## Wie der Bewerter die Angaben liest
+
+- **Anzahl:** `countExact: true` heisst genau so viele Einträge; `false` heisst mindestens die gelisteten, höchstens `maxEntries`.
+- **Zuordnung:** Einträge werden zuerst über die Reihenfolge, sonst über den besten Titeltreffer zugeordnet. Dann wird `kind` verglichen.
+- **Titel:** `titleAny` ist erfüllt, wenn der Titel einen der Teile enthält, ohne Gross/Klein und mit «ä» = «ae» usw. `titleNone` darf nicht vorkommen. `forbiddenTitles` darf in keinem Titel des Falls vorkommen.
+- **Nur gelistete Felder zählen.** Nicht gelistete Felder werden nicht bewertet. `mustNotHave` nennt Felder, die Platzhalter bleiben müssen (`""`, `0`, `NONE`, leere Liste), etwa `endTime` und `durationMinutes` bei einem Termin ohne gesagtes Ende.
+- **Datumsfelder** `{ value, basis, basisAny?, weekday?, offset? }`: `value` ist das Datum, das der **Code** nach den Regeln aus «Zeitangaben» rechnet. Bewertet werden (a) die `basis` des Modells (gleich `basis` oder in `basisAny`), (b) das Datum des Modells gegen `value` und (c) das Datum, das der Code aus der Basis des Modells rechnet, gegen `value`. `weekday` (MO..SU) und `offset` zeigen, welche Angaben die Rechnung braucht; sie dienen auch als Selbsttest des Rechners.
+- **Uhrzeitfelder** `{ value: HH:MM, basis, basisAny? }`: Wert und Basis des Modells. Bei `BARE` ist `value` schon nach der Faustregel gerechnet («um drei» = 15:00, «um acht» = 08:00); eine Endzeit `BARE` ist die erste passende Uhrzeit nach dem Beginn.
+- **Feldalternativen:** Ein Schlüssel wie `onDate|dueDate` ist erfüllt, wenn eines der Felder passt (nur bei Aufgaben, deren Wortlaut «am» und «bis» offenlässt).
+- **Wertvergleiche:** einfacher Wert = gleich (Text ohne Gross/Klein und Rand-Leerzeichen); `{ any: [...] }`; `{ contains: [...] }`; `{ empty: true }` = Platzhalter; `{ nonEmpty: true }`; Liste = gleiche Menge.
+- **Läden** (`shop`, `merchant`, `pickupPlace`): Der Wert des Modells wird wie `resolveShopQuery` aufgelöst (exakter Name vor eindeutigem Präfix). «beim Coop» muss also «Coop» ergeben, nicht «Coop City» oder «Coop Bahnhof»; ein unbekannter Laden («Landi») bleibt als neuer Laden stehen.
+- **Sendungsnummern** werden nur über Buchstaben und Ziffern verglichen («99 00 1234 5678» = «99.00.1234.5678»).
+- **`unsureAny`:** Mindestens einer dieser Feldnamen steht in `unsure` des Modells.
+- **Schreibung:** In keinem Textfeld darf ein Eszett stehen.
+
+## Feldnamen
+
+Die Erwartungen benutzen die Namen des Modellschemas (`backend/src/dictation/dictation-model-schema.ts`): `startTime`, `endTime`, `durationMinutes` (bei Terminen die gesagte Dauer, bei Aufgaben die gesagte geschätzte), `allDay`, `showAsFree`, `location`, `priority`, `tags`, `quantity` (Text wie gesagt, etwa «2 Liter»), `shop`, `note`, `recurrence` und die Sendungsfelder.
+
+Einige Erwartungen sind kürzer geschrieben; der Bewerter bildet sie auf das Schema ab (`conventions.scorerAliases` in `dataset.json`):
+
+- `busy: false` heisst `showAsFree: true`.
+- `quantity` (Zahl) und `unit` liest der Bewerter aus dem Mengentext: «2 Liter» und «zwei Liter» ergeben 2 und «Liter».
+- `description` heisst `note`.
+
+Fehlt ein Feld im Schema ganz, ist das eine Lücke im Schema und kein Fehler des Modells.
+
+## Anleitung und Datensatz getrennt halten
+
+Die Beispiele in der Anleitung (`DICTATION_SYSTEM_PROMPT`) zeigen dieselben Regeln mit anderen, ebenfalls erfundenen Sätzen. Der Trockenlauf meldet jede Wortfolge von vier und mehr Wörtern, die aus einem Diktat des Datensatzes wörtlich in der Anleitung steht. Der Bewerter weist die Fälle mit Schwerpunkt `beispiel` (d01 bis d18, die Beispiele aus dem Entwurf) getrennt von den übrigen aus.
+
+## Lauf
+
+- Trockenlauf (Standard, kein Netzwerk): `pnpm --filter @planner/backend run eval:dictation`
+- Live, einmal und nur nach Freigabe: `--live` **und** `DICTATION_EVAL_CONFIRM=yes` aus der Shell. Der Schlüssel muss aus der `.env` kommen; steht `ANTHROPIC_API_KEY` schon in der Shell, verweigert das Skript den Live-Lauf.
+- Kostendeckel `--max-usd` (Standard 0.90, höchstens 0.95): Vor jedem Aufruf muss die bisherige Summe plus der Höchstwert dieses Aufrufs (Antwort bis `max_tokens`) unter dem Deckel liegen, sonst bricht der Lauf ab. Ein 400 bricht sofort ab, weil alle Fälle dieselbe Anfrageform haben.
+- Bewertung: `pnpm --filter @planner/backend run eval:dictation:score`. Sie zeigt auch die Denk-Tokens (`thinking_tokens`, Ø und max), als Grundlage für den Entscheid über `between_tools`.
+
+Bei Aufgaben mit Uhrzeit (d07) wird die Uhrzeit in `startTime` erwartet; die Beschreibung «um 07:00» mit dem Hinweis baut der Code.

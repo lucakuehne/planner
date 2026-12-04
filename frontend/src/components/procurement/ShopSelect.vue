@@ -1,0 +1,162 @@
+<script setup lang="ts">
+import type { ShopDto, ShopKind } from '@planner/shared'
+import { computed, nextTick, ref } from 'vue'
+import { useCreateShop } from '@/api/queries'
+import Button from '@/components/ui/Button.vue'
+import Input from '@/components/ui/Input.vue'
+import { ambiguousShopOf, draftShopValueForName, newShopNameOf } from '@/lib/dictation-forms'
+
+/**
+ * Auswahl eines Ladens — mit «+ Neuer Laden …» an Ort und Stelle.
+ *
+ * Wer beim Erfassen merkt, dass der Laden fehlt, soll nicht den Dialog
+ * verlassen müssen, um ihn in den Läden anzulegen; die halb ausgefüllte
+ * Sendung wäre sonst weg.
+ *
+ * Im Entwurfsmodus (`draftMode`, Diktat-Prüfliste) legt «+ Neuer Laden …»
+ * nichts an: der Wert heisst dann `new:<Name>`, angelegt wird erst beim
+ * Übernehmen. Ein mehrdeutiger Laden aus dem Diktat steht als
+ * `ambiguous:{…}` da, bis man einen wählt.
+ */
+const props = defineProps<{
+  id: string
+  shops: readonly ShopDto[]
+  /** Text der leeren Wahl; fehlt er, ist ein Laden Pflicht. */
+  noneLabel?: string
+  /** Art eines hier neu angelegten Ladens (Händler meist online). */
+  newKind?: ShopKind
+  invalid?: boolean
+  disabled?: boolean
+  /** Diktat-Prüfliste: keine API-Aufrufe, neue Läden als `new:<Name>`. */
+  draftMode?: boolean
+}>()
+const model = defineModel<string | null>({ required: true })
+
+const NEW = '__neu__'
+const creating = ref(false)
+const newName = ref('')
+const error = ref('')
+const createShop = useCreateShop()
+
+const sorted = computed(() =>
+  [...props.shops].sort((a, b) => a.name.localeCompare(b.name, 'de-CH')),
+)
+
+/**
+ * Der aktuelle Wert, wenn er kein bestehender Laden ist (nur im
+ * Entwurfsmodus): neuer Laden, mehrdeutiger Laden oder ein inzwischen
+ * gelöschter. Ohne eigene Option zeigte die Auswahl sonst leer.
+ */
+const draftOption = computed<{ label: string; selectable: boolean } | null>(() => {
+  const value = model.value
+  if (!props.draftMode || !value) return null
+  const name = newShopNameOf(value)
+  if (name !== null) return { label: `${name} · neuer Laden`, selectable: true }
+  const ambiguous = ambiguousShopOf(value)
+  if (ambiguous) return { label: `«${ambiguous.query}»: Laden wählen`, selectable: false }
+  // Noch ohne Ladenliste (sie lädt) wäre jeder Laden «gelöscht».
+  if (props.shops.length > 0 && !props.shops.some((shop) => shop.id === value)) {
+    return { label: 'Laden gelöscht', selectable: false }
+  }
+  return null
+})
+
+/** Bei einem mehrdeutigen Laden stehen dessen Kandidaten zuoberst. */
+const candidates = computed(() => {
+  const ambiguous = props.draftMode ? ambiguousShopOf(model.value) : null
+  if (!ambiguous) return []
+  return sorted.value.filter((shop) => ambiguous.shopIds.includes(shop.id))
+})
+const others = computed(() => {
+  const ids = new Set(candidates.value.map((shop) => shop.id))
+  return sorted.value.filter((shop) => !ids.has(shop.id))
+})
+
+function onChange(event: Event): void {
+  const value = (event.target as HTMLSelectElement).value
+  if (value === NEW) {
+    creating.value = true
+    error.value = ''
+    newName.value = newShopNameOf(model.value) ?? ambiguousShopOf(model.value)?.query ?? ''
+    // Die Auswahl springt zurück, bis der neue Laden wirklich existiert.
+    ;(event.target as HTMLSelectElement).value = model.value ?? ''
+    void nextTick(() => document.getElementById(`${props.id}-neu`)?.focus())
+    return
+  }
+  model.value = value === '' ? null : value
+}
+
+async function create(): Promise<void> {
+  const name = newName.value.trim()
+  if (!name) {
+    error.value = 'Der Name fehlt.'
+    return
+  }
+  if (props.draftMode) {
+    // Nichts anlegen: der Laden entsteht erst beim Übernehmen der Karte.
+    model.value = draftShopValueForName(name, props.shops)
+    creating.value = false
+    newName.value = ''
+    return
+  }
+  try {
+    const shop = await createShop.mutateAsync({ name, kind: props.newKind ?? 'STORE' })
+    model.value = shop.id
+    creating.value = false
+    newName.value = ''
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : 'Der Laden liess sich nicht anlegen.'
+  }
+}
+
+function cancel(): void {
+  creating.value = false
+  newName.value = ''
+  error.value = ''
+}
+</script>
+
+<template>
+  <div class="space-y-2">
+    <select
+      :id="id"
+      :value="model ?? ''"
+      :disabled="disabled"
+      :aria-invalid="invalid || undefined"
+      class="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm max-md:h-11 max-md:text-base"
+      :class="invalid ? 'border-destructive' : ''"
+      @change="onChange"
+    >
+      <option v-if="noneLabel !== undefined" value="">{{ noneLabel }}</option>
+      <option v-else value="" disabled>Laden wählen …</option>
+      <option v-if="draftOption" :value="model ?? ''" :disabled="!draftOption.selectable">
+        {{ draftOption.label }}
+      </option>
+      <option v-for="shop in candidates" :key="shop.id" :value="shop.id">
+        {{ shop.name }}{{ shop.kind === 'ONLINE' ? ' (online)' : '' }}
+      </option>
+      <option v-for="shop in others" :key="shop.id" :value="shop.id">
+        {{ shop.name }}{{ shop.kind === 'ONLINE' ? ' (online)' : '' }}
+      </option>
+      <option :value="NEW">+ Neuer Laden …</option>
+    </select>
+    <div v-if="creating" class="flex flex-wrap items-start gap-2">
+      <Input
+        :id="`${id}-neu`"
+        v-model="newName"
+        class="min-w-0 flex-1"
+        placeholder="Name des Ladens"
+        :invalid="Boolean(error)"
+        @keydown.enter.prevent="create"
+      />
+      <Button size="sm" :loading="!draftMode && createShop.isPending.value" @click="create">
+        {{ draftMode ? 'Übernehmen' : 'Anlegen' }}
+      </Button>
+      <Button size="sm" variant="ghost" @click="cancel">Abbrechen</Button>
+      <p v-if="draftMode" class="w-full text-xs text-muted-foreground">
+        Wird erst beim Übernehmen der Karte angelegt.
+      </p>
+      <p v-if="error" class="w-full text-sm text-destructive">{{ error }}</p>
+    </div>
+  </div>
+</template>
