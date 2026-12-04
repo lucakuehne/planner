@@ -1,0 +1,144 @@
+# Planner
+
+Persönliche Planungsanwendung, in der **Aufgaben und Termine gleichwertige, miteinander verzahnte Objekte** sind. Selbstgehostet, deutschsprachig, feste Zeitzone `Europe/Zurich`.
+
+Der vollständige Plan über alle sechs Ausbaustufen liegt unter
+`~/.claude/plans/hilf-mir-dabei-einen-magical-wall.md`.
+
+**Stand: Stufe 1 (Fundament) abgeschlossen.**
+
+Nutzbar sind: Projekte (mit Archivierung und projektweiser Freigabe), Status-Sets mit Pflicht-Kategorien, Tags über Aufgaben und Termine, Aufgaben mit allen **vier** Datumsfeldern samt Unteraufgaben, Abhängigkeiten und Statussperre, Termine mit dem vierstufigen Lebenszyklus und Reisezeit-Puffer, Kommentare und Verlauf, Volltextsuche, Papierkorb — und die Ansichten Heute, Liste und Kalender (Tag/Woche/Monat).
+
+Als Nächstes kommt Stufe 2: Zeitblöcke per Drag&Drop, Split-Ansicht, Kapazitätsmodell mit Überlastungswarnung, Ist-Dauer.
+
+## Wie die Anwendung gegliedert ist
+
+**Aufgaben und Termine sind zwei Bereiche, nicht zwei Darstellungen.** Die Seitenleiste trennt sie: oben gelten sie über alle Projekte, unter jedem Projekt noch einmal für dieses eine. Welche Darstellung man darin sieht, entscheidet der Umschalter in der Kopfzeile des Inhalts.
+
+Die beiden Bereiche sind gleichwertig, aber nicht gleichartig — deshalb haben sie **nicht dieselben Ansichten**:
+
+| Bereich      | Ansichten                      |
+| ------------ | ------------------------------ |
+| **Aufgaben** | Liste · Kanban · Kalender      |
+| **Termine**  | Kalender (Tag / Woche / Monat) |
+
+Eine Aufgabe hat einen Status und wandert durch ihn hindurch; ein Termin hat einen Zeitpunkt. Ein Board für Termine hätte keine Spalten, die etwas bedeuten, und eine Terminliste wäre nur ein schlechterer Kalender. Welche Ansichten ein Bereich hat, steht an genau einer Stelle: `VIEWS_BY_AREA` in `frontend/src/router/routes.ts`. Daraus entstehen die Routen **und** der Umschalter; eine vierte Ansicht kostet dort einen Eintrag.
+
+Das **Board** kennt zwei Betriebsarten. Ist ein Projekt gefiltert, sind die Spalten die Status seines Status-Sets. Ohne Projektfilter sind es die **Kategorien** — jedes Projekt darf ein eigenes Set haben, und „In Arbeit" und „Läuft" wären sonst zwei Spalten für dasselbe. Genau dafür ist die Kategorie Pflicht.
+
+Das schlägt sich in den Adressen nieder. Was die Anwendung **strukturiert**, steht im Pfad; was sie **filtert**, steht in der Abfrage:
+
+```
+/aufgaben/liste?projekt=…&q=…&tag=…&sort=…&erledigt=1
+/aufgaben/kanban?projekt=…&q=…&tag=…
+/aufgaben/kalender?projekt=…&raster=monat&datum=2026-03-01
+/termine/kalender?projekt=…&raster=woche&datum=2026-03-01
+```
+
+Das **Projekt bleibt bewusst ein Filter** und wandert nicht in den Pfad. Es ist in dieser Anwendung kein Ort: „Alles" ist ein gleichwertiger Zustand, es gibt projektübergreifende Gruppierung, und auf dem Telefon — wo die Projektliste ausgeblendet ist — ist das Auswahlfeld in der Filterleiste der einzige Zugang zu Projekten.
+
+Drei Regeln, die sich daraus ergeben und die man kennen sollte:
+
+- **Die Ansicht umschalten behält den Filter, den Bereich wechseln setzt ihn zurück.** Der Umschalter reicht die vollständige Abfrage durch.
+- Der Kalender zeigt im Terminbereich **nur Termine**, im Aufgabenbereich **nur Fälligkeiten** — und dort nur Aufgaben, die eine Deadline haben. Stünde in der Seitenleiste „Aufgaben" und man sähe dieselben Termine wie nebenan, wäre der Eintrag eine Beschriftung ohne Deckung.
+- Eine Adresse, die es nicht mehr gibt, läuft nicht ins Leere: `/termine/liste` und `/liste?art=termine` führen in den Terminkalender. Solche Pfade stecken in Lesezeichen — und im `?weiter=` jedes offenen Anmeldevorgangs.
+
+## Aufbau
+
+```
+shared/     @planner/shared — reine Funktionen, von Backend UND Frontend genutzt
+backend/    NestJS + TypeORM + PostgreSQL
+frontend/   Vue 3 + Vite + shadcn-vue (Tailwind 4)
+ops/        Entwicklungsdatenbank (docker-compose.dev.yml, initdb/)
+ops/deploy/ Stack-Vorlage und render.sh für den Betrieb (Portainer)
+Dockerfile  ein Image: Backend liefert API und gebaute PWA aus
+.github/    Release-Workflow: prüfen → Image nach ghcr.io → Branch «deploy»
+```
+
+`/shared` ist der Kern: **jede Zeit-, Kapazitäts- und Regelrechnung lebt genau einmal dort.** Ohne diese Disziplin driften Server- und Client-Rechnung auseinander, und genau das erzeugt die schwer auffindbaren Fehler in Kalenderanwendungen.
+
+## Entwicklung starten
+
+```bash
+pnpm install
+pnpm dev:db          # PostgreSQL im Container (Host-Port 5433)
+cp .env.example .env # einmalig
+pnpm db:migrate
+pnpm dev             # shared (watch) + backend (:3000) + frontend (:5173)
+```
+
+Danach `http://localhost:5173` öffnen — beim ersten Aufruf erscheint der Einrichtungsassistent.
+
+### Zwei Stolpersteine
+
+- **`pnpm build` niemals parallel zu `pnpm dev` ausführen.** `nest build` löscht `backend/dist` (`deleteOutDir`), und der laufende Watcher stirbt, weil er `dist/main` nicht mehr findet. Erst `pnpm dev` beenden.
+- **Der Container läuft auf Host-Port 5433, nicht 5432.** Auf dem Entwicklungsrechner belegt ein nativer PostgreSQL-Dienst die 5432; Verbindungen dorthin scheitern mit `28P01 invalid password` — ein Fehlerbild, das nach falschem Passwort aussieht und nicht nach falschem Server.
+
+## Betrieb
+
+Im Betrieb läuft **ein Container**: das Backend liefert neben der API auch die gebaute PWA aus (gleiche Herkunft, kein CORS) und führt beim Start die Migrationen aus. Daneben läuft PostgreSQL; TLS übernimmt der vorhandene Reverse Proxy.
+
+Jeder Push auf `main` prüft den Stand (Typen, Lint, Unit- und API-Tests), baut das Image nach `ghcr.io` und schreibt danach den Stack mit festem Image-Tag in den Branch `deploy`. Portainer fragt diesen Branch regelmässig ab und rollt Änderungen selbst aus; ein Rollback ist ein `git revert` im Branch `deploy`. Die App ist nur über den Reverse Proxy erreichbar: entweder in dessen Docker-Netz oder über einen Port, der nur auf `127.0.0.1` lauscht.
+
+Einrichtung von GitHub, Token, Portainer, Reverse Proxy und alle Umgebungsvariablen: **[docs/betrieb.md](docs/betrieb.md)**.
+
+## Befehle
+
+| Befehl                                          | Zweck                                                     |
+| ----------------------------------------------- | --------------------------------------------------------- |
+| `pnpm dev`                                      | Alle drei Pakete im Watch-Modus                           |
+| `pnpm build`                                    | Produktionsbuild (shared → backend → frontend)            |
+| `pnpm test`                                     | Unit-Tests (`shared`, `backend`, `frontend`)              |
+| `pnpm test:api`                                 | API-Integrationstests gegen PostgreSQL im Container       |
+| `pnpm lint` / `pnpm format`                     | ESLint / Prettier                                         |
+| `pnpm typecheck`                                | Typprüfung aller Pakete                                   |
+| `pnpm db:migrate` / `db:revert` / `db:generate` | Migrationen                                               |
+| `pnpm api:generate`                             | OpenAPI-Beschreibung erzeugen und Frontend-Typen ableiten |
+
+## Wo die Fachlogik liegt
+
+Alles, was gerechnet wird, lebt in `/shared` und wird von Backend **und** Frontend importiert:
+
+| Modul                | Inhalt                                                               |
+| -------------------- | -------------------------------------------------------------------- |
+| `time/timezone`      | Tagesgrenzen, Zeitumstellung, `PlainDate`                            |
+| `time/interval`      | Vereinigungsmenge und Überschneidung von Zeiträumen                  |
+| `time/layout`        | Position und Spaltenaufteilung im Kalenderraster                     |
+| `tasks/dates`        | Die vier Datumsfelder, Ordnungsprüfung, Startvorschlag               |
+| `tasks/status`       | Statuskategorien, Abhängigkeitssperre, Abbildung beim Projektwechsel |
+| `tasks/dependencies` | Zyklenerkennung                                                      |
+| `events/occupancy`   | Belegte Zeit inklusive Reisezeit, ganztägig/mehrtägig                |
+
+Diese Module tragen den Grossteil der Unit-Tests (155 insgesamt; im Frontend wird nur geprüft, was ohne Browser prüfbar ist — allen voran die Routentabelle samt ihren Weiterleitungen). Die Regel dahinter: **eine Rechnung existiert genau einmal.** Sobald dieselbe Logik im Server und im Browser getrennt gepflegt wird, driften die beiden auseinander — und genau daraus entstehen die Fehler, die man in Kalenderanwendungen erst Wochen später bemerkt.
+
+## Der API-Vertrag
+
+Zod-Schemas in `shared/src/contracts/` sind die **einzige Wahrheit**: das Backend validiert damit, das Frontend prüft damit vor dem Absenden, und die OpenAPI-Beschreibung wird daraus erzeugt. Aus ihr entstehen wiederum die Frontend-Typen.
+
+```
+shared/src/contracts/*.ts  →  backend/openapi.json  →  frontend/src/api/schema.d.ts
+```
+
+`pnpm api:generate` erzeugt beides neu. **Eine Backend-Änderung ohne erneute Generierung bricht den Frontend-Build** — genau das ist der Zweck.
+
+## Was bewusst nicht drin ist
+
+Diese Entscheidungen sind abgestimmt und keine offenen Punkte:
+
+- **Kein Kalender-Sync** (kein CalDAV, kein Google, kein ICS). Die Anwendung ist die einzige Quelle der Termine.
+- **Kein Auto-Scheduling.** Zeitblöcke werden von Hand gezogen; das System warnt nur bei Überlastung und Überschneidung.
+- **Keine „Deadline nicht schaffbar"-Ampel.** Die vier Datumsfelder dienen Planung und Auslastung, nicht einer Machbarkeitsbewertung.
+- **Kein Backup und kein Datenexport.** Bewusst getragenes Restrisiko: ein Datenbankverlust bedeutet Totalverlust der Terminplanung.
+- **Kein E-Mail-Versand.** Es steht kein SMTP-Zugang zur Verfügung; der Kanal ist als Schnittstelle vorbereitet, aber deaktiviert. Einladungen sind deshalb Links zum Weitergeben.
+- **Kein Offline-Betrieb.** Der Service Worker cacht nur die App-Hülle.
+
+## Sicherheit
+
+Die Anwendung ist im Betrieb öffentlich erreichbar. Deshalb:
+
+- Argon2id (64 MiB, 3 Durchläufe), Zugriffstoken 15 min im `httpOnly`-Cookie, Erneuerungstoken 30 Tage mit **Rotationsfamilie**.
+- Wird ein bereits verbrauchtes Erneuerungstoken erneut vorgelegt, ist es abgeflossen — dann wird die **ganze Familie** entwertet, nicht nur dieses Glied.
+- Registrierung geschlossen: nach der Ersteinrichtung entstehen Konten nur über eine Einladung.
+- Keine Konto-Enumeration: unbekannte Adresse und falsches Passwort liefern dieselbe Meldung, und es wird immer gegen einen Hash verifiziert.
+- Bremse gegen Durchprobieren: nach 10 Fehlversuchen pro Konto oder 20 pro IP antwortet die Anmeldung 15 Minuten lang mit 429, noch bevor argon2 rechnet.
+- Herkunftsprüfung auf allen schreibenden Routen, zusätzlich zu `SameSite=Lax`.

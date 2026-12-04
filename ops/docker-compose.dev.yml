@@ -1,0 +1,32 @@
+# Nur die Datenbank. Backend und Frontend laufen in der Entwicklung
+# direkt auf dem Host (pnpm dev), damit Hot Reload greift.
+name: planner-dev
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: planner
+      POSTGRES_USER: planner
+      POSTGRES_PASSWORD: planner_dev
+      # Deutsche Kollation fuer korrekte Sortierung von Umlauten
+      POSTGRES_INITDB_ARGS: '--locale-provider=icu --icu-locale=de-CH --encoding=UTF8'
+    ports:
+      # 5432 ist auf dem Entwicklungsrechner von einem nativen
+      # PostgreSQL-Dienst belegt - der Container weicht auf 5433 aus.
+      - '5433:5432'
+    volumes:
+      # PostgreSQL 18: Mount gehoert auf /var/lib/postgresql, nicht auf
+      # .../data - nur so ist spaeter pg_upgrade --link ohne
+      # Mount-Grenzenprobleme moeglich.
+      - pgdata_dev:/var/lib/postgresql
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U planner -d planner']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata_dev:

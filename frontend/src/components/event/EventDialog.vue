@@ -1,0 +1,694 @@
+<script setup lang="ts">
+import type {
+  DictationEventDraft,
+  EventDto,
+  EventPrefill,
+  RecurrenceInputDto,
+  SeriesEditScope,
+  TemplateDto,
+} from '@planner/shared'
+import { eventPrefillToForm, localDateOf } from '@planner/shared'
+import { Package, Sparkles, X } from 'lucide-vue-next'
+import { computed, ref, useId, watch } from 'vue'
+import { ApiError } from '@/api/client'
+import { useCreateEvent, useDeleteEvent, useUpdateEvent } from '@/api/queries'
+import ChainingPanel from '@/components/automation/ChainingPanel.vue'
+import CommentsPanel from '@/components/CommentsPanel.vue'
+import RecurrenceEditor from '@/components/event/RecurrenceEditor.vue'
+import SeriesScopeDialog from '@/components/event/SeriesScopeDialog.vue'
+import SaveAsTemplate from '@/components/template/SaveAsTemplate.vue'
+import TemplatePicker from '@/components/template/TemplatePicker.vue'
+import FormField from '@/components/FormField.vue'
+import ReminderPicker from '@/components/notifications/ReminderPicker.vue'
+import TagPicker from '@/components/TagPicker.vue'
+import Alert from '@/components/ui/Alert.vue'
+import Button from '@/components/ui/Button.vue'
+import Input from '@/components/ui/Input.vue'
+import { useCompletionNotices } from '@/composables/useCompletionNotices'
+import {
+  EVENT_STATUS_LABELS,
+  inputsToIso,
+  isoToDayInput,
+  isoToTimeInput,
+} from '@/composables/useFormat'
+import { autofocusField, useModalFocus } from '@/composables/useModalFocus'
+import { openShipment } from '@/composables/useProcurementDialogs'
+import { addMinutesToTime, applyEventTemplate } from '@/composables/useTemplates'
+import { eventDraftToForm, eventFormToDraft, eventNextDayHint } from '@/lib/dictation-forms'
+
+/**
+ * Termine anlegen und ändern.
+ *
+ * Trennt die beiden Darstellungsformen sauber: ganztägig arbeitet mit
+ * Kalenderdaten, zeitgebunden mit Uhrzeiten. Der Umschalter blendet jeweils
+ * die andere Form aus, statt beide gleichzeitig zu zeigen.
+ *
+ * Wird der Dialog mit `prefill` und `pendingConfirmationId` geöffnet, ist er
+ * der interaktive Teil der Automatisierung: „Aufgabe abgehakt → Termin
+ * erfassen". Derselbe Dialog wie beim Kalenderklick — keine eigene
+ * Abschluss-Maske.
+ */
+const props = defineProps<{
+  event?: EventDto | null
+  open: boolean
+  /**
+   * Vorbelegung — der angeklickte Tag im Kalender (`day`) oder ein
+   * Termin-Vorschlag einer Regel. Dieselbe Form wie im Vertrag; die
+   * Abbildung auf das Formular macht `eventPrefillToForm` aus `/shared`.
+   */
+  prefill?: EventPrefill | null
+  /** Aus einem Vorschlag: Speichern schliesst ihn in derselben Anfrage ab. */
+  pendingConfirmationId?: string | null
+  /** Der Name der Regel, die den Termin vorgeschlagen hat. */
+  suggestedBy?: string | null
+  /**
+   * Entwurfsmodus der Diktat-Prüfliste: Formular aus dem Entwurf (nicht über
+   * `EventPrefill`, damit ein leeres Ende leer bleibt), «In Prüfliste
+   * übernehmen» statt Speichern, keine API-Aufrufe. Ein leeres Ende bleibt
+   * leer; Ende vor Beginn heisst Folgetag. Ausgeblendet ist, was der Entwurf
+   * nicht trägt: Vorlagen, Wiederholung, Reisezeiten, Status, Abwesenheit,
+   * Erinnerungen, Löschen (`docs/spec-diktat.md`, 5.7).
+   */
+  dictationDraft?: DictationEventDraft | null
+  /**
+   * Ungefragt geöffnet (Termin-Vorschlag): Der Fokus geht aufs Fenster
+   * selbst, nicht in den Titel. Wer gerade irgendwo tippt, schreibt sonst im
+   * Vorschlag weiter, und Enter legte den Termin an.
+   */
+  unasked?: boolean
+}>()
+const emit = defineEmits<{
+  close: []
+  saved: [EventDto]
+  /** Entwurfsmodus: der geänderte Entwurf zurück an die Karte. */
+  adopt: [DictationEventDraft]
+}>()
+
+/** Fokus hinein beim Öffnen, Tab im Kreis, zurück beim Schliessen. */
+const dialogRoot = ref<HTMLElement | null>(null)
+useModalFocus(dialogRoot, {
+  initialFocus: (root) => (props.unasked ? null : autofocusField(root)),
+})
+const headingId = useId()
+
+const createEvent = useCreateEvent()
+const updateEvent = useUpdateEvent()
+const deleteEvent = useDeleteEvent()
+const { announceEventCompleted } = useCompletionNotices()
+
+const form = ref({
+  title: '',
+  isAllDay: false,
+  day: '',
+  startTime: '09:00',
+  endTime: '10:00',
+  endDay: '',
+  location: '',
+  travelBeforeMinutes: '',
+  travelAfterMinutes: '',
+  status: 'PLANNED',
+  blocksCapacity: false,
+  /**
+   * Zählt der Termin zur Auslastung? Fehlt der Wert (alte Daten), gilt er als
+   * belegt. Im Formular als «Belegt keine Zeit» (= `!busy`) gezeigt.
+   */
+  busy: true,
+  descriptionMd: '',
+  tagIds: [] as string[],
+  reminderOffsets: [] as number[],
+})
+const formError = ref('')
+const fieldErrors = ref<Record<string, string>>({})
+const confirmDelete = ref(false)
+const isEdit = computed(() => Boolean(props.event))
+/** Entwurfsmodus: nie zugleich mit einem bestehenden Termin. */
+const draftMode = computed(() => Boolean(props.dictationDraft) && !props.event)
+/** «endet am Folgetag», wenn das Ende nicht nach dem Beginn liegt. */
+const nextDayHint = computed(() => (draftMode.value ? eventNextDayHint(form.value) : null))
+
+/** Die Wiederholung — `null` heisst: ein einzelner Termin. */
+const recurrence = ref<RecurrenceInputDto | null>(null)
+
+/**
+ * Verschiebt man den Beginn, wandert das Ende mit — die Dauer bleibt.
+ *
+ * So verhält sich jeder Kalender, und ohne es läge nach dem Vorschlag einer
+ * Vorlage („eine Stunde") das Ende vor dem neuen Beginn, sobald man die
+ * Uhrzeit ändert.
+ */
+watch(
+  () => [form.value, form.value.startTime] as const,
+  ([current, next], [before, previous]) => {
+    // Ein neu gesetztes Formular (Öffnen, Vorlage, Vorschlag) ist kein
+    // Verschieben — dort stehen Beginn und Ende schon zueinander passend.
+    if (current !== before || !previous || current.isAllDay) return
+    const minutes = (time: string): number | null => {
+      const match = /^(\d{2}):(\d{2})$/.exec(time)
+      return match ? Number(match[1]) * 60 + Number(match[2]) : null
+    }
+    const alt = minutes(previous)
+    const ende = minutes(form.value.endTime)
+    if (alt === null || ende === null || minutes(next) === null || ende < alt) return
+    form.value.endTime = addMinutesToTime(next, ende - alt)
+  },
+)
+
+/**
+ * Legt eine Vorbelegung über das frische Formular.
+ *
+ * Eine Länge ohne feste Zeit („ein Coiffeur-Termin dauert eine Stunde")
+ * wird ab der Beginnzeit des Formulars gerechnet — wann, entscheidet, wer
+ * den Termin anlegt.
+ */
+function applyPrefill(prefill: EventPrefill): void {
+  const patch = eventPrefillToForm(prefill)
+  const next = { ...form.value }
+  if (patch.title !== undefined) next.title = patch.title
+  if (patch.location !== undefined) next.location = patch.location
+  if (patch.descriptionMd !== undefined) next.descriptionMd = patch.descriptionMd
+  if (patch.status !== undefined) next.status = patch.status
+  if (patch.blocksCapacity !== undefined) next.blocksCapacity = patch.blocksCapacity
+  if (patch.travelBeforeMinutes !== undefined) {
+    next.travelBeforeMinutes = patch.travelBeforeMinutes ? String(patch.travelBeforeMinutes) : ''
+  }
+  if (patch.travelAfterMinutes !== undefined) {
+    next.travelAfterMinutes = patch.travelAfterMinutes ? String(patch.travelAfterMinutes) : ''
+  }
+  if (patch.tagIds !== undefined) next.tagIds = [...patch.tagIds]
+  if (patch.isAllDay !== undefined) next.isAllDay = patch.isAllDay
+  if (patch.day !== undefined) next.day = patch.day
+  if (patch.endDay !== undefined) next.endDay = patch.endDay
+  if (patch.startTime !== undefined) next.startTime = patch.startTime
+  if (patch.endTime !== undefined) next.endTime = patch.endTime
+  else if (patch.durationMinutes !== undefined) {
+    next.endTime = addMinutesToTime(next.startTime, patch.durationMinutes)
+  }
+  form.value = next
+  // Ohne eigenes Feld, wie beim Anwenden einer Vorlage: geht beim Anlegen mit.
+  if (patch.assigneeUserId !== undefined) {
+    templateExtras.value = { ...templateExtras.value, assigneeUserId: patch.assigneeUserId }
+  }
+}
+
+/** Werte der gewählten Vorlage ohne eigenes Feld — sie gehen beim Anlegen mit. */
+const templateExtras = ref<Record<string, unknown>>({})
+
+/**
+ * Legt eine Vorlage über das Formular. Die Länge der Vorlage rechnet ab der
+ * Beginnzeit, die gerade im Formular steht — Tag und Uhrzeit setzt, wer den
+ * Termin anlegt.
+ */
+function applyTemplate(template: TemplateDto): void {
+  const applied = applyEventTemplate(form.value, template.items[0]?.payload ?? {})
+  form.value = applied.form
+  templateExtras.value = applied.extras
+}
+
+/**
+ * Die Rückfrage nach dem Wirkungsbereich.
+ *
+ * Sie steht **vor** dem Speichern und nicht danach: wer erst speichert und
+ * dann fragt, hat die Änderung schon gemacht.
+ */
+const scopeAsk = ref<'update' | 'delete' | null>(null)
+
+const isSeries = computed(() => Boolean(props.event?.seriesId))
+
+// Nur `open`, die **Id** und die Vorbelegung — nicht das Terminobjekt. Sonst
+// setzte jede Hintergrund-Aktualisierung der Liste das offene Formular
+// zurueck, mitten in der Eingabe.
+watch(
+  () => [props.open, props.event?.id, props.prefill, draftMode.value] as const,
+  ([open]) => {
+    if (!open) return
+    formError.value = ''
+    fieldErrors.value = {}
+    confirmDelete.value = false
+    templateExtras.value = {}
+    const draft = props.dictationDraft
+    if (draftMode.value && draft) {
+      // Der Entwurf selbst, nicht `EventPrefill`: dessen Abbildung setzte ein
+      // fehlendes Ende still auf «Beginn + 60 Minuten» (Befund B-3).
+      form.value = {
+        travelBeforeMinutes: '',
+        travelAfterMinutes: '',
+        status: 'PLANNED',
+        blocksCapacity: false,
+        reminderOffsets: [],
+        ...eventDraftToForm(draft),
+      }
+      recurrence.value = null
+      scopeAsk.value = null
+      return
+    }
+    const event = props.event
+    // Der heutige Tag in der Anwendungszeitzone, nicht in UTC — kurz nach
+    // Mitternacht wäre es sonst noch gestern.
+    const today = localDateOf(new Date())
+
+    form.value = {
+      title: event?.title ?? '',
+      isAllDay: event?.isAllDay ?? false,
+      day: event?.isAllDay
+        ? (event.startDate ?? today)
+        : isoToDayInput(event?.startsAt ?? null) || today,
+      startTime: isoToTimeInput(event?.startsAt ?? null) || '09:00',
+      endTime: isoToTimeInput(event?.endsAt ?? null) || '10:00',
+      endDay: event?.endDate ?? '',
+      location: event?.location ?? '',
+      travelBeforeMinutes: event?.travelBeforeMinutes ? String(event.travelBeforeMinutes) : '',
+      travelAfterMinutes: event?.travelAfterMinutes ? String(event.travelAfterMinutes) : '',
+      status: event?.status ?? 'PLANNED',
+      blocksCapacity: event?.blocksCapacity ?? false,
+      busy: event?.busy ?? true,
+      descriptionMd: event?.descriptionMd ?? '',
+      tagIds: [...(event?.tagIds ?? [])],
+      reminderOffsets: [...(event?.reminderOffsets ?? [])],
+    }
+    if (!event && props.prefill) applyPrefill(props.prefill)
+
+    // Bei einer bestehenden Serie kommen Regel und Ende aus der Antwort mit —
+    // der Dialog muss dafür nichts nachladen.
+    recurrence.value = event?.recurrence
+      ? {
+          rule: event.recurrence.rule ?? {
+            freq: 'WEEKLY',
+            interval: 1,
+            byDay: [],
+            byMonthDay: [],
+            byMonth: [],
+          },
+          end: event.recurrence.end,
+          timezone: event.recurrence.timezone,
+        }
+      : null
+    scopeAsk.value = null
+  },
+  { immediate: true },
+)
+
+/** Löschen ist weich — der Termin bleibt 30 Tage im Papierkorb. */
+async function remove(scope: SeriesEditScope = 'this'): Promise<void> {
+  if (!props.event) return
+  formError.value = ''
+  try {
+    await deleteEvent.mutateAsync({ id: props.event.id, scope })
+    emit('close')
+  } catch (error) {
+    formError.value = error instanceof ApiError ? error.message : 'Das Löschen hat nicht geklappt.'
+    confirmDelete.value = false
+  }
+}
+
+/** Erst fragen, dann löschen — bei einer Serie. */
+function askRemove(): void {
+  if (isSeries.value) {
+    scopeAsk.value = 'delete'
+    return
+  }
+  void remove()
+}
+
+function onScope(scope: SeriesEditScope): void {
+  const mode = scopeAsk.value
+  scopeAsk.value = null
+  if (mode === 'delete') void remove(scope)
+  else void save(scope)
+}
+
+/**
+ * Speichern heisst bei einer Serie: erst fragen, wen es betrifft.
+ *
+ * Ohne die Rückfrage müsste die Anwendung raten — und jede Antwort wäre in der
+ * Hälfte der Fälle falsch.
+ */
+/**
+ * Entwurfsmodus: der geänderte Entwurf geht an die Karte zurück, gespeichert
+ * wird nichts. `fragment`, Marken, Hinweise und Duplikat bleiben; neu
+ * bewertet wird in der Karte (`applyDraftEdit`).
+ */
+function adoptDraft(): void {
+  const previous = props.dictationDraft
+  if (!previous) return
+  fieldErrors.value = {}
+  const result = eventFormToDraft(form.value, previous)
+  if (!result.ok) {
+    fieldErrors.value = result.fieldErrors
+    return
+  }
+  emit('adopt', result.draft)
+  emit('close')
+}
+
+function submit(): void {
+  if (draftMode.value) {
+    adoptDraft()
+    return
+  }
+  if (isSeries.value) {
+    scopeAsk.value = 'update'
+    return
+  }
+  void save('this')
+}
+
+async function save(scope: SeriesEditScope): Promise<void> {
+  formError.value = ''
+
+  const body: Record<string, unknown> = {
+    ...(props.event ? {} : templateExtras.value),
+    title: form.value.title.trim(),
+    descriptionMd: form.value.descriptionMd.trim() || null,
+    location: form.value.location.trim() || null,
+    status: form.value.status,
+    blocksCapacity: form.value.blocksCapacity,
+    // Eine Abwesenheit belegt den ganzen Tag ohnehin; der Schalter ist dann
+    // ausgeblendet, und es geht der gewöhnliche Wert mit.
+    busy: form.value.blocksCapacity ? true : form.value.busy,
+    tagIds: form.value.tagIds,
+    isAllDay: form.value.isAllDay,
+    reminderOffsets: form.value.reminderOffsets,
+  }
+
+  if (form.value.isAllDay) {
+    // Ganztägig: echte Kalenderdaten, keine Zeitstempel um Mitternacht.
+    body.startDate = form.value.day
+    body.endDate = form.value.endDay || form.value.day
+    body.startsAt = null
+    body.endsAt = null
+  } else {
+    body.startsAt = inputsToIso(form.value.day, form.value.startTime)
+    body.endsAt = inputsToIso(form.value.day, form.value.endTime)
+    body.startDate = null
+    body.endDate = null
+    // Der Reisezeit-Puffer ist nur bei zeitgebundenen Terminen sinnvoll.
+    body.travelBeforeMinutes = Number(form.value.travelBeforeMinutes) || 0
+    body.travelAfterMinutes = Number(form.value.travelAfterMinutes) || 0
+  }
+
+  // Aus einem Vorschlag: der Server schliesst ihn beim Anlegen mit ab.
+  if (!props.event && props.pendingConfirmationId) {
+    body.pendingConfirmationId = props.pendingConfirmationId
+  }
+
+  // Der Rhythmus wandert nur mit, wenn er auch wirken kann: beim Anlegen
+  // immer, beim Ändern nur mit „alle". Sonst schickte der Dialog bei jedem
+  // Speichern eine Regeländerung mit, die niemand verlangt hat.
+  if (!props.event) {
+    body.recurrence = props.pendingConfirmationId ? null : recurrence.value
+  } else if (scope === 'all') {
+    body.recurrence = recurrence.value
+  }
+
+  // Der Status vor dem Speichern: «Rückgängig» setzt ihn wieder.
+  const previousStatus = props.event?.status ?? null
+  try {
+    const saved = props.event
+      ? await updateEvent.mutateAsync({ id: props.event.id, body, scope })
+      : await createEvent.mutateAsync(body)
+    // Ein Lieferfenster auf «Durchgeführt»: die Sendung gilt als erhalten.
+    if (previousStatus && saved.status === 'COMPLETED') {
+      announceEventCompleted(saved, previousStatus)
+    }
+    emit('saved', saved)
+    emit('close')
+  } catch (error) {
+    formError.value =
+      error instanceof ApiError ? error.message : 'Der Termin konnte nicht gespeichert werden.'
+  }
+}
+</script>
+
+<template>
+  <div
+    v-if="open"
+    ref="dialogRoot"
+    class="fixed inset-0 z-50 flex items-end justify-center bg-black/40 focus:outline-none sm:items-center sm:p-4"
+    role="dialog"
+    aria-modal="true"
+    :aria-labelledby="headingId"
+    tabindex="-1"
+    @click.self="emit('close')"
+  >
+    <div
+      class="max-h-dvh w-full max-w-xl overflow-y-auto rounded-t-xl border bg-card p-6 shadow-lg sm:rounded-xl max-sm:h-dvh max-sm:max-w-none max-sm:rounded-none max-sm:border-0 max-sm:p-4 max-sm:pb-[calc(1rem+env(safe-area-inset-bottom))]"
+    >
+      <!-- Auf dem Telefon füllt der Dialog den Bildschirm: Schliessen oben, wo man es sucht. -->
+      <button
+        type="button"
+        class="float-right -mr-2 -mt-2 flex size-11 items-center justify-center rounded-md text-muted-foreground sm:hidden"
+        aria-label="Schliessen"
+        @click="emit('close')"
+      >
+        <X class="size-5" aria-hidden="true" />
+      </button>
+      <div class="mb-5 flex flex-wrap items-center justify-between gap-2">
+        <h2 :id="headingId" class="text-lg font-semibold">
+          {{ draftMode ? 'Termin aus dem Diktat' : isEdit ? 'Termin bearbeiten' : 'Neuer Termin' }}
+        </h2>
+        <p
+          v-if="draftMode && dictationDraft?.fragment"
+          class="w-full text-sm text-muted-foreground"
+          data-testid="dictation-fragment"
+        >
+          ‹{{ dictationDraft.fragment }}›
+        </p>
+        <SaveAsTemplate
+          v-if="event"
+          entity-type="EVENT"
+          :entity-id="event.id"
+          :suggested-name="event.title"
+        />
+        <TemplatePicker v-else-if="!draftMode" entity-type="EVENT" @apply="applyTemplate" />
+        <p
+          v-if="suggestedBy"
+          class="flex w-full items-center gap-1.5 text-sm text-muted-foreground"
+          data-testid="suggested-by"
+        >
+          <Sparkles class="size-4 shrink-0" aria-hidden="true" />
+          Vorgeschlagen durch die Regel »{{ suggestedBy }}«
+        </p>
+      </div>
+
+      <form class="space-y-5" novalidate @submit.prevent="submit">
+        <Alert v-if="formError" variant="destructive">{{ formError }}</Alert>
+
+        <!-- Ein Lieferfenster: der Termin gehört zu einer Sendung. -->
+        <div
+          v-if="event?.shipmentId"
+          class="space-y-1 rounded-lg border bg-muted/40 px-3 py-2 text-sm"
+          data-testid="event-shipment"
+        >
+          <p class="flex flex-wrap items-center gap-x-2">
+            <Package class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            Lieferfenster für eine Sendung
+            <button
+              type="button"
+              class="underline underline-offset-2"
+              @click="openShipment(event.shipmentId)"
+            >
+              Sendung öffnen
+            </button>
+          </p>
+          <p class="text-xs text-muted-foreground">
+            «Durchgeführt» markiert die Sendung als erhalten.
+          </p>
+        </div>
+
+        <FormField id="eventTitle" label="Titel" :error="fieldErrors.title">
+          <Input id="eventTitle" v-model="form.title" autofocus />
+        </FormField>
+
+        <label class="flex items-center gap-2 text-sm">
+          <input v-model="form.isAllDay" type="checkbox" class="size-4" />
+          Ganztägig
+        </label>
+
+        <div class="grid gap-4 sm:grid-cols-3">
+          <FormField id="day" :label="form.isAllDay ? 'Von' : 'Datum'" :error="fieldErrors.day">
+            <Input id="day" v-model="form.day" type="date" />
+          </FormField>
+
+          <template v-if="form.isAllDay">
+            <FormField id="endDay" label="Bis (einschliesslich)" :error="fieldErrors.endDay">
+              <Input id="endDay" v-model="form.endDay" type="date" :placeholder="form.day" />
+            </FormField>
+          </template>
+          <template v-else>
+            <FormField id="startTime" label="Von" :error="fieldErrors.startTime">
+              <Input id="startTime" v-model="form.startTime" type="time" />
+            </FormField>
+            <FormField
+              id="endTime"
+              label="Bis"
+              :error="fieldErrors.endTime"
+              :hint="nextDayHint ?? undefined"
+            >
+              <Input id="endTime" v-model="form.endTime" type="time" />
+            </FormField>
+          </template>
+        </div>
+
+        <!-- Ein Entwurf mit Uhrzeit, der an einem anderen Tag endet (nicht bloss
+             am Folgetag): der Endtag steht dann eigens da. -->
+        <FormField
+          v-if="draftMode && !form.isAllDay && form.endDay"
+          id="endDayTimed"
+          label="Ende am"
+          hint="leer = am selben Tag bzw. am Folgetag"
+          :error="fieldErrors.endDay"
+        >
+          <Input id="endDayTimed" v-model="form.endDay" type="date" />
+        </FormField>
+
+        <!-- Die Wiederholung steht direkt unter dem Datum: sie ist eine
+             Aussage über die Zeit und gehört neben sie, nicht ans Ende. -->
+        <RecurrenceEditor
+          v-if="!pendingConfirmationId && !draftMode"
+          v-model="recurrence"
+          :anchor-date="form.day"
+          :anchor-time="form.startTime"
+          :disabled="isSeries"
+        />
+
+        <FormField id="location" label="Ort" :error="fieldErrors.location">
+          <Input id="location" v-model="form.location" placeholder="z.B. Coiffeur Meier, Bern" />
+        </FormField>
+
+        <!-- Reisezeit blockiert im Kalender mit und zählt in die Auslastung. -->
+        <div v-if="!form.isAllDay && !draftMode" class="grid gap-4 sm:grid-cols-2">
+          <FormField id="travelBefore" label="Anfahrt (Minuten)">
+            <Input id="travelBefore" v-model="form.travelBeforeMinutes" type="number" min="0" />
+          </FormField>
+          <FormField id="travelAfter" label="Rückfahrt (Minuten)">
+            <Input id="travelAfter" v-model="form.travelAfterMinutes" type="number" min="0" />
+          </FormField>
+        </div>
+
+        <div v-if="!draftMode" class="grid gap-4 sm:grid-cols-2">
+          <FormField id="eventStatus" label="Status">
+            <select
+              id="eventStatus"
+              v-model="form.status"
+              class="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+            >
+              <option v-for="(label, value) in EVENT_STATUS_LABELS" :key="value" :value="value">
+                {{ label }}
+              </option>
+            </select>
+          </FormField>
+        </div>
+
+        <!-- Etwa ein Lieferfenster: man ist da, aber frei für anderes. Bei einer
+             Abwesenheit sinnlos — sie setzt die Kapazität ohnehin auf null. -->
+        <label v-if="!form.blocksCapacity" class="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            class="mt-0.5 size-4"
+            :checked="!form.busy"
+            data-testid="event-not-busy"
+            @change="form.busy = !($event.target as HTMLInputElement).checked"
+          />
+          <span>
+            Belegt keine Zeit
+            <span class="block text-xs text-muted-foreground">
+              Steht im Kalender, zählt aber nicht zur Auslastung des Tages.
+            </span>
+          </span>
+        </label>
+
+        <label v-if="form.isAllDay && !draftMode" class="flex items-start gap-2 text-sm">
+          <input v-model="form.blocksCapacity" type="checkbox" class="mt-0.5 size-4" />
+          <span>
+            Abwesenheit
+            <span class="block text-xs text-muted-foreground">
+              Setzt die Tageskapazität auf null — für Ferien und Krankheit.
+            </span>
+          </span>
+        </label>
+
+        <!-- Erinnerungen erscheinen im Benachrichtigungszentrum. Bei einer
+             Serie gelten sie für jede Instanz. -->
+        <FormField v-if="!draftMode" id="eventReminders" label="Erinnerungen">
+          <ReminderPicker v-model="form.reminderOffsets" :kind="form.isAllDay ? 'DAY' : 'TIMED'" />
+        </FormField>
+
+        <FormField id="eventTags" label="Tags">
+          <TagPicker v-model="form.tagIds" :allow-create="!draftMode" />
+        </FormField>
+
+        <FormField id="eventDescription" label="Beschreibung" :error="fieldErrors.descriptionMd">
+          <textarea
+            id="eventDescription"
+            v-model="form.descriptionMd"
+            rows="3"
+            class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            placeholder="Markdown wird unterstützt."
+          />
+        </FormField>
+
+        <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+          <template v-if="isEdit">
+            <Button
+              v-if="!confirmDelete"
+              type="button"
+              variant="ghost"
+              class="mr-auto text-destructive"
+              @click="confirmDelete = true"
+            >
+              Löschen
+            </Button>
+            <div v-else class="mr-auto flex items-center gap-2">
+              <span class="text-sm text-muted-foreground">In den Papierkorb?</span>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                :loading="deleteEvent.isPending.value"
+                @click="askRemove"
+              >
+                Ja
+              </Button>
+              <Button type="button" variant="ghost" size="sm" @click="confirmDelete = false">
+                Nein
+              </Button>
+            </div>
+          </template>
+
+          <Button type="button" variant="ghost" @click="emit('close')">Abbrechen</Button>
+          <Button
+            type="submit"
+            :loading="!draftMode && (createEvent.isPending.value || updateEvent.isPending.value)"
+          >
+            {{ draftMode ? 'In Prüfliste übernehmen' : isEdit ? 'Speichern' : 'Anlegen' }}
+          </Button>
+        </div>
+      </form>
+
+      <!-- Kommentare wirken sofort, nicht erst beim Speichern. Sie hängen an
+           einer Zeile, und die gibt es erst, wenn die Instanz von ihrer Serie
+           abweicht — vorher steht dort der Hinweis statt eines Feldes, das
+           beim Absenden ins Leere liefe. -->
+      <div v-if="event?.entityId" class="mt-6 space-y-6 border-t pt-5">
+        <ChainingPanel
+          entity-type="EVENT"
+          :entity-id="event.entityId"
+          :entity-title="event.title"
+          :series-instance="event.seriesId !== null"
+        />
+        <CommentsPanel entity-type="events" :entity-id="event.entityId" />
+      </div>
+      <p v-else-if="event?.seriesId" class="mt-6 border-t pt-5 text-xs text-muted-foreground">
+        Kommentare und Verkettungen entstehen, sobald dieser Termin von der Serie abweicht.
+      </p>
+    </div>
+
+    <SeriesScopeDialog
+      :open="scopeAsk !== null"
+      :mode="scopeAsk ?? 'update'"
+      :title="event?.title ?? form.title"
+      @choose="onScope"
+      @cancel="scopeAsk = null"
+    />
+  </div>
+</template>

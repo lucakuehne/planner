@@ -1,0 +1,990 @@
+import {
+  ackOf,
+  DICTATION_ERROR_CODES,
+  type DictationChangeNoticeDraft,
+  type DictationDraft,
+  type DictationFlag,
+  type DictationItemDraft,
+  type DictationModelEntry,
+  type DictationParseResponse,
+  type DictationTaskDraft,
+} from '@planner/shared'
+import { describe, expect, it } from 'vitest'
+import { ApiError } from '@/api/client'
+import {
+  emptyRecord,
+  parseRecord,
+  type DictationCard,
+  type DictationRecord,
+} from './dictation-drafts'
+import {
+  applyCommitResults,
+  applyDuplicatesResponse,
+  applyParseFailure,
+  applyParseResponse,
+  cardsFromParse,
+  checkedCount,
+  clearPendingCommit,
+  commitBatches,
+  commitNotice,
+  commitRequestOf,
+  commitSurelyRejected,
+  draftPatch,
+  markPendingCommit,
+  parseFailureOf,
+  pendingCommitCards,
+  DICTATION_QUEUE_EXPIRED,
+  sectionDayOf,
+  dictationErrorMessage,
+  duplicatesRequestOf,
+  errorAction,
+  firstAttentionCard,
+  isRed,
+  orderBySection,
+  pruneSections,
+  returnToField,
+  sectionHeading,
+  sendableCards,
+  shouldCloseRecord,
+  showUsage,
+  toggleCard,
+} from './dictation-review'
+
+/**
+ * Die reine Prüflisten-Logik mit von Hand gebauten Entwürfen. «Heute» ist
+ * Mi 02.12.2026.
+ *
+ * Ein Teil davon ruft Funktionen aus `/shared`, die Paket S1 baut
+ * (`ackOf`, `reconcileReview`, `recheckDraft`, `formatDictationDay`). Solange
+ * dort nur die Stubs stehen, laufen diese Fälle nicht (`describe.runIf`);
+ * sobald S1 gelandet ist, laufen sie mit.
+ */
+function isBuilt(probe: () => unknown): boolean {
+  try {
+    probe()
+    return true
+  } catch (error) {
+    return !(error instanceof Error && error.message === 'Diktat: noch nicht gebaut')
+  }
+}
+
+const NOW = new Date('2026-12-02T10:00:00.000Z')
+
+const date = { value: '', basis: 'NONE' as const, weekday: 0, offset: 0 }
+const time = { value: '', basis: 'NONE' as const }
+
+function modelEntry(overrides: Partial<DictationModelEntry> = {}): DictationModelEntry {
+  return {
+    kind: 'TASK',
+    title: 'Milch',
+    fragment: 'Milch',
+    unsure: [],
+    recognitionFixes: [],
+    tags: [],
+    priority: 'NONE',
+    note: '',
+    recurrence: '',
+    dueDate: date,
+    onDate: date,
+    fromDate: date,
+    date,
+    endDate: date,
+    startTime: time,
+    endTime: time,
+    durationMinutes: 0,
+    allDay: false,
+    showAsFree: false,
+    location: '',
+    quantity: '',
+    shop: '',
+    neededBy: date,
+    shipmentType: 'NONE',
+    merchant: '',
+    pickupPlace: '',
+    tracking: '',
+    expectedOn: date,
+    pickupUntil: date,
+    sendBy: date,
+    ...overrides,
+  }
+}
+
+function taskDraft(overrides: Partial<DictationTaskDraft> = {}): DictationTaskDraft {
+  return {
+    kind: 'TASK',
+    title: 'Steuererklaerung abschicken',
+    fragment: 'bis Freitag die Steuererklaerung abschicken',
+    flags: [],
+    hints: [],
+    duplicate: null,
+    description: null,
+    fromDate: null,
+    dueDate: '2026-12-04',
+    estimatedMinutes: null,
+    priority: 'NONE',
+    tagIds: [],
+    ...overrides,
+  }
+}
+
+function itemDraft(overrides: Partial<DictationItemDraft> = {}): DictationItemDraft {
+  return {
+    kind: 'ITEM',
+    title: 'Milch',
+    fragment: 'Milch beim Coop',
+    flags: [],
+    hints: [],
+    duplicate: null,
+    quantity: null,
+    note: null,
+    neededBy: null,
+    shops: [],
+    relist: false,
+    ...overrides,
+  }
+}
+
+function notice(): DictationChangeNoticeDraft {
+  return {
+    kind: 'CHANGE_NOTICE',
+    title: 'Zahnarzt verschieben',
+    fragment: 'verschieb den Zahnarzt',
+  }
+}
+
+const red: DictationFlag = { field: 'endTime', level: 'INVALID', code: 'END_MISSING', detail: null }
+const past: DictationFlag = { field: 'dueDate', level: 'PAST', code: 'PAST', detail: null }
+const yellow: DictationFlag = {
+  field: 'date',
+  level: 'UNSURE',
+  code: 'SAME_WEEKDAY',
+  detail: null,
+}
+
+let counter = 0
+function card(draft: DictationDraft, overrides: Partial<DictationCard> = {}): DictationCard {
+  counter += 1
+  return {
+    entryId: `00000000-0000-4000-8000-${String(counter).padStart(12, '0')}`,
+    sectionId: 's1',
+    draft,
+    modelEntry: modelEntry(),
+    previousDrafts: {},
+    checked: draft.kind !== 'CHANGE_NOTICE',
+    duplicateAck: null,
+    lostCheck: false,
+    lastError: null,
+    ...overrides,
+  }
+}
+
+function record(cards: DictationCard[], overrides: Partial<DictationRecord> = {}): DictationRecord {
+  return {
+    ...emptyRecord('w1', NOW),
+    sections: [
+      {
+        sectionId: 's1',
+        text: 'Diktat eins',
+        parseId: 'p1',
+        parseIdSent: true,
+        dictatedAt: '2026-12-02T09:00:00.000Z',
+        state: 'REVIEW',
+        lastError: null,
+      },
+    ],
+    cards,
+    ...overrides,
+  }
+}
+
+function parseResponse(overrides: Partial<DictationParseResponse> = {}): DictationParseResponse {
+  return {
+    parseId: 'p2',
+    dictatedAt: '2026-12-02T09:30:00.000Z',
+    today: '2026-12-02',
+    cards: [],
+    truncated: false,
+    usedToday: 1,
+    dailyLimit: 50,
+    ...overrides,
+  }
+}
+
+// ── Ohne S1 ─────────────────────────────────────────────────────────────────
+
+describe('Prüfliste: Haken und Senden', () => {
+  it('eine Duplikat-Karte startet ohne Haken, eine Hinweiskarte ebenso', () => {
+    const response = parseResponse({
+      cards: [
+        { entryId: 'a', draft: taskDraft(), modelEntry: modelEntry() },
+        {
+          entryId: 'b',
+          draft: taskDraft({
+            duplicate: {
+              source: 'EXISTING',
+              entityKind: 'TASK',
+              entityId: 't1',
+              label: 'Aufgabe Steuererklaerung abschicken, bis Fr 04.12.',
+              match: 'TITLE',
+            },
+          }),
+          modelEntry: modelEntry(),
+        },
+        { entryId: 'c', draft: notice(), modelEntry: modelEntry({ kind: 'CHANGE' }) },
+      ],
+    })
+    const section = record([]).sections[0]!
+    const cards = cardsFromParse(section, response)
+    expect(cards.map((c) => [c.entryId, c.checked])).toEqual([
+      ['a', true],
+      ['b', false],
+      ['c', false],
+    ])
+    expect(
+      cards.every((c) => c.sectionId === 's1' && !c.lostCheck && c.duplicateAck === null),
+    ).toBe(true)
+  })
+
+  it('0 angehakt und nur Hinweiskarten ergeben checkedCount 0', () => {
+    expect(checkedCount([])).toBe(0)
+    expect(checkedCount([card(notice()), card(notice(), { checked: true })])).toBe(0)
+    expect(checkedCount([card(taskDraft(), { checked: false }), card(notice())])).toBe(0)
+    expect(checkedCount([card(taskDraft()), card(itemDraft())])).toBe(2)
+  })
+
+  it('rot ist INVALID oder PAST, gelb nicht', () => {
+    expect(isRed(taskDraft({ flags: [red] }))).toBe(true)
+    expect(isRed(taskDraft({ flags: [past] }))).toBe(true)
+    expect(isRed(taskDraft({ flags: [yellow] }))).toBe(false)
+    expect(isRed(notice())).toBe(false)
+  })
+
+  it('rote Karten, Karten ohne Haken und Hinweiskarten werden nicht gesendet', () => {
+    const ok = card(taskDraft())
+    const redCard = card(taskDraft({ flags: [red] }))
+    const unchecked = card(itemDraft(), { checked: false })
+    const hint = card(notice(), { checked: true })
+    const untyped = card({
+      kind: 'UNTYPED',
+      title: 'Versicherung',
+      fragment: 'wegen der Versicherung',
+      flags: [],
+      hints: [],
+      duplicate: null,
+    })
+    expect(sendableCards([ok, redCard, unchecked, hint, untyped])).toEqual([ok])
+  })
+
+  it('der Rumpf für commit trägt die Zeit des Diktats jeder Karte, ohne Hinweiskarten', () => {
+    const first = card(taskDraft())
+    const second = card(itemDraft(), { sectionId: 's2' })
+    const base = record([first, second, card(notice())])
+    const rec: DictationRecord = {
+      ...base,
+      sections: [
+        ...base.sections,
+        {
+          sectionId: 's2',
+          text: 'Diktat zwei',
+          parseId: 'p2',
+          parseIdSent: true,
+          dictatedAt: '2026-12-02T09:30:00.000Z',
+          state: 'REVIEW',
+          lastError: null,
+        },
+      ],
+    }
+    const request = commitRequestOf(rec, rec.cards)
+    expect(request.dictationId).toBe(rec.dictationId)
+    expect(request.entries.map((e) => [e.entryId, e.dictatedAt, e.draft.kind])).toEqual([
+      [first.entryId, '2026-12-02T09:00:00.000Z', 'TASK'],
+      [second.entryId, '2026-12-02T09:30:00.000Z', 'ITEM'],
+    ])
+  })
+
+  it('duplicates prüft alle übernehmbaren Karten, angehakt oder nicht', () => {
+    const shipment = card({
+      kind: 'SHIPMENT',
+      title: 'Paket',
+      fragment: 'das Paket mit der Nummer',
+      flags: [],
+      hints: [],
+      duplicate: null,
+      shipmentType: 'EXPECTED',
+      merchant: null,
+      pickupPlace: null,
+      expectedOn: '2026-12-04',
+      pickupUntil: null,
+      sendBy: null,
+      tracking: '99 00 1234 5678',
+      note: null,
+      planTask: false,
+    })
+    const unchecked = card(itemDraft(), { checked: false })
+    const request = duplicatesRequestOf([shipment, unchecked, card(notice())])
+    expect(request?.entries).toEqual([
+      {
+        entryId: shipment.entryId,
+        kind: 'SHIPMENT',
+        title: 'Paket',
+        tracking: '99 00 1234 5678',
+      },
+      { entryId: unchecked.entryId, kind: 'ITEM', title: 'Milch' },
+    ])
+    expect(duplicatesRequestOf([card(notice())])).toBeNull()
+  })
+})
+
+describe('Prüfliste: nach dem Übernehmen', () => {
+  it('gespeicherte Karten verschwinden, gescheiterte bleiben mit dem Grund', () => {
+    const saved = card(taskDraft())
+    const relisted = card(itemDraft())
+    const failed = card(itemDraft({ title: 'Brot' }))
+    const untouched = card(itemDraft({ title: 'Eier' }), { checked: false })
+    const result = applyCommitResults(record([saved, relisted, failed, untouched]), [
+      {
+        entryId: saved.entryId,
+        status: 'CREATED',
+        kind: 'TASK',
+        id: 'task-1',
+        createdShopIds: [],
+        error: null,
+      },
+      {
+        entryId: relisted.entryId,
+        status: 'RELISTED',
+        kind: 'ITEM',
+        id: 'item-1',
+        createdShopIds: [],
+        error: null,
+      },
+      {
+        entryId: failed.entryId,
+        status: 'FAILED',
+        kind: null,
+        id: null,
+        createdShopIds: [],
+        error: { code: 'SHOP_DELETED', message: 'Laden gelöscht', path: 'shops' },
+      },
+    ])
+    expect(result.created).toBe(1)
+    expect(result.relisted).toBe(1)
+    expect(result.failed).toBe(1)
+    expect(result.record.cards.map((c) => c.entryId)).toEqual([failed.entryId, untouched.entryId])
+    expect(result.record.cards[0]!.lastError).toEqual({ message: 'Laden gelöscht', path: 'shops' })
+    expect(result.record.committed).toEqual({
+      [saved.entryId]: { kind: 'TASK', id: 'task-1' },
+      [relisted.entryId]: { kind: 'ITEM', id: 'item-1' },
+    })
+  })
+
+  it('der Datensatz geht erst, wenn nichts Angehaktes übrig ist', () => {
+    const open = card(taskDraft())
+    expect(shouldCloseRecord(record([open]))).toBe(false)
+    // Eine angehakte rote Karte wurde nicht gesendet und hält die Liste offen.
+    expect(shouldCloseRecord(record([card(taskDraft({ flags: [red] }))]))).toBe(false)
+    // Karten ohne Haken und Hinweiskarten fallen beim Schliessen weg.
+    expect(shouldCloseRecord(record([card(itemDraft(), { checked: false }), card(notice())]))).toBe(
+      true,
+    )
+    expect(shouldCloseRecord(record([]))).toBe(true)
+  })
+
+  it('eine Karte mit verlorenem Haken hält die Prüfliste offen', () => {
+    expect(
+      shouldCloseRecord(record([card(itemDraft(), { checked: false, lostCheck: true })])),
+    ).toBe(false)
+  })
+
+  it('ein Diktat, das noch aufgeteilt wird oder noch Text hat, hält die Prüfliste offen', () => {
+    const base = record([])
+    const section = base.sections[0]!
+    expect(shouldCloseRecord({ ...base, sections: [{ ...section, state: 'PARSING' }] })).toBe(false)
+    expect(
+      shouldCloseRecord({ ...base, sections: [{ ...section, state: 'DRAFT', text: 'Milch' }] }),
+    ).toBe(false)
+    expect(
+      shouldCloseRecord({ ...base, sections: [{ ...section, state: 'DRAFT', text: '  ' }] }),
+    ).toBe(true)
+  })
+
+  it('Hinweiskarten werden nie gesendet und fallen beim Schliessen weg', () => {
+    const hint = card(notice(), { checked: true })
+    const task = card(taskDraft())
+    const rec = record([hint, task])
+    expect(sendableCards(rec.cards)).toEqual([task])
+    expect(commitRequestOf(rec, rec.cards).entries.map((e) => e.entryId)).toEqual([task.entryId])
+    const after = applyCommitResults(rec, [
+      {
+        entryId: task.entryId,
+        status: 'CREATED',
+        kind: 'TASK',
+        id: 'task-1',
+        createdShopIds: [],
+        error: null,
+      },
+    ])
+    expect(after.record.cards).toEqual([hint])
+    expect(shouldCloseRecord(after.record)).toBe(true)
+  })
+
+  it('springt zur ersten Karte mit Fehler, verlorenem Haken oder angehakt und rot', () => {
+    const plain = card(taskDraft())
+    const uncheckedRed = card(taskDraft({ flags: [red] }), { checked: false })
+    const checkedRed = card(taskDraft({ flags: [past] }))
+    const lost = card(itemDraft(), { checked: false, lostCheck: true })
+    expect(firstAttentionCard([plain, uncheckedRed, checkedRed, lost])).toBe(checkedRed.entryId)
+    expect(firstAttentionCard([plain, lost, checkedRed])).toBe(lost.entryId)
+    const failed = card(itemDraft(), { lastError: { message: 'kaputt', path: null } })
+    expect(firstAttentionCard([plain, failed, lost])).toBe(failed.entryId)
+    expect(firstAttentionCard([plain, uncheckedRed])).toBeNull()
+  })
+
+  it('entfernt Abschnitte, deren Karten alle weg sind; Text vor dem Aufteilen bleibt', () => {
+    const base = record([])
+    const draftSection = { ...base.sections[0]!, sectionId: 's2', state: 'DRAFT' as const }
+    const pruned = pruneSections({ ...base, sections: [...base.sections, draftSection] })
+    expect(pruned.sections.map((s) => s.sectionId)).toEqual(['s2'])
+  })
+
+  it('ordnet Karten nach Abschnitten', () => {
+    const base = record([])
+    const sections = [
+      { ...base.sections[0]!, sectionId: 'a' },
+      { ...base.sections[0]!, sectionId: 'b' },
+    ]
+    const cards = [
+      { sectionId: 'b', n: 1 },
+      { sectionId: 'a', n: 2 },
+      { sectionId: 'b', n: 3 },
+      { sectionId: 'a', n: 4 },
+    ]
+    expect(orderBySection(sections, cards).map((c) => c.n)).toEqual([2, 4, 1, 3])
+  })
+})
+
+describe('Prüfliste: Meldungen', () => {
+  it('commitNotice', () => {
+    expect(commitNotice(1, 0)).toBe('1 angelegt')
+    expect(commitNotice(3, 1)).toBe('4 angelegt, davon 1 wieder auf der Liste')
+    expect(commitNotice(0, 2)).toBe('2 angelegt, davon 2 wieder auf der Liste')
+    expect(commitNotice(0, 0)).toBe('Nichts angelegt')
+  })
+
+  it('dictationErrorMessage kennt jeden Code und den Netzfehler', () => {
+    expect(dictationErrorMessage(null, 50)).toBe('Kein Empfang. Dein Text bleibt gespeichert.')
+    const expected: Record<(typeof DICTATION_ERROR_CODES)[number], string> = {
+      DICTATION_DISABLED:
+        'Die Diktat-Erfassung ist nicht eingerichtet. Dein Text bleibt gespeichert.',
+      DICTATION_BUDGET_EXHAUSTED: 'Das KI-Guthaben ist aufgebraucht. Dein Text bleibt gespeichert.',
+      DICTATION_UNAVAILABLE:
+        'Der Dienst ist gerade nicht erreichbar. Dein Text bleibt gespeichert.',
+      DICTATION_TIMEOUT: 'Die KI hat nicht rechtzeitig geantwortet. Dein Text bleibt gespeichert.',
+      DICTATION_MISCONFIGURED:
+        'Die Diktat-Erfassung ist falsch eingerichtet. Dein Text bleibt gespeichert.',
+      DICTATION_DAILY_LIMIT:
+        'Heute wurden schon 50 Diktate aufgeteilt. Dein Text bleibt gespeichert; ab morgen geht es wieder.',
+      DICTATION_BUSY: 'Ein Diktat wird gerade aufgeteilt, bitte kurz warten.',
+      DICTATION_RESULT_EXPIRED: 'Ergebnis nicht mehr vorhanden.',
+      DICTATION_UNPARSABLE:
+        'Konnte nicht automatisch aufgeteilt werden. Dein Text bleibt gespeichert.',
+      DICTATION_TOO_LONG: 'Bitte in zwei Diktate aufteilen.',
+    }
+    for (const code of DICTATION_ERROR_CODES) {
+      expect(dictationErrorMessage(code, 50)).toBe(expected[code])
+    }
+    expect(dictationErrorMessage('EMPTY', 50)).toBe('Im Text wurde nichts zum Erfassen gefunden.')
+    expect(dictationErrorMessage('ETWAS_ANDERES', 50)).toBe(
+      'Das hat nicht geklappt. Dein Text bleibt gespeichert.',
+    )
+    // Nie ein Eszett in einer Meldung.
+    const sharpS = String.fromCharCode(0xdf)
+    for (const code of [...DICTATION_ERROR_CODES, null, 'EMPTY']) {
+      expect(dictationErrorMessage(code, 50)).not.toContain(sharpS)
+    }
+  })
+
+  it('der Knopf unter der Meldung hängt am Code', () => {
+    expect(errorAction(null)).toBe('RETRY')
+    expect(errorAction('DICTATION_UNAVAILABLE')).toBe('RETRY')
+    expect(errorAction('DICTATION_TIMEOUT')).toBe('RETRY')
+    expect(errorAction('DICTATION_UNPARSABLE')).toBe('RETRY')
+    expect(errorAction('DICTATION_RESULT_EXPIRED')).toBe('REPARSE')
+    for (const code of [
+      'DICTATION_BUDGET_EXHAUSTED',
+      'DICTATION_DAILY_LIMIT',
+      'DICTATION_MISCONFIGURED',
+      'DICTATION_DISABLED',
+      'DICTATION_TOO_LONG',
+      'EMPTY',
+    ]) {
+      expect(errorAction(code)).toBeNull()
+    }
+  })
+
+  it('showUsage ab drei Vierteln des Tageslimits', () => {
+    const status = { enabled: true, model: 'claude-sonnet-5-5' as const, dailyLimit: 50 }
+    expect(showUsage({ ...status, usedToday: 37 })).toBe(false)
+    expect(showUsage({ ...status, usedToday: 38 })).toBe(true)
+    expect(showUsage({ ...status, usedToday: 50 })).toBe(true)
+    // Limit 0 sperrt jedes Aufteilen; der Stand soll dann sichtbar sein.
+    expect(showUsage({ ...status, dailyLimit: 0, usedToday: 0 })).toBe(true)
+  })
+
+  it('sectionHeading ohne Zeitpunkt oder innert 24 Stunden: keine Überschrift', () => {
+    const section = record([]).sections[0]!
+    expect(sectionHeading({ ...section, dictatedAt: null }, NOW)).toBeNull()
+    expect(
+      sectionHeading(
+        { ...section, dictatedAt: '2026-12-01T10:00:00.000Z' },
+        new Date('2026-12-02T10:00:00.000Z'),
+      ),
+    ).toBeNull()
+  })
+})
+
+// ── Mit S1 ──────────────────────────────────────────────────────────────────
+
+const s1Ready =
+  isBuilt(() => ackOf(taskDraft())) &&
+  isBuilt(() =>
+    applyDuplicatesResponse(
+      record([]),
+      { results: [] },
+      { today: '2026-12-02', shops: [], tagIds: [] },
+    ),
+  )
+const formatReady = isBuilt(() =>
+  sectionHeading({ ...record([]).sections[0]!, dictatedAt: '2026-11-30T10:00:00.000Z' }, NOW),
+)
+
+describe.runIf(s1Ready)('Prüfliste mit Duplikaten (braucht S1)', () => {
+  const existing = {
+    source: 'EXISTING' as const,
+    entityKind: 'ITEM' as const,
+    entityId: 'item-milch',
+    label: 'Besorgung Milch (auf der Liste)',
+    match: 'TITLE' as const,
+  }
+  const ctx = { today: '2026-12-02', shops: [], tagIds: [] }
+
+  it('Anhaken setzt duplicateAck, Abhaken setzt lostCheck zurück', () => {
+    const duplicate = card(itemDraft({ duplicate: existing }), { checked: false, lostCheck: true })
+    const checked = toggleCard(duplicate)
+    expect(checked.checked).toBe(true)
+    expect(checked.lostCheck).toBe(false)
+    expect(checked.duplicateAck).toEqual({ source: 'EXISTING', entityId: 'item-milch' })
+    const plain = toggleCard(card(itemDraft(), { checked: false }))
+    expect(plain.duplicateAck).toBeNull()
+    expect(toggleCard(card(notice())).checked).toBe(false)
+  })
+
+  it('ein neues Duplikat vor commit entfernt den Haken; die Karte wird nicht gesendet und die Liste bleibt offen', () => {
+    const milk = card(itemDraft())
+    const bread = card(itemDraft({ title: 'Brot' }))
+    const before = record([milk, bread])
+    const rechecked = applyDuplicatesResponse(
+      before,
+      {
+        results: [
+          { entryId: milk.entryId, duplicate: existing, relist: false },
+          { entryId: bread.entryId, duplicate: null, relist: false },
+        ],
+      },
+      ctx,
+    )
+    const milkAfter = rechecked.cards.find((c) => c.entryId === milk.entryId)!
+    expect(milkAfter.checked).toBe(false)
+    expect(milkAfter.lostCheck).toBe(true)
+    expect(sendableCards(rechecked.cards).map((c) => c.entryId)).toEqual([bread.entryId])
+
+    const after = applyCommitResults(rechecked, [
+      {
+        entryId: bread.entryId,
+        status: 'CREATED',
+        kind: 'ITEM',
+        id: 'item-brot',
+        createdShopIds: [],
+        error: null,
+      },
+    ])
+    expect(after.record.cards.map((c) => c.entryId)).toEqual([milk.entryId])
+    expect(shouldCloseRecord(after.record)).toBe(false)
+    expect(firstAttentionCard(after.record.cards)).toBe(milk.entryId)
+  })
+
+  it('ein schon bestätigtes Duplikat behält den Haken', () => {
+    const milk = card(itemDraft({ duplicate: existing }), {
+      checked: true,
+      duplicateAck: { source: 'EXISTING', entityId: 'item-milch' },
+    })
+    const rechecked = applyDuplicatesResponse(
+      record([milk]),
+      { results: [{ entryId: milk.entryId, duplicate: existing, relist: false }] },
+      ctx,
+    )
+    expect(rechecked.cards[0]!.checked).toBe(true)
+    expect(rechecked.cards[0]!.lostCheck).toBe(false)
+  })
+
+  it('ein angehängtes Diktat markiert Wiederholungen über alle Abschnitte, ohne lostCheck', () => {
+    const milk = card(itemDraft())
+    const base = record([milk])
+    const rec: DictationRecord = {
+      ...base,
+      sections: [
+        ...base.sections,
+        {
+          sectionId: 's2',
+          text: 'und Milch nicht vergessen',
+          parseId: 'p2',
+          parseIdSent: true,
+          dictatedAt: '2026-12-02T09:30:00.000Z',
+          state: 'PARSING',
+          lastError: null,
+        },
+      ],
+    }
+    const next = applyParseResponse(
+      rec,
+      's2',
+      parseResponse({
+        cards: [
+          {
+            entryId: '00000000-0000-4000-8000-00000000aaaa',
+            draft: itemDraft({ fragment: 'Milch nicht vergessen' }),
+            modelEntry: modelEntry({ kind: 'PURCHASE' }),
+          },
+        ],
+      }),
+    )
+    expect(next.sections[1]!.state).toBe('REVIEW')
+    const second = next.cards[1]!
+    expect(second.sectionId).toBe('s2')
+    expect(second.draft.kind === 'ITEM' && second.draft.duplicate).toEqual({
+      source: 'IN_DICTATION',
+      firstEntryId: milk.entryId,
+    })
+    expect(second.checked).toBe(false)
+    expect(second.lostCheck).toBe(false)
+    expect(next.cards[0]!.checked).toBe(true)
+  })
+})
+
+describe('Antwort von parse', () => {
+  it('ohne Karten bleibt der Text zum Bearbeiten, mit Meldung', () => {
+    const base = record([])
+    const rec: DictationRecord = {
+      ...base,
+      sections: [{ ...base.sections[0]!, state: 'PARSING', parseId: 'p2' }],
+    }
+    const next = applyParseResponse(rec, 's1', parseResponse({ parseId: 'p2' }))
+    expect(next.sections[0]!.state).toBe('DRAFT')
+    expect(next.sections[0]!.parseId).toBeNull()
+    expect(next.sections[0]!.lastError).toEqual({
+      code: 'EMPTY',
+      message: 'Im Text wurde nichts zum Erfassen gefunden.',
+    })
+  })
+
+  it('eine Antwort auf eine andere parseId ändert nichts', () => {
+    const base = record([])
+    const rec: DictationRecord = {
+      ...base,
+      sections: [{ ...base.sections[0]!, state: 'PARSING', parseId: 'neu' }],
+    }
+    expect(applyParseResponse(rec, 's1', parseResponse({ parseId: 'alt' }))).toBe(rec)
+    expect(applyParseResponse(rec, 'fehlt', parseResponse({ parseId: 'neu' }))).toBe(rec)
+  })
+
+  it('ohne Karten, während im Feld ein anderer Text steht: das Feld bleibt beim Text der Person', () => {
+    const base = record([])
+    const typing = {
+      ...base.sections[0]!,
+      sectionId: 'feld',
+      state: 'DRAFT' as const,
+      parseId: null,
+      text: 'Brot',
+    }
+    const rec: DictationRecord = {
+      ...base,
+      sections: [{ ...base.sections[0]!, state: 'PARSING', parseId: 'p2' }, typing],
+    }
+    const next = applyParseResponse(rec, 's1', parseResponse({ parseId: 'p2' }))
+    expect(next.sections.map((s) => s.sectionId)).toEqual(['feld', 's1'])
+    expect(next.sections[1]).toMatchObject({ state: 'DRAFT', lastError: { code: 'EMPTY' } })
+  })
+})
+
+describe('returnToField (höchstens ein Text im Feld)', () => {
+  const base = record([])
+  const back = { ...base.sections[0]!, state: 'DRAFT' as const, parseId: null, parseIdSent: false }
+
+  it('ohne anderen DRAFT: an Ort und Stelle', () => {
+    const rec: DictationRecord = {
+      ...base,
+      sections: [{ ...back, state: 'QUEUED', parseId: 'p1' }],
+    }
+    expect(returnToField(rec, back).sections).toEqual([back])
+  })
+
+  it('ein leerer anderer DRAFT fällt weg', () => {
+    const empty = { ...back, sectionId: 'leer', text: '' }
+    const rec: DictationRecord = {
+      ...base,
+      sections: [empty, { ...back, state: 'PARSING', parseId: 'p1' }],
+    }
+    expect(returnToField(rec, back).sections).toEqual([back])
+  })
+
+  it('ein DRAFT mit Text bleibt vorn, der zurückgekehrte rückt ans Ende', () => {
+    const typing = { ...back, sectionId: 'feld', text: 'Brot' }
+    const later = { ...back, sectionId: 'q', state: 'QUEUED' as const, parseId: 'pq' }
+    const rec: DictationRecord = {
+      ...base,
+      sections: [{ ...back, state: 'PARSING', parseId: 'p1' }, typing, later],
+    }
+    expect(returnToField(rec, back).sections.map((s) => s.sectionId)).toEqual(['feld', 'q', 's1'])
+  })
+
+  it('applyParseFailure zurück ins Feld nimmt denselben Weg', () => {
+    const typing = { ...back, sectionId: 'feld', text: 'Brot' }
+    const rec: DictationRecord = {
+      ...base,
+      sections: [{ ...back, state: 'PARSING', parseId: 'p1' }, typing],
+    }
+    const failure = parseFailureOf(new ApiError(504, 'x', {}, 'DICTATION_TIMEOUT'), 50)
+    const next = applyParseFailure(rec, 's1', 'p1', failure, () => 'neu')
+    expect(next.sections.map((s) => s.sectionId)).toEqual(['feld', 's1'])
+    expect(next.sections[1]).toMatchObject({
+      state: 'DRAFT',
+      lastError: { code: 'DICTATION_TIMEOUT' },
+    })
+  })
+})
+
+describe.runIf(formatReady)('sectionHeading (braucht S1)', () => {
+  it('über einem Diktat, das älter als 24 Stunden ist', () => {
+    const section = record([]).sections[0]!
+    expect(
+      sectionHeading(
+        { ...section, dictatedAt: '2026-11-30T10:00:00.000Z' },
+        new Date('2026-12-02T10:00:00.000Z'),
+      ),
+    ).toBe('Diktat von Mo 30.11., ‹morgen› = Di 01.12.')
+  })
+})
+
+// ── Befunde der Reviews (02.12.2026) ─────────────────────────────────────────
+
+describe('Aufteilen: Fehler führen in die Warteschlange oder zurück ins Feld (Stufe 2, B.3)', () => {
+  const parsing = (lastError: { code: string | null; message: string } | null = null) =>
+    record([], {
+      sections: [
+        {
+          sectionId: 's1',
+          text: 'morgen Zahnarzt',
+          parseId: 'p1',
+          parseIdSent: true,
+          dictatedAt: '2026-12-02T09:00:00.000Z',
+          state: 'PARSING',
+          lastError,
+        },
+      ],
+    })
+  const newId = () => 'p-neu'
+
+  it('kein ApiError (iOS «Load failed», Funkloch): wartet mit derselben parseId', () => {
+    const failure = parseFailureOf(new TypeError('Load failed'), 50)
+    expect(failure).toEqual({
+      code: null,
+      message: 'Kein Empfang. Dein Text bleibt gespeichert.',
+      keepParseId: true,
+    })
+    const next = applyParseFailure(parsing(), 's1', 'p1', failure, newId)
+    expect(next.sections[0]).toMatchObject({
+      state: 'QUEUED',
+      parseId: 'p1',
+      parseIdSent: true,
+      text: 'morgen Zahnarzt',
+      dictatedAt: '2026-12-02T09:00:00.000Z',
+      lastError: { code: null },
+    })
+  })
+
+  it('5xx ohne Diktat-Code (Proxy 502/504): wartet mit derselben parseId', () => {
+    const failure = parseFailureOf(new ApiError(502, 'Bad Gateway'), 50)
+    expect(failure).toMatchObject({ code: 'DICTATION_UNAVAILABLE', keepParseId: true })
+    expect(applyParseFailure(parsing(), 's1', 'p1', failure, newId).sections[0]).toMatchObject({
+      state: 'QUEUED',
+      parseId: 'p1',
+      parseIdSent: true,
+    })
+  })
+
+  it('DICTATION_UNAVAILABLE vom Server: wartet mit neuer, noch nie gesendeter parseId', () => {
+    const failure = parseFailureOf(new ApiError(503, 'x', {}, 'DICTATION_UNAVAILABLE'), 50)
+    expect(applyParseFailure(parsing(), 's1', 'p1', failure, newId).sections[0]).toMatchObject({
+      state: 'QUEUED',
+      parseId: 'p-neu',
+      parseIdSent: false,
+      dictatedAt: '2026-12-02T09:00:00.000Z',
+      lastError: { code: 'DICTATION_UNAVAILABLE' },
+    })
+  })
+
+  it('DICTATION_BUSY: wartet mit derselben parseId', () => {
+    const failure = parseFailureOf(new ApiError(409, 'x', {}, 'DICTATION_BUSY'), 50)
+    expect(applyParseFailure(parsing(), 's1', 'p1', failure, newId).sections[0]).toMatchObject({
+      state: 'QUEUED',
+      parseId: 'p1',
+      parseIdSent: true,
+    })
+  })
+
+  it('endgültige Fehler: parseId frei, Text bearbeitbar', () => {
+    for (const code of ['DICTATION_TIMEOUT', 'DICTATION_DAILY_LIMIT', 'DICTATION_RESULT_EXPIRED']) {
+      const failure = parseFailureOf(new ApiError(503, 'x', {}, code), 50)
+      expect(failure.keepParseId).toBe(false)
+      expect(applyParseFailure(parsing(), 's1', 'p1', failure, newId).sections[0]).toMatchObject({
+        state: 'DRAFT',
+        parseId: null,
+        parseIdSent: false,
+        text: 'morgen Zahnarzt',
+        dictatedAt: '2026-12-02T09:00:00.000Z',
+        lastError: { code },
+      })
+    }
+    expect(parseFailureOf(new ApiError(400, 'kaputt'), 50).keepParseId).toBe(false)
+  })
+
+  it('eine Antwort auf eine andere parseId ändert nichts', () => {
+    const start = parsing()
+    const failure = parseFailureOf(new TypeError('Load failed'), 50)
+    expect(applyParseFailure(start, 's1', 'p-alt', failure, newId)).toBe(start)
+  })
+
+  it('ein wartender Abschnitt (QUEUED oder PARSING) hält die Prüfliste offen', () => {
+    const base = parsing()
+    expect(shouldCloseRecord(base)).toBe(false)
+    expect(
+      shouldCloseRecord({ ...base, sections: [{ ...base.sections[0]!, state: 'QUEUED' }] }),
+    ).toBe(false)
+  })
+
+  it('zu alt für die Warteschlange: eigene Meldung, kein Knopf', () => {
+    expect(dictationErrorMessage(DICTATION_QUEUE_EXPIRED, 50)).toBe(
+      'Dieses Diktat ist älter als 7 Tage und wurde nicht automatisch aufgeteilt. Zeitangaben wie ‹morgen› würden jetzt ab heute gerechnet. Bitte prüfe den Text und teile ihn neu auf.',
+    )
+    expect(dictationErrorMessage(DICTATION_QUEUE_EXPIRED, 50)).not.toContain(
+      String.fromCharCode(0xdf),
+    )
+    expect(errorAction(DICTATION_QUEUE_EXPIRED)).toBeNull()
+    expect(errorAction(null)).toBe('RETRY')
+  })
+})
+
+describe('Übernehmen: verlorene Antwort (Lens 3, Nr. 2)', () => {
+  it('ungewisse Karten bekommen bei der Neuprüfung keine Duplikat-Marke ihrer selbst', () => {
+    const own = card(taskDraft())
+    const marked = markPendingCommit(record([own]), [own.entryId])
+    const checked = applyDuplicatesResponse(
+      marked,
+      {
+        results: [
+          {
+            entryId: own.entryId,
+            duplicate: {
+              source: 'EXISTING',
+              entityKind: 'TASK',
+              entityId: 'task-neu',
+              label: 'Aufgabe Steuererklaerung abschicken',
+              match: 'TITLE',
+            },
+            relist: false,
+          },
+        ],
+      },
+      { today: '2026-12-02', shops: [], tagIds: [] },
+    )
+    expect(checked.cards[0]).toMatchObject({ checked: true, lostCheck: false })
+    expect(checked.cards[0]!.draft).toMatchObject({ duplicate: null })
+    expect(pendingCommitCards(checked).map((c) => c.entryId)).toEqual([own.entryId])
+  })
+
+  it('die Antwort räumt pendingCommit; eine abgehakte ungewisse Karte wird nicht gesendet', () => {
+    const a = card(taskDraft())
+    const b = card(taskDraft({ title: 'Zweite' }), { checked: false })
+    let rec = markPendingCommit(record([a, b]), [a.entryId, b.entryId])
+    expect(pendingCommitCards(rec).map((c) => c.entryId)).toEqual([a.entryId])
+    rec = applyCommitResults(rec, [
+      {
+        entryId: a.entryId,
+        status: 'CREATED',
+        kind: 'TASK',
+        id: 'task-1',
+        createdShopIds: [],
+        error: null,
+      },
+    ]).record
+    expect(rec.pendingCommit).toEqual([b.entryId])
+    expect(clearPendingCommit(rec, [b.entryId]).pendingCommit).toEqual([])
+  })
+
+  it('nur eine 4xx-Antwort heisst sicher «nichts angelegt»', () => {
+    expect(commitSurelyRejected(new ApiError(400, 'kaputt'))).toBe(true)
+    expect(commitSurelyRejected(new ApiError(502, 'Bad Gateway'))).toBe(false)
+    expect(commitSurelyRejected(new TypeError('Load failed'))).toBe(false)
+  })
+
+  it('pendingCommit übersteht das Speichern (älterer Datensatz ohne Feld: leer)', () => {
+    const { pendingCommit: _omit, ...old } = record([])
+    expect(parseRecord(old)?.pendingCommit).toEqual([])
+    expect(parseRecord({ ...old, pendingCommit: ['e1'] })?.pendingCommit).toEqual(['e1'])
+  })
+})
+
+describe('Übernehmen in Paketen nach Grösse (Lens 0, Nr. 6)', () => {
+  it('höchstens maxCards und, wo möglich, höchstens maxBytes pro Paket', () => {
+    const long = 'x'.repeat(40_000)
+    const cards = [
+      card(taskDraft({ description: long })),
+      card(taskDraft({ description: long })),
+      card(taskDraft({ description: long })),
+      card(taskDraft()),
+    ]
+    const rec = record(cards)
+    expect(commitBatches(rec, cards, 100, 90_000).map((b) => b.length)).toEqual([2, 2])
+    expect(commitBatches(rec, cards, 3, 10_000_000).map((b) => b.length)).toEqual([3, 1])
+    // Eine übergrosse Karte geht allein.
+    const huge = card(taskDraft({ description: 'y'.repeat(200_000) }))
+    expect(commitBatches(record([huge]), [huge], 100, 90_000)).toHaveLength(1)
+  })
+})
+
+describe('Art wählen und Details-Dialog (Lens 1 Nr. 3, Lens 2 Nr. 15)', () => {
+  it('sectionDayOf: der Zürcher Tag des Diktats, sonst der Ersatz', () => {
+    const rec = record([], {
+      sections: [
+        {
+          sectionId: 's1',
+          text: 'x',
+          parseId: 'p1',
+          parseIdSent: true,
+          dictatedAt: '2026-11-30T23:30:00.000Z',
+          state: 'REVIEW',
+          lastError: null,
+        },
+      ],
+    })
+    // 23:30 UTC am 30.11. ist in Zürich schon der 01.12.
+    expect(sectionDayOf(rec, 's1', '2026-12-02')).toBe('2026-12-01')
+    expect(sectionDayOf(rec, 'fehlt', '2026-12-02')).toBe('2026-12-02')
+  })
+
+  it('draftPatch gegen den Stand beim Öffnen: eine Neuprüfung im Hintergrund bleibt', () => {
+    const opened = itemDraft({ shops: [{ kind: 'NEW', newShop: 'Landi' }] })
+    const fromDialog = itemDraft({ shops: [{ kind: 'NEW', newShop: 'Landi' }], quantity: '2' })
+    expect(draftPatch(opened, fromDialog)).toEqual({ quantity: '2' })
+  })
+})

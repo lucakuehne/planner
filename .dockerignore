@@ -1,0 +1,31 @@
+# Alles, was im Image entsteht oder dort nichts verloren hat.
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+**/.DS_Store
+
+# Geheimnisse nie in den Build-Kontext
+.env
+.env.*
+!.env.example
+
+# Generierter API-Vertrag: entsteht im Build neu
+backend/openapi.json
+frontend/src/api/schema.d.ts
+
+# Laufzeitdaten und Testergebnisse
+ops/data
+uploads
+test-results
+playwright-report
+.playwright
+backend/scripts/dictation-eval/results
+
+# Werkzeuge und Dokumentation
+.git
+.github
+.claude
+.idea
+.vscode
+docs

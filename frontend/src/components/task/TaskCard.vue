@@ -1,0 +1,122 @@
+<script setup lang="ts">
+import type { TaskDto } from '@planner/shared'
+import { GripVertical } from 'lucide-vue-next'
+import { computed } from 'vue'
+import TaskTags from '@/components/task/TaskTags.vue'
+import type { BoardColumn } from '@/composables/useBoardColumns'
+import { formatDeadline, PRIORITY_CLASSES, PRIORITY_LABELS } from '@/composables/useFormat'
+
+/**
+ * Eine Aufgabe als Karte im Board.
+ *
+ * Bewusst knapper als die Listenzeile: eine Spalte ist schmal, und eine Karte,
+ * die alles zeigt, zeigt am Ende nichts. Hier steht nur, was beim Sortieren
+ * durch Status hilft.
+ *
+ * **Drei Wege zum selben Ziel, eine Funktion dahinter:** ziehen am Griff,
+ * wählen im Auswahlfeld, oder den Dialog öffnen. Das Auswahlfeld ist nicht
+ * bloss ein Notbehelf für schmale Schirme — es ist der Weg ohne Maus, und ein
+ * natives `select` kann Tastatur, Vorlesesoftware und Schaltersteuerung
+ * bereits vollständig, ohne dass jemand ARIA dafür schreibt.
+ *
+ * Kein Abhak-Knopf: „Erledigt" ist hier eine Spalte. Ein zweiter Weg mit
+ * **anderem** Verhalten — Abhaken schliesst Unteraufgaben mit und fragt nach
+ * der Ist-Dauer, ein Statuswechsel nicht — wäre eine Falle, keine Bequemlichkeit.
+ */
+const props = defineProps<{
+  task: TaskDto
+  dragging?: boolean
+  movable?: boolean
+  /** Wohin diese Karte überhaupt kann. Leer heisst: nirgendwohin. */
+  targets?: BoardColumn[]
+}>()
+
+const emit = defineEmits<{
+  open: []
+  move: [columnKey: string]
+  grab: [PointerEvent]
+}>()
+
+const isBlocked = computed(() => props.task.blockedBy.some((b) => b.statusCategory !== 'DONE'))
+const blockerTitles = computed(() => props.task.blockedBy.map((b) => b.title).join(', '))
+
+function onSelect(event: Event): void {
+  const select = event.target as HTMLSelectElement
+  if (select.value) emit('move', select.value)
+  // Zurück auf den leeren Eintrag: das Feld ist ein Befehl, keine Anzeige.
+  select.value = ''
+}
+</script>
+
+<template>
+  <article
+    data-card
+    class="rounded-md border bg-card shadow-sm transition-shadow hover:shadow"
+    :class="dragging ? 'opacity-40' : ''"
+  >
+    <div class="flex items-start gap-1 p-2.5">
+      <!-- Nur der Griff nimmt den Zeiger, nicht die ganze Karte: sonst wird
+           jeder Versuch zu klicken zu einem Ziehen. `touch-none` ist der Punkt,
+           an dem Ziehen auf dem Telefon überhaupt erst funktioniert — ohne das
+           scrollt der Browser und schickt sofort `pointercancel`.
+           Nur das Aufnehmen wird hier gebunden: Bewegung und Loslassen hängen
+           am Fenster, weil das Loslassen über der Zielspalte geschieht. -->
+      <button
+        v-if="movable"
+        class="-ml-1 mt-0.5 shrink-0 cursor-grab touch-none rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+        :aria-label="`${task.title} verschieben`"
+        tabindex="-1"
+        @pointerdown="emit('grab', $event)"
+      >
+        <GripVertical class="size-4" aria-hidden="true" />
+      </button>
+
+      <div class="min-w-0 flex-1">
+        <button class="line-clamp-2 w-full text-left text-sm leading-snug" @click="emit('open')">
+          {{ task.title }}
+        </button>
+
+        <div
+          class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"
+        >
+          <span v-if="task.priority !== 'NONE'" :class="PRIORITY_CLASSES[task.priority]">
+            {{ PRIORITY_LABELS[task.priority] }}
+          </span>
+
+          <!-- Überfällige werden nur farblich markiert, nicht umsortiert. -->
+          <span
+            v-if="task.latestEndAt"
+            :class="task.isOverdue ? 'font-medium text-destructive' : ''"
+          >
+            bis {{ formatDeadline(task.latestEndAt) }}
+          </span>
+
+          <TaskTags :color="task.color" :tag-ids="task.tagIds" compact />
+
+          <span v-if="task.subtaskCount > 0">
+            {{ task.subtaskCount - task.openSubtaskCount }}/{{ task.subtaskCount }}
+          </span>
+
+          <span v-if="isBlocked" class="text-warning-foreground" :title="blockerTitles">
+            blockiert
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Der Weg ohne Maus. Ein Befehlsfeld, keine Zustandsanzeige: es steht
+         immer auf dem leeren Eintrag und setzt sich danach zurück. -->
+    <div v-if="movable && targets?.length" class="border-t px-2 py-1">
+      <select
+        class="w-full bg-transparent text-xs text-muted-foreground"
+        :aria-label="`${task.title} verschieben nach`"
+        @change="onSelect"
+      >
+        <option value="">Verschieben nach …</option>
+        <option v-for="target in targets" :key="target.key" :value="target.key">
+          {{ target.label }}
+        </option>
+      </select>
+    </div>
+  </article>
+</template>

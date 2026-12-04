@@ -1,0 +1,580 @@
+import type {
+  DictationDraft,
+  DictationDraftKind,
+  DictationEntityKind,
+  DictationEventDraft,
+  DictationFlag,
+  DictationFlagField,
+  DictationHint,
+  DictationItemDraft,
+  DictationShipmentDraft,
+  DictationShipmentKind,
+  DictationShopRef,
+  DictationTaskDraft,
+} from '../contracts/dictation.js'
+import type { TaskPriority } from '../constants.js'
+import { replaceEszett } from '../text/fold.js'
+import { formatDictationDay } from './format.js'
+import { draftFromModelEntry, type DictationDraftContext } from './draft-from-model.js'
+import { addFlag, clipText, isStickyInvalid, joinLines, planTaskOf } from './flags.js'
+import type { DictationEntryKind, DictationModelEntry } from './model-entry.js'
+import { validateDraft } from './recheck.js'
+
+/**
+ * Art einer Karte wechseln (`docs/spec-diktat.md`, 3.4.6).
+ *
+ * Jede Abbildung ist fest. Was die Zielart nicht kennt, wird eine Zeile in
+ * der Beschreibung bzw. Notiz, damit beim Wechsel nichts verloren geht. Die
+ * Marken wandern mit ihrem Wert ins neue Feld; was dort nicht mehr passt
+ * (etwa «morgens oder abends?» an einer Uhrzeit, die jetzt Text ist), fällt
+ * weg. Rote Marken rechnet `validateDraft` am Schluss neu.
+ */
+
+export type DraftContextLite = Pick<DictationDraftContext, 'today' | 'shops' | 'tags'>
+
+type Committable = Exclude<DictationDraft, { kind: 'UNTYPED' | 'CHANGE_NOTICE' }>
+
+const MODEL_KIND: Record<DictationEntityKind, DictationEntryKind> = {
+  TASK: 'TASK',
+  EVENT: 'EVENT',
+  ITEM: 'PURCHASE',
+  SHIPMENT: 'SHIPMENT',
+}
+
+const TITLE_MAX: Record<DictationEntityKind, number> = {
+  TASK: 500,
+  EVENT: 500,
+  ITEM: 200,
+  SHIPMENT: 300,
+}
+const UNTYPED_TITLE_MAX = 500
+const DESCRIPTION_MAX = 50_000
+const ITEM_NOTE_MAX = 2000
+const SHIPMENT_NOTE_MAX = 5000
+const LOCATION_MAX = 500
+
+const PRIORITY_LABELS: Record<TaskPriority, string | null> = {
+  NONE: null,
+  LOW: 'Niedrig',
+  MEDIUM: 'Mittel',
+  HIGH: 'Hoch',
+  URGENT: 'Dringend',
+}
+
+/** Marken, die zu einem Art-Wechsel nicht mitgehen. */
+const DROPPED_ON_SWITCH = new Set([
+  'KIND_UNSURE',
+  'SHIPMENT_TYPE_UNSURE',
+  'WRONG_FOR_SHIPMENT_TYPE',
+])
+
+type FieldMap = Partial<Record<DictationFlagField, DictationFlagField[]>>
+
+/** Übernimmt die Marken: Titel und Karte bleiben, Felder nach `map`, rote ohne Zusatz fallen. */
+function carryFlags(flags: readonly DictationFlag[], map: FieldMap): DictationFlag[] {
+  let out: DictationFlag[] = []
+  for (const flag of flags) {
+    if (DROPPED_ON_SWITCH.has(flag.code)) continue
+    if (flag.level === 'INVALID' && !isStickyInvalid(flag)) continue
+    const targets =
+      flag.field === 'title' || flag.field === 'card' ? [flag.field] : (map[flag.field] ?? [])
+    for (const field of targets) out = addFlag(out, field, flag)
+  }
+  return out
+}
+
+function keptHints(hints: readonly DictationHint[]): DictationHint[] {
+  return hints.filter((hint) => hint.code === 'RECURRENCE')
+}
+
+function shopName(ref: DictationShopRef | null, ctx: DraftContextLite): string | null {
+  if (ref === null) return null
+  if (ref.kind === 'NEW') return ref.newShop
+  if (ref.kind === 'AMBIGUOUS') return ref.query
+  return ctx.shops.find((shop) => shop.id === ref.shopId)?.name ?? null
+}
+
+function durationText(minutes: number): string {
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  if (hours === 0) return `${rest} min`
+  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`
+}
+
+function timeLine(draft: DictationEventDraft): string | null {
+  if (draft.allDay || draft.startTime === null) return null
+  return draft.endTime ? `um ${draft.startTime} bis ${draft.endTime}` : `um ${draft.startTime}`
+}
+
+function shopsLine(
+  refs: readonly DictationShopRef[],
+  ctx: DraftContextLite,
+  labels: readonly [string, string] = ['Laden', 'Läden'],
+): string | null {
+  const names = refs.map((ref) => shopName(ref, ctx)).filter((name) => name !== null)
+  if (names.length === 0) return null
+  return `${names.length === 1 ? labels[0] : labels[1]}: ${names.join(', ')}`
+}
+
+/** «Bis: So 06.12.», wenn ein Termin über mehrere Tage geht (die Zielart kennt kein Ende). */
+function endDateLine(draft: DictationEventDraft, ctx: DraftContextLite): string | null {
+  if (draft.endDate === null || draft.endDate === draft.date) return null
+  return line('Bis', formatDictationDay(draft.endDate, ctx.today))
+}
+
+/** «Ab: Mo 07.12.», wenn eine Aufgabe neben der Frist einen frühesten Tag hat. */
+function fromDateLine(draft: DictationTaskDraft, ctx: DraftContextLite): string | null {
+  if (draft.fromDate === null || draft.dueDate === null || draft.fromDate === draft.dueDate) {
+    return null
+  }
+  return line('Ab', formatDictationDay(draft.fromDate, ctx.today))
+}
+
+function line(label: string, value: string | null | undefined): string | null {
+  return value ? `${label}: ${value}` : null
+}
+
+/** Text auf das Ziel kürzen; gekürzt → gelb «zu lang, gekürzt» am Feld. */
+function fit(
+  flags: DictationFlag[],
+  text: string | null,
+  max: number,
+  field: DictationFlagField,
+): { text: string | null; flags: DictationFlag[] } {
+  if (text === null) return { text, flags }
+  const clipped = clipText(text, max)
+  return {
+    text: clipped.text,
+    flags: clipped.clipped
+      ? addFlag(flags, field, { level: 'UNSURE', code: 'TOO_LONG', detail: null })
+      : flags,
+  }
+}
+
+function common(draft: Committable, toKind: DictationEntityKind, map: FieldMap) {
+  const flags = carryFlags(draft.flags, map)
+  const title = fit(flags, draft.title, TITLE_MAX[toKind], 'title')
+  return {
+    title: title.text ?? '',
+    fragment: draft.fragment,
+    flags: title.flags,
+    hints: keptHints(draft.hints),
+    duplicate: null,
+  }
+}
+
+function toTask(draft: Committable, ctx: DraftContextLite): DictationTaskDraft {
+  const map: FieldMap = { description: ['description'], note: ['description'], tags: ['tags'] }
+  let fromDate: string | null = null
+  let dueDate: string | null = null
+  let lines: Array<string | null> = []
+  let tagIds: string[] = []
+  let hints: DictationHint[] = []
+  switch (draft.kind) {
+    case 'EVENT':
+      fromDate = draft.date
+      dueDate = draft.endDate ?? draft.date
+      map.date = draft.endDate === null ? ['fromDate', 'dueDate'] : ['fromDate']
+      map.endDate = ['dueDate']
+      lines = [draft.description, timeLine(draft), line('Ort', draft.location)]
+      tagIds = draft.tagIds
+      if (!draft.allDay && draft.startTime !== null) {
+        hints = [{ code: 'TASK_TIME', detail: draft.startTime }]
+      }
+      break
+    case 'ITEM':
+      dueDate = draft.neededBy
+      map.neededBy = ['dueDate']
+      lines = [line('Menge', draft.quantity), shopsLine(draft.shops, ctx), draft.note]
+      break
+    case 'SHIPMENT':
+      if (draft.pickupUntil !== null || draft.sendBy !== null) {
+        dueDate = draft.pickupUntil ?? draft.sendBy
+        map[draft.pickupUntil !== null ? 'pickupUntil' : 'sendBy'] = ['dueDate']
+      } else {
+        fromDate = dueDate = draft.expectedOn
+        map.expectedOn = ['fromDate', 'dueDate']
+      }
+      lines = [
+        line('Händler', shopName(draft.merchant, ctx)),
+        line(shipmentPlaceLabel(draft.shipmentType), shopName(draft.pickupPlace, ctx)),
+        line('Sendungsnummer', draft.tracking),
+        dueDate !== null && draft.expectedOn !== null && dueDate !== draft.expectedOn
+          ? line('Erwartet', formatDictationDay(draft.expectedOn, ctx.today))
+          : null,
+        draft.note,
+      ]
+      break
+    case 'TASK':
+      return draft
+  }
+  const base = common(draft, 'TASK', map)
+  const description = fit(base.flags, joinLines(lines), DESCRIPTION_MAX, 'description')
+  return {
+    kind: 'TASK',
+    ...base,
+    flags: description.flags,
+    hints: [...base.hints, ...hints],
+    description: description.text,
+    fromDate,
+    dueDate,
+    estimatedMinutes: null,
+    priority: 'NONE',
+    tagIds,
+  }
+}
+
+function shipmentPlaceLabel(type: DictationShipmentKind | null): string {
+  return type === 'RETURN' || type === 'SEND' ? 'Abgabeort' : 'Abholort'
+}
+
+function taskExtraLines(draft: DictationTaskDraft): Array<string | null> {
+  return [
+    draft.estimatedMinutes ? `Geschätzte Dauer: ${durationText(draft.estimatedMinutes)}` : null,
+    line('Priorität', PRIORITY_LABELS[draft.priority]),
+  ]
+}
+
+function toEvent(draft: Committable, ctx: DraftContextLite): DictationEventDraft {
+  const map: FieldMap = { description: ['description'], note: ['description'], tags: ['tags'] }
+  let date: string | null = null
+  let endDate: string | null = null
+  let location: string | null = null
+  let lines: Array<string | null> = []
+  let tagIds: string[] = []
+  switch (draft.kind) {
+    case 'TASK':
+      date = draft.fromDate ?? draft.dueDate
+      map[draft.fromDate !== null ? 'fromDate' : 'dueDate'] = ['date']
+      if (draft.fromDate !== null && draft.dueDate !== null && draft.fromDate < draft.dueDate) {
+        endDate = draft.dueDate
+        map.dueDate = ['endDate']
+      }
+      lines = [draft.description, ...taskExtraLines(draft)]
+      tagIds = draft.tagIds
+      break
+    case 'ITEM':
+      date = draft.neededBy
+      map.neededBy = ['date']
+      lines = [line('Menge', draft.quantity), shopsLine(draft.shops, ctx), draft.note]
+      break
+    case 'SHIPMENT': {
+      date = draft.expectedOn ?? draft.pickupUntil ?? draft.sendBy
+      const source =
+        draft.expectedOn !== null
+          ? 'expectedOn'
+          : draft.pickupUntil !== null
+            ? 'pickupUntil'
+            : 'sendBy'
+      map[source] = ['date']
+      map.pickupPlace = ['location']
+      location = shopName(draft.pickupPlace, ctx)
+      lines = [
+        line('Händler', shopName(draft.merchant, ctx)),
+        line('Sendungsnummer', draft.tracking),
+        draft.note,
+      ]
+      break
+    }
+    case 'EVENT':
+      return draft
+  }
+  const base = common(draft, 'EVENT', map)
+  const description = fit(base.flags, joinLines(lines), DESCRIPTION_MAX, 'description')
+  const place = fit(description.flags, location, LOCATION_MAX, 'location')
+  return {
+    kind: 'EVENT',
+    ...base,
+    flags: place.flags,
+    allDay: false,
+    date,
+    endDate,
+    startTime: null,
+    endTime: null,
+    location: place.text,
+    description: description.text,
+    busy: true,
+    tagIds,
+  }
+}
+
+function toItem(draft: Committable, ctx: DraftContextLite): DictationItemDraft {
+  const map: FieldMap = { note: ['note'], description: ['note'] }
+  let neededBy: string | null = null
+  let shops: DictationShopRef[] = []
+  let lines: Array<string | null> = []
+  switch (draft.kind) {
+    case 'EVENT':
+      neededBy = draft.date
+      map.date = ['neededBy']
+      lines = [
+        timeLine(draft),
+        endDateLine(draft, ctx),
+        line('Ort', draft.location),
+        draft.description,
+      ]
+      break
+    case 'TASK':
+      neededBy = draft.dueDate ?? draft.fromDate
+      map[draft.dueDate !== null ? 'dueDate' : 'fromDate'] = ['neededBy']
+      lines = [draft.description, ...taskExtraLines(draft)]
+      break
+    case 'SHIPMENT':
+      neededBy = draft.pickupUntil ?? draft.sendBy ?? draft.expectedOn
+      map[
+        draft.pickupUntil !== null ? 'pickupUntil' : draft.sendBy !== null ? 'sendBy' : 'expectedOn'
+      ] = ['neededBy']
+      if (draft.merchant !== null) {
+        shops = [draft.merchant]
+        map.merchant = ['shops']
+      }
+      lines = [
+        line(shipmentPlaceLabel(draft.shipmentType), shopName(draft.pickupPlace, ctx)),
+        line('Sendungsnummer', draft.tracking),
+        draft.note,
+      ]
+      break
+    case 'ITEM':
+      return draft
+  }
+  const base = common(draft, 'ITEM', map)
+  const note = fit(base.flags, joinLines(lines), ITEM_NOTE_MAX, 'note')
+  return {
+    kind: 'ITEM',
+    ...base,
+    flags: note.flags,
+    quantity: null,
+    note: note.text,
+    neededBy,
+    shops,
+    relist: false,
+  }
+}
+
+function toShipment(draft: Committable, ctx: DraftContextLite): DictationShipmentDraft {
+  const map: FieldMap = { note: ['note'], description: ['note'] }
+  let type: DictationShipmentKind = 'EXPECTED'
+  let expectedOn: string | null = null
+  let pickupUntil: string | null = null
+  let merchant: DictationShopRef | null = null
+  let lines: Array<string | null> = []
+  switch (draft.kind) {
+    case 'EVENT':
+      expectedOn = draft.date
+      map.date = ['expectedOn']
+      lines = [
+        timeLine(draft),
+        endDateLine(draft, ctx),
+        line('Ort', draft.location),
+        draft.description,
+      ]
+      break
+    case 'TASK':
+      // Entscheid 22: mit Frist «liegt bereit» (Frist = Abholfrist), sonst «erwartet».
+      if (draft.dueDate !== null) {
+        type = 'READY'
+        pickupUntil = draft.dueDate
+        map.dueDate = ['pickupUntil']
+      } else {
+        expectedOn = draft.fromDate
+        map.fromDate = ['expectedOn']
+      }
+      lines = [draft.description, fromDateLine(draft, ctx), ...taskExtraLines(draft)]
+      break
+    case 'ITEM':
+      expectedOn = draft.neededBy
+      map.neededBy = ['expectedOn']
+      merchant = draft.shops[0] ?? null
+      map.shops = ['merchant']
+      lines = [
+        line('Menge', draft.quantity),
+        shopsLine(draft.shops.slice(1), ctx, ['Weiterer Laden', 'Weitere Läden']),
+        draft.note,
+      ]
+      break
+    case 'SHIPMENT':
+      return draft
+  }
+  const base = common(draft, 'SHIPMENT', map)
+  const note = fit(base.flags, joinLines(lines), SHIPMENT_NOTE_MAX, 'note')
+  return {
+    kind: 'SHIPMENT',
+    ...base,
+    flags: addFlag(note.flags, 'shipmentType', {
+      level: 'UNSURE',
+      code: 'SHIPMENT_TYPE_UNSURE',
+      detail: null,
+    }),
+    shipmentType: type,
+    merchant,
+    pickupPlace: null,
+    expectedOn,
+    pickupUntil,
+    sendBy: null,
+    tracking: null,
+    note: note.text,
+    planTask: planTaskOf(type, null),
+  }
+}
+
+/** Der Titel, den eine Karte ohne Art aus dem Modelleintrag bekommt. */
+function untypedTitleOf(entry: DictationModelEntry): string {
+  return clipText(replaceEszett(entry.title).trim(), UNTYPED_TITLE_MAX).text
+}
+
+/**
+ * Feste Abbildungen; was die Zielart nicht kennt, kommt als Zeile in
+ * Beschreibung bzw. Notiz. UNTYPED → X: `draftFromModelEntry({ ...modelEntry,
+ * kind: modelKindOf(X) }, { ...ctx, candidates: [], acquiredItemNames: [] })`.
+ * CHANGE_NOTICE und Ziel = eigene Art: unverändert zurück. `duplicate` wird
+ * `null` (Neuprüfung folgt).
+ */
+export function convertDraft(
+  draft: DictationDraft,
+  toKind: DictationEntityKind,
+  original: { modelEntry: DictationModelEntry },
+  ctx: DraftContextLite,
+): DictationDraft {
+  if (draft.kind === 'CHANGE_NOTICE' || draft.kind === toKind) return draft
+  if (draft.kind === 'UNTYPED') {
+    const converted = draftFromModelEntry(
+      { ...original.modelEntry, kind: MODEL_KIND[toKind] },
+      { ...ctx, candidates: [], acquiredItemNames: [] },
+    )
+    if (converted.kind === 'CHANGE_NOTICE') return converted
+    // Die Art ist jetzt gewählt: «Art unsicher» gilt nicht mehr.
+    let flags = converted.flags.filter((f) => f.code !== 'KIND_UNSURE')
+    let title = converted.title
+    // Ein schon von Hand korrigierter Titel geht dem der KI vor.
+    if (draft.title !== untypedTitleOf(original.modelEntry)) {
+      const fitted = fit(
+        flags.filter((f) => f.field !== 'title'),
+        draft.title.trim(),
+        TITLE_MAX[toKind],
+        'title',
+      )
+      title = fitted.text ?? ''
+      flags = fitted.flags
+    }
+    return validateDraft({ ...converted, title, flags, duplicate: null }, ctx.shops)
+  }
+  let converted: DictationDraft
+  switch (toKind) {
+    case 'TASK':
+      converted = toTask(draft, ctx)
+      break
+    case 'EVENT':
+      converted = toEvent(draft, ctx)
+      break
+    case 'ITEM':
+      converted = toItem(draft, ctx)
+      break
+    case 'SHIPMENT':
+      converted = toShipment(draft, ctx)
+      break
+  }
+  return validateDraft(converted, ctx.shops)
+}
+
+export interface DictationKindHistory {
+  draft: DictationDraft
+  modelEntry: DictationModelEntry
+  /** Stand je Art vor dem letzten Wechsel weg von ihr. */
+  previousDrafts: Partial<Record<DictationDraftKind, DictationDraft>>
+}
+
+/**
+ * Ein in der Zwischenart geänderter Titel geht auf dem Rückweg nicht
+ * verloren: Der gemerkte Stand bekommt den aktuellen Titel samt dessen Marken.
+ */
+function withTitleOf<D extends Exclude<DictationDraft, { kind: 'CHANGE_NOTICE' }>>(
+  remembered: D,
+  from: Exclude<DictationDraft, { kind: 'CHANGE_NOTICE' }>,
+): D {
+  if (remembered.title === from.title) return remembered
+  const max = remembered.kind === 'UNTYPED' ? UNTYPED_TITLE_MAX : TITLE_MAX[remembered.kind]
+  const titleFlags = from.flags.filter((f) => f.field === 'title' && f.code !== 'TOO_LONG')
+  const fitted = fit(
+    [...remembered.flags.filter((f) => f.field !== 'title'), ...titleFlags],
+    from.title,
+    max,
+    'title',
+  )
+  return { ...remembered, title: fitted.text ?? '', flags: fitted.flags }
+}
+
+/** Zurück zu einer schon besuchten Art stellt deren Stand wieder her («wieder wie vorher»). */
+export function switchCardKind<T extends DictationKindHistory>(
+  card: T,
+  toKind: DictationEntityKind,
+  ctx: DraftContextLite,
+): T {
+  const from = card.draft
+  if (from.kind === 'CHANGE_NOTICE' || from.kind === toKind) return card
+  const remembered = card.previousDrafts[toKind]
+  const draft =
+    remembered !== undefined && remembered.kind !== 'CHANGE_NOTICE'
+      ? validateDraft({ ...withTitleOf(remembered, from), duplicate: null }, ctx.shops)
+      : convertDraft(from, toKind, card, ctx)
+  const previousDrafts: Partial<Record<DictationDraftKind, DictationDraft>> = {
+    ...card.previousDrafts,
+    [from.kind]: from,
+  }
+  delete previousDrafts[toKind]
+  return { ...card, draft, previousDrafts }
+}
+
+type ShipmentDateField = 'expectedOn' | 'pickupUntil' | 'sendBy'
+const TARGET: Record<DictationShipmentKind, ShipmentDateField> = {
+  EXPECTED: 'expectedOn',
+  READY: 'pickupUntil',
+  RETURN: 'sendBy',
+  SEND: 'sendBy',
+}
+
+/** Verschiebt das Datum ins passende Feld (expectedOn ↔ pickupUntil ↔ sendBy), setzt planTask neu. */
+export function setShipmentType(
+  draft: DictationShipmentDraft,
+  type: DictationShipmentKind,
+): DictationShipmentDraft {
+  const dates: Record<ShipmentDateField, string | null> = {
+    expectedOn: draft.expectedOn,
+    pickupUntil: draft.pickupUntil,
+    sendBy: draft.sendBy,
+  }
+  const source: ShipmentDateField | undefined = draft.shipmentType
+    ? TARGET[draft.shipmentType]
+    : (['expectedOn', 'pickupUntil', 'sendBy'] as const).find((f) => dates[f] !== null)
+  const target = TARGET[type]
+  const moved = new Map<ShipmentDateField, ShipmentDateField>()
+  if (source !== undefined && source !== target && dates[source] !== null) {
+    dates[target] = dates[source]
+    dates[source] = null
+    moved.set(source, target)
+  }
+  const outgoing = type === 'RETURN' || type === 'SEND'
+  const cleared: ShipmentDateField[] = outgoing ? ['expectedOn', 'pickupUntil'] : ['sendBy']
+  for (const field of cleared) dates[field] = null
+
+  let flags: DictationFlag[] = []
+  for (const flag of draft.flags) {
+    if (flag.field === 'shipmentType') continue // die Art ist jetzt gewählt
+    if (flag.code === 'WRONG_FOR_SHIPMENT_TYPE') continue
+    const field = flag.field as ShipmentDateField
+    if (moved.has(field)) {
+      flags = addFlag(flags, moved.get(field)!, flag)
+      continue
+    }
+    if (cleared.includes(field)) continue
+    if (field === target && moved.size > 0) continue // der alte Wert im Zielfeld ist weg
+    flags = addFlag(flags, flag.field, flag)
+  }
+
+  return validateDraft({
+    ...draft,
+    ...dates,
+    flags,
+    shipmentType: type,
+    planTask: planTaskOf(type, draft.pickupPlace),
+  }) as DictationShipmentDraft
+}

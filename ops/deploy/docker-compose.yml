@@ -1,0 +1,89 @@
+# Planner — Stack für den Betrieb (Portainer, GitOps).
+#
+# VORLAGE: Die CI erzeugt daraus mit ops/deploy/render.sh und dem festen
+# Image-Tag des jeweiligen Builds zwei Dateien im Branch «deploy»:
+#   docker-compose.yml             veröffentlicht einen Host-Port (Proxy auf dem Host)
+#   docker-compose.proxy-netz.yml  hängt die App ins Netz eines Proxy-Containers
+# Portainer zieht nur diesen Branch; «ghcr.io/OWNER/planner:TAG» unten ist ein
+# Platzhalter.
+#
+# Der Stack macht kein TLS; das übernimmt der vorhandene Reverse Proxy.
+# Anleitung: docs/betrieb.md.
+#
+# Pflichtwerte (in Portainer als Umgebungsvariablen des Stacks setzen):
+#   POSTGRES_PASSWORD, PUBLIC_BASE_URL, JWT_ACCESS_SECRET, JWT_REFRESH_SECRET
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '5'
+
+services:
+  app:
+    image: ghcr.io/OWNER/planner:TAG
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Nur Buchstaben und Ziffern im Passwort, sonst bricht die URL.
+      DATABASE_URL: postgres://planner:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD fehlt}@postgres:5432/planner
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?PUBLIC_BASE_URL fehlt (z. B. https://planner.example.ch)}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET fehlt}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET fehlt}
+      ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-15m}
+      REFRESH_TOKEN_TTL: ${REFRESH_TOKEN_TTL:-30d}
+      INVITATION_TTL: ${INVITATION_TTL:-7d}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      # Leer = Diktat-Erfassung aus.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      DICTATION_MODEL: ${DICTATION_MODEL:-claude-sonnet-5-5}
+      DICTATION_DAILY_LIMIT: ${DICTATION_DAILY_LIMIT:-50}
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-26214400}
+      TRASH_RETENTION_DAYS: ${TRASH_RETENTION_DAYS:-30}
+      JOBS_ENABLED: ${JOBS_ENABLED:-true}
+    # >>> zugang (render.sh ersetzt diesen Block in docker-compose.proxy-netz.yml)
+    ports:
+      # Vorgabe nur auf 127.0.0.1: ein Proxy direkt auf dem Host erreicht die
+      # App, das Internet nicht. Docker umgeht ufw/firewalld bei veröffentlichten
+      # Ports; 0.0.0.0 also nur bewusst setzen (siehe docs/betrieb.md).
+      - '${PLANNER_HTTP_BIND:-127.0.0.1}:${PLANNER_HTTP_PORT:-8080}:3000'
+    # <<< zugang
+    volumes:
+      - uploads:/data/uploads
+    stop_grace_period: 30s
+    logging: *logging
+
+  postgres:
+    # Alpine-Version fest: sie bestimmt die ICU-Version und damit die Sortierung
+    # der Text-Indizes. PostgreSQL-Minor-Updates (18.x) kommen trotzdem mit.
+    # Wechsel der Alpine-Version nur nach docs/betrieb.md (REINDEX).
+    image: postgres:18-alpine3.24
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: planner
+      POSTGRES_USER: planner
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD fehlt}
+      # Deutsche Kollation für korrekte Sortierung von Umlauten. Wirkt nur
+      # beim allerersten Start (leeres Volume).
+      POSTGRES_INITDB_ARGS: '--locale-provider=icu --icu-locale=de-CH --encoding=UTF8'
+    # Bewusst KEIN Host-Port: die Datenbank ist nur im Stack-Netz erreichbar.
+    volumes:
+      # PostgreSQL 18: Mount auf /var/lib/postgresql, nicht auf .../data —
+      # nur so ist ein späteres pg_upgrade --link ohne Mount-Grenzen möglich.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U planner -d planner']
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    stop_grace_period: 60s
+    logging: *logging
+
+volumes:
+  pgdata:
+  uploads:

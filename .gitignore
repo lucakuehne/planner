@@ -1,0 +1,33 @@
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# generierter API-Vertrag (wird im Build erzeugt)
+backend/openapi.json
+frontend/src/api/schema.d.ts
+
+# Laufzeitdaten
+ops/data/
+uploads/
+
+# Playwright
+test-results/
+playwright-report/
+.playwright/
+
+# Editor / OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+
+# Messreihe Diktat (Ergebnisse lokal, nie einchecken)
+backend/scripts/dictation-eval/results/

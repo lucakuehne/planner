@@ -1,0 +1,689 @@
+import {
+  DICTATION_ENTITY_KINDS,
+  ackOf,
+  addLocalDays,
+  draftDays,
+  formatDictationDay,
+  initialChecked,
+  localDateOf,
+  recheckDraft,
+  reconcileReview,
+  startOfLocalDay,
+  type DictationCommitRequest,
+  type DictationCommitResultDto,
+  type DictationCommittableDraft,
+  type DictationDraft,
+  type DictationDuplicatesRequest,
+  type DictationDuplicatesResponse,
+  type DictationEntityKind,
+  type DictationParseResponse,
+  type DictationRecheckContext,
+  type DictationStatusDto,
+  type PlainDate,
+} from '@planner/shared'
+import { ApiError } from '@/api/client'
+import type { DictationCard, DictationRecord, DictationSection } from './dictation-drafts'
+
+/**
+ * Die reine Logik der Prüfliste (`docs/spec-diktat.md`, 5.3): was angehakt
+ * ist, was gesendet wird, was nach dem Übernehmen bleibt, welche Meldung
+ * erscheint. Ohne Vue, ohne Netz, ohne Uhr (`now` kommt von aussen).
+ */
+
+/** Ein Abschnitt, der älter ist, bekommt eine Überschrift mit seinem Tag. */
+const SECTION_HEADING_AFTER_MS = 24 * 60 * 60 * 1000
+
+/** Ab diesem Anteil des Tageslimits zeigt das Textfeld den Stand. */
+const USAGE_SHARE = 0.75
+
+/** Die Arten im Klartext, in der Reihenfolge der Auswahl. */
+export const DICTATION_KIND_LABELS: Record<DictationEntityKind, string> = {
+  TASK: 'Aufgabe',
+  EVENT: 'Termin',
+  ITEM: 'Besorgen',
+  SHIPMENT: 'Sendung',
+}
+
+/** Clientseitiger Code: die KI fand nichts zum Erfassen. */
+export const DICTATION_EMPTY = 'EMPTY'
+
+/**
+ * Clientseitiger Code (Stufe 2): Ein wartendes Diktat ist älter als 7 Tage
+ * und wurde nicht automatisch aufgeteilt (`docs/spec-diktat-geraete-stufe2.md`, B.7).
+ */
+export const DICTATION_QUEUE_EXPIRED = 'DICTATION_QUEUE_EXPIRED'
+
+export function isCommittableKind(kind: DictationDraft['kind']): kind is DictationEntityKind {
+  return (DICTATION_ENTITY_KINDS as readonly string[]).includes(kind)
+}
+
+function isCommittableDraft(draft: DictationDraft): draft is DictationCommittableDraft {
+  return isCommittableKind(draft.kind)
+}
+
+/** Die Karten eines Abschnitts aus der Antwort von `parse`. */
+export function cardsFromParse(
+  section: DictationSection,
+  response: DictationParseResponse,
+): DictationCard[] {
+  return response.cards.map((parsed) => ({
+    entryId: parsed.entryId,
+    sectionId: section.sectionId,
+    draft: parsed.draft,
+    modelEntry: parsed.modelEntry,
+    previousDrafts: {},
+    checked: initialChecked(parsed.draft),
+    duplicateAck: null,
+    lostCheck: false,
+    lastError: null,
+  }))
+}
+
+/** Karten in der Reihenfolge ihrer Abschnitte, innerhalb eines Abschnitts unverändert. */
+export function orderBySection<T extends { sectionId: string }>(
+  sections: readonly DictationSection[],
+  cards: readonly T[],
+): T[] {
+  const position = new Map(sections.map((section, index) => [section.sectionId, index]))
+  return cards
+    .map((card, index) => ({ card, index }))
+    .sort(
+      (a, b) =>
+        (position.get(a.card.sectionId) ?? sections.length) -
+          (position.get(b.card.sectionId) ?? sections.length) || a.index - b.index,
+    )
+    .map(({ card }) => card)
+}
+
+/**
+ * Die Antwort von `parse` in den Datensatz übernehmen. Die neuen Karten
+ * kommen an die Stelle ihres Abschnitts; dann gleicht `reconcileReview` die
+ * Wiederholungen über **alle** Abschnitte ab («zweimal genannt» gilt auch
+ * für ein angehängtes Diktat). Eine neue Karte, die dabei ihren Haken
+ * verliert, hatte nie einen bestätigten Haken: kein `lostCheck`.
+ *
+ * Ohne Karten («nichts zum Erfassen») bleibt der Text zum Bearbeiten.
+ * Antworten auf einen inzwischen verworfenen oder neu aufgeteilten Abschnitt
+ * (andere `parseId`) ändern nichts.
+ */
+export function applyParseResponse(
+  record: DictationRecord,
+  sectionId: string,
+  response: DictationParseResponse,
+): DictationRecord {
+  const section = record.sections.find((candidate) => candidate.sectionId === sectionId)
+  if (!section || section.state !== 'PARSING' || section.parseId !== response.parseId) {
+    return record
+  }
+  if (response.cards.length === 0) {
+    return returnToField(record, {
+      ...section,
+      state: 'DRAFT',
+      parseId: null,
+      parseIdSent: false,
+      lastError: {
+        code: DICTATION_EMPTY,
+        message: dictationErrorMessage(DICTATION_EMPTY, 0),
+      },
+    })
+  }
+  const sections = record.sections.map((candidate) =>
+    candidate.sectionId === sectionId
+      ? {
+          ...candidate,
+          state: 'REVIEW' as const,
+          dictatedAt: response.dictatedAt,
+          lastError: null,
+        }
+      : candidate,
+  )
+  const fresh = cardsFromParse(section, response)
+  const freshIds = new Set(fresh.map((card) => card.entryId))
+  const ordered = orderBySection(sections, [
+    ...record.cards.filter((card) => card.sectionId !== sectionId),
+    ...fresh,
+  ])
+  const cards = reconcileReview(ordered, committedMap(record)).map((card) =>
+    freshIds.has(card.entryId) && card.lostCheck ? { ...card, lostCheck: false } : card,
+  )
+  return { ...record, sections, cards }
+}
+
+/**
+ * Haken umschalten. Wer eine Karte mit Duplikat-Marke anhakt, bestätigt
+ * genau diese Marke (`duplicateAck`). Jedes Umschalten setzt `lostCheck`
+ * zurück. Hinweiskarten haben keinen Haken.
+ */
+export function toggleCard(card: DictationCard): DictationCard {
+  if (card.draft.kind === 'CHANGE_NOTICE') return card
+  const checked = !card.checked
+  return {
+    ...card,
+    checked,
+    lostCheck: false,
+    duplicateAck: checked ? ackOf(card.draft) : card.duplicateAck,
+  }
+}
+
+/**
+ * Abschnitte ohne Karten, die schon aufgeteilt waren, braucht niemand mehr
+ * (alles übernommen oder ausgeblendet). Abschnitte mit Text, der noch
+ * aufgeteilt werden soll, bleiben.
+ */
+export function pruneSections(record: DictationRecord): DictationRecord {
+  const used = new Set(record.cards.map((card) => card.sectionId))
+  const sections = record.sections.filter(
+    (section) => section.state !== 'REVIEW' || used.has(section.sectionId),
+  )
+  return sections.length === record.sections.length ? record : { ...record, sections }
+}
+
+/** Angehakte Karten, ohne Hinweiskarten. */
+export function checkedCount(cards: readonly DictationCard[]): number {
+  return cards.filter((card) => card.checked && card.draft.kind !== 'CHANGE_NOTICE').length
+}
+
+/** Rot: eine ungültige oder vergangene Angabe. Hinweiskarten haben keine Marken. */
+export function isRed(draft: DictationDraft): boolean {
+  if (draft.kind === 'CHANGE_NOTICE') return false
+  return draft.flags.some((flag) => flag.level === 'INVALID' || flag.level === 'PAST')
+}
+
+/** Was «Übernehmen» sendet: angehakt, übernehmbar, nicht rot. */
+export function sendableCards(cards: readonly DictationCard[]): DictationCard[] {
+  return cards.filter(
+    (card) => card.checked && isCommittableKind(card.draft.kind) && !isRed(card.draft),
+  )
+}
+
+/**
+ * Der Rumpf für `commit`. Jede Karte trägt den Zeitpunkt ihres Diktats
+ * (setzt `readyAt` bei «liegt bereit»); Hinweiskarten und Karten ohne Art
+ * fallen weg.
+ */
+export function commitRequestOf(
+  record: DictationRecord,
+  cards: readonly DictationCard[],
+): DictationCommitRequest {
+  const dictatedAtOf = new Map(record.sections.map((s) => [s.sectionId, s.dictatedAt]))
+  const entries: DictationCommitRequest['entries'] = []
+  for (const card of cards) {
+    if (!isCommittableDraft(card.draft)) continue
+    entries.push({
+      entryId: card.entryId,
+      dictatedAt: dictatedAtOf.get(card.sectionId) ?? record.updatedAt,
+      draft: card.draft,
+    })
+  }
+  return { dictationId: record.dictationId, entries }
+}
+
+/**
+ * Die Proben für `duplicates`: jede übernehmbare Karte, ob angehakt oder
+ * nicht (auch eine Karte ohne Haken soll ihre Marke aktuell zeigen).
+ * Termine mit allen berührten Tagen, Sendungen mit Nummer. `null`, wenn
+ * nichts zu prüfen ist. Die Pakete zu 60 schnürt der Aufrufer.
+ */
+export function duplicatesRequestOf(
+  cards: readonly DictationCard[],
+): DictationDuplicatesRequest | null {
+  const entries: DictationDuplicatesRequest['entries'] = []
+  for (const card of cards) {
+    const draft = card.draft
+    if (!isCommittableDraft(draft)) continue
+    const entry: DictationDuplicatesRequest['entries'][number] = {
+      entryId: card.entryId,
+      kind: draft.kind,
+      title: draft.title,
+    }
+    if (draft.kind === 'EVENT') entry.days = draft.date ? draftDays(draft) : []
+    if (draft.kind === 'SHIPMENT') entry.tracking = draft.tracking
+    entries.push(entry)
+  }
+  return entries.length > 0 ? { entries } : null
+}
+
+/**
+ * Neuprüfung aller Karten: Vergangenheit, Läden, Tags und, wo die Antwort
+ * eine Karte nennt, Duplikat und «kommt wieder auf die Liste»; dann der
+ * Abgleich der Haken über alle Karten. Karten, die die Antwort nicht nennt,
+ * behalten ihre Duplikat-Marke (nicht geprüft).
+ */
+export function applyDuplicatesResponse(
+  record: DictationRecord,
+  response: DictationDuplicatesResponse,
+  ctx: Omit<DictationRecheckContext, 'duplicateCheck'>,
+): DictationRecord {
+  const byEntry = new Map(response.results.map((result) => [result.entryId, result]))
+  // Vielleicht schon gespeichert (Antwort verloren): Der gefundene «gleiche
+  // Eintrag» wäre die Karte selbst. Erst das erneute Senden klärt das.
+  const pending = new Set(record.pendingCommit)
+  const rechecked = record.cards.map((card) => {
+    if (card.draft.kind === 'CHANGE_NOTICE') return card
+    const result = pending.has(card.entryId) ? undefined : byEntry.get(card.entryId)
+    const draft = recheckDraft(card.draft, {
+      ...ctx,
+      duplicateCheck: result ? { duplicate: result.duplicate, relist: result.relist } : null,
+    })
+    return { ...card, draft }
+  })
+  return { ...record, cards: reconcileReview(rechecked, committedMap(record)) }
+}
+
+/** entryId → angelegte Kennung, für `reconcileReview`. */
+export function committedMap(record: DictationRecord): Map<string, string> {
+  return new Map(Object.entries(record.committed).map(([entryId, entry]) => [entryId, entry.id]))
+}
+
+/**
+ * Das Ergebnis von `commit` einarbeiten: Gespeicherte Karten verschwinden
+ * und werden in `committed` vermerkt (eine Wiederholung derselben Karte legt
+ * nichts doppelt an), gescheiterte bleiben mit dem Grund.
+ */
+export function applyCommitResults(
+  record: DictationRecord,
+  results: DictationCommitResultDto[],
+): { record: DictationRecord; created: number; relisted: number; failed: number } {
+  let created = 0
+  let relisted = 0
+  let failed = 0
+  const committed = { ...record.committed }
+  const failures = new Map<string, DictationCard['lastError']>()
+  const saved = new Set<string>()
+
+  for (const result of results) {
+    if (result.status === 'FAILED') {
+      failed += 1
+      failures.set(result.entryId, {
+        message: result.error?.message ?? 'Speichern fehlgeschlagen.',
+        path: result.error?.path ?? null,
+      })
+      continue
+    }
+    if (result.status === 'RELISTED') relisted += 1
+    else created += 1
+    saved.add(result.entryId)
+    if (result.kind && result.id) committed[result.entryId] = { kind: result.kind, id: result.id }
+  }
+
+  const cards = record.cards
+    .filter((card) => !saved.has(card.entryId))
+    .map((card) =>
+      failures.has(card.entryId) ? { ...card, lastError: failures.get(card.entryId)! } : card,
+    )
+  // Beantwortet: nicht mehr ungewiss.
+  const answered = new Set(results.map((result) => result.entryId))
+  const pendingCommit = record.pendingCommit.filter((entryId) => !answered.has(entryId))
+  return { record: { ...record, cards, committed, pendingCommit }, created, relisted, failed }
+}
+
+// ── Übernehmen ohne Antwort ──────────────────────────────────────────────────
+
+/** Vor dem Senden: Diese Karten gelten als ungewiss, bis die Antwort da ist. */
+export function markPendingCommit(
+  record: DictationRecord,
+  entryIds: readonly string[],
+): DictationRecord {
+  const pendingCommit = [...new Set([...record.pendingCommit, ...entryIds])]
+  return { ...record, pendingCommit }
+}
+
+/** Der Server hat geantwortet, ohne etwas anzulegen (etwa 400 für die ganze Anfrage). */
+export function clearPendingCommit(
+  record: DictationRecord,
+  entryIds: readonly string[],
+): DictationRecord {
+  const drop = new Set(entryIds)
+  return { ...record, pendingCommit: record.pendingCommit.filter((id) => !drop.has(id)) }
+}
+
+/**
+ * Die Karten eines früheren «Übernehmen», dessen Antwort verloren ging: noch
+ * vorhanden, übernehmbar und angehakt. Sie gehen vor der Neuprüfung nochmals
+ * an `commit`; schon gespeicherte bekommen dasselbe Ergebnis wie beim ersten
+ * Mal. Eine inzwischen abgehakte Karte fällt aus der Liste (Entscheid der
+ * Person).
+ */
+export function pendingCommitCards(record: DictationRecord): DictationCard[] {
+  const pending = new Set(record.pendingCommit)
+  return record.cards.filter(
+    (card) => pending.has(card.entryId) && card.checked && isCommittableKind(card.draft.kind),
+  )
+}
+
+/** Hat der Server ein `commit` mit Sicherheit nicht ausgeführt? (Antwort 4xx.) */
+export function commitSurelyRejected(error: unknown): boolean {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500
+}
+
+/** Grösse eines Pakets für `commit` (unter der JSON-Grenze des Servers von 100 kB). */
+export const COMMIT_BATCH_BYTES = 90_000
+
+/**
+ * Pakete für `commit`: höchstens `maxCards` Karten und, so weit möglich,
+ * höchstens `maxBytes` JSON. Eine einzelne übergrosse Karte geht allein.
+ */
+export function commitBatches(
+  record: DictationRecord,
+  cards: readonly DictationCard[],
+  maxCards: number,
+  maxBytes: number = COMMIT_BATCH_BYTES,
+): DictationCard[][] {
+  const encoder = new TextEncoder()
+  const sizeOf = (card: DictationCard) =>
+    encoder.encode(JSON.stringify(commitRequestOf(record, [card]).entries[0] ?? null)).length
+  const batches: DictationCard[][] = []
+  let current: DictationCard[] = []
+  let bytes = 0
+  for (const card of cards) {
+    const size = sizeOf(card) + 1
+    if (current.length > 0 && (current.length >= maxCards || bytes + size > maxBytes)) {
+      batches.push(current)
+      current = []
+      bytes = 0
+    }
+    current.push(card)
+    bytes += size
+  }
+  if (current.length > 0) batches.push(current)
+  return batches
+}
+
+/**
+ * Darf die Prüfliste schliessen? Nein, solange eine Karte angehakt ist (rot,
+ * gescheitert oder noch nicht gesendet) oder bei der Neuprüfung ihren Haken
+ * verloren hat. Karten ohne Haken und Hinweiskarten fallen beim Schliessen
+ * weg. Ein Diktat, das noch auf das Aufteilen wartet (`QUEUED`, `PARSING`)
+ * oder dessen Text noch nicht aufgeteilt ist, hält die Prüfliste ebenfalls
+ * offen: Sein Text ginge sonst verloren.
+ */
+export function shouldCloseRecord(record: DictationRecord): boolean {
+  if (checkedCount(record.cards) > 0) return false
+  if (record.cards.some((card) => card.lostCheck)) return false
+  return !record.sections.some(
+    (section) =>
+      section.state === 'QUEUED' ||
+      section.state === 'PARSING' ||
+      (section.state === 'DRAFT' && section.text.trim() !== ''),
+  )
+}
+
+/** Die erste Karte, die Aufmerksamkeit braucht, in Listenreihenfolge. */
+export function firstAttentionCard(cards: readonly DictationCard[]): string | null {
+  const card = cards.find(
+    (candidate) =>
+      candidate.lastError !== null ||
+      candidate.lostCheck ||
+      (candidate.checked && isRed(candidate.draft)),
+  )
+  return card?.entryId ?? null
+}
+
+/**
+ * «4 angelegt, davon 1 wieder auf der Liste» bzw. «1 angelegt».
+ * `created` zählt die neu angelegten, `relisted` die wieder aufgelisteten
+ * Einträge; die erste Zahl ist ihre Summe.
+ */
+export function commitNotice(created: number, relisted: number): string {
+  const total = created + relisted
+  if (total === 0) return 'Nichts angelegt'
+  return relisted > 0
+    ? `${total} angelegt, davon ${relisted} wieder auf der Liste`
+    : `${total} angelegt`
+}
+
+// ── Fehler beim Aufteilen ────────────────────────────────────────────────────
+
+export interface DictationParseFailure {
+  /** `null` = kein Empfang. */
+  code: string | null
+  message: string
+  /**
+   * Ungewiss, ob der Server die Anfrage bekam und rechnet bzw. schon gerechnet
+   * hat (Netzfehler, 5xx ohne Diktat-Code, etwa ein Proxy). Dann bleibt die
+   * `parseId`: Ein neuer Versuch mit derselben `parseId` holt ein schon
+   * gerechnetes (bezahltes) Ergebnis ab, statt neu zu rechnen und neu zu
+   * zählen. Nur ein vom Server gemeldeter Fehler gibt die `parseId` frei.
+   */
+  keepParseId: boolean
+}
+
+export function parseFailureOf(error: unknown, dailyLimit: number): DictationParseFailure {
+  if (!(error instanceof ApiError)) {
+    return { code: null, message: dictationErrorMessage(null, dailyLimit), keepParseId: true }
+  }
+  if (error.code?.startsWith('DICTATION_')) {
+    return {
+      code: error.code,
+      message: dictationErrorMessage(error.code, dailyLimit),
+      keepParseId: false,
+    }
+  }
+  if (error.status >= 500) {
+    return {
+      code: 'DICTATION_UNAVAILABLE',
+      message: dictationErrorMessage('DICTATION_UNAVAILABLE', dailyLimit),
+      keepParseId: true,
+    }
+  }
+  // Sitzung abgelaufen und nicht zu erneuern: Der Server hat diese Anfrage
+  // nicht gerechnet, ein früheres Senden derselben `parseId` aber vielleicht
+  // schon. Die `parseId` bleibt; nach dem erneuten Anmelden holt sie das
+  // Ergebnis kostenlos ab (der Läufer steht beim Abmelden ohnehin still).
+  if (error.status === 401) {
+    return { code: error.code ?? 'HTTP_401', message: error.message, keepParseId: true }
+  }
+  return { code: error.code ?? `HTTP_${error.status}`, message: error.message, keepParseId: false }
+}
+
+/**
+ * Wohin ein Fehler beim Aufteilen führt (`docs/spec-diktat-geraete-stufe2.md`,
+ * B.3). Auch über `lib/dictation-queue.ts` erreichbar; es steht hier, neben
+ * `parseFailureOf`, damit die beiden Module sich nicht gegenseitig laden.
+ *
+ * - `QUEUE_SAME`: ungewiss (Netzfehler, 5xx ohne Diktat-Code), besetzt oder
+ *   Sitzung abgelaufen (401, Nachtrag C.1 der Spezifikation).
+ *   Dieselbe `parseId` holt ein schon gerechnetes Ergebnis kostenlos ab oder
+ *   lässt den Server jetzt rechnen.
+ * - `QUEUE_NEW`: `DICTATION_UNAVAILABLE` vom Server. Der Lauf endete ohne
+ *   Kosten und ohne Zählung, seine `parseId` ist aber verbraucht (der Server
+ *   antwortete darauf für immer mit 503).
+ * - `DRAFT`: alles andere, wie in Stufe 1 zurück ins Feld; nichts sendet
+ *   von selbst.
+ */
+export type DictationFailureRoute = 'QUEUE_SAME' | 'QUEUE_NEW' | 'DRAFT'
+
+export function failureRoute(failure: DictationParseFailure): DictationFailureRoute {
+  if (failure.keepParseId) return 'QUEUE_SAME'
+  if (failure.code === 'DICTATION_UNAVAILABLE') return 'QUEUE_NEW'
+  if (failure.code === 'DICTATION_BUSY') return 'QUEUE_SAME'
+  return 'DRAFT'
+}
+
+/**
+ * Einen Fehler beim Aufteilen einarbeiten, nach dem Weg aus `failureRoute`:
+ *
+ * - `QUEUE_SAME` → `QUEUED`, dieselbe `parseId`, schon gesendet;
+ * - `QUEUE_NEW` → `QUEUED` mit neuer `parseId` (`newId`), noch nie gesendet;
+ *   der Aufrufer speichert sie, bevor sie hinausgeht;
+ * - `DRAFT` → Text wieder bearbeitbar, ohne `parseId`.
+ *
+ * Der Text bleibt immer. Gilt nur, solange der Abschnitt noch `PARSING` mit
+ * genau dieser `parseId` ist; sonst bleibt der Datensatz unverändert.
+ */
+export function applyParseFailure(
+  record: DictationRecord,
+  sectionId: string,
+  parseId: string,
+  failure: DictationParseFailure,
+  newId: () => string,
+): DictationRecord {
+  const section = record.sections.find((candidate) => candidate.sectionId === sectionId)
+  if (!section || section.state !== 'PARSING' || section.parseId !== parseId) return record
+  const lastError = { code: failure.code, message: failure.message }
+  let next: DictationSection
+  switch (failureRoute(failure)) {
+    case 'QUEUE_SAME':
+      next = { ...section, state: 'QUEUED', parseId, parseIdSent: true, lastError }
+      break
+    case 'QUEUE_NEW':
+      next = { ...section, state: 'QUEUED', parseId: newId(), parseIdSent: false, lastError }
+      break
+    case 'DRAFT':
+      return returnToField(record, {
+        ...section,
+        state: 'DRAFT',
+        parseId: null,
+        parseIdSent: false,
+        lastError,
+      })
+  }
+  return {
+    ...record,
+    sections: record.sections.map((candidate) =>
+      candidate.sectionId === sectionId ? next : candidate,
+    ),
+  }
+}
+
+/**
+ * Ein Abschnitt kommt im Hintergrund zurück ins Feld (`DRAFT`: Fehler,
+ * «nichts gefunden», zu alt). Im Feld steht höchstens ein Text, und der, an
+ * dem die Person gerade schreibt, bleibt dort:
+ *
+ * - ein **leerer** anderer `DRAFT` fällt weg; der zurückgekehrte Text steht
+ *   dann im Feld (wie in Stufe 1);
+ * - steht im Feld schon **Text**, rückt der zurückgekehrte Abschnitt ans
+ *   Ende. Das Feld zeigt den ersten `DRAFT` (`draftSection`), also weiter
+ *   den Text der Person; der zurückgekehrte steht mit seiner Meldung in der
+ *   Liste über dem Feld (`listedSections`), bis er aufgeteilt oder entfernt
+ *   ist.
+ */
+export function returnToField(
+  record: DictationRecord,
+  returned: DictationSection,
+): DictationRecord {
+  const others = record.sections.filter(
+    (section) => section.state === 'DRAFT' && section.sectionId !== returned.sectionId,
+  )
+  const empty = new Set(
+    others.filter((section) => section.text.trim() === '').map((section) => section.sectionId),
+  )
+  const occupied = others.length > empty.size
+  const sections = record.sections
+    .filter((section) => !empty.has(section.sectionId))
+    .map((section) => (section.sectionId === returned.sectionId ? returned : section))
+  return {
+    ...record,
+    sections: occupied
+      ? [...sections.filter((section) => section.sectionId !== returned.sectionId), returned]
+      : sections,
+  }
+}
+
+/**
+ * Der Zürcher Tag, an dem ein Abschnitt diktiert wurde (für «morgen» beim
+ * Wählen der Art einer Karte ohne Art); ohne Zeitpunkt `fallback`.
+ */
+export function sectionDayOf(
+  record: DictationRecord,
+  sectionId: string,
+  fallback: PlainDate,
+): PlainDate {
+  const dictatedAt = record.sections.find((s) => s.sectionId === sectionId)?.dictatedAt
+  if (!dictatedAt) return fallback
+  const at = new Date(dictatedAt)
+  return Number.isNaN(at.getTime()) ? fallback : localDateOf(at)
+}
+
+/** Nur die Felder, die sich geändert haben (Marken fallen nur dort). */
+export function draftPatch<D extends DictationCommittableDraft>(
+  before: D,
+  after: D,
+): Partial<Omit<D, 'kind' | 'flags' | 'hints' | 'duplicate' | 'fragment'>> {
+  const skip = new Set(['kind', 'flags', 'hints', 'duplicate', 'fragment'])
+  const patch: Record<string, unknown> = {}
+  for (const key of Object.keys(after) as Array<keyof D & string>) {
+    if (skip.has(key)) continue
+    if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) patch[key] = after[key]
+  }
+  return patch as Partial<Omit<D, 'kind' | 'flags' | 'hints' | 'duplicate' | 'fragment'>>
+}
+
+/** Die Meldung zu einem Fehler beim Aufteilen; `null` heisst: kein Empfang. */
+export function dictationErrorMessage(code: string | null, dailyLimit: number): string {
+  switch (code) {
+    case null:
+      return 'Kein Empfang. Dein Text bleibt gespeichert.'
+    case DICTATION_EMPTY:
+      return 'Im Text wurde nichts zum Erfassen gefunden.'
+    case 'DICTATION_DISABLED':
+      return 'Die Diktat-Erfassung ist nicht eingerichtet. Dein Text bleibt gespeichert.'
+    case 'DICTATION_BUDGET_EXHAUSTED':
+      return 'Das KI-Guthaben ist aufgebraucht. Dein Text bleibt gespeichert.'
+    case 'DICTATION_UNAVAILABLE':
+      return 'Der Dienst ist gerade nicht erreichbar. Dein Text bleibt gespeichert.'
+    case 'DICTATION_TIMEOUT':
+      return 'Die KI hat nicht rechtzeitig geantwortet. Dein Text bleibt gespeichert.'
+    case 'DICTATION_MISCONFIGURED':
+      return 'Die Diktat-Erfassung ist falsch eingerichtet. Dein Text bleibt gespeichert.'
+    case 'DICTATION_DAILY_LIMIT':
+      return `Heute wurden schon ${dailyLimit} Diktate aufgeteilt. Dein Text bleibt gespeichert; ab morgen geht es wieder.`
+    case 'DICTATION_BUSY':
+      return 'Ein Diktat wird gerade aufgeteilt, bitte kurz warten.'
+    case 'DICTATION_RESULT_EXPIRED':
+      return 'Ergebnis nicht mehr vorhanden.'
+    case 'DICTATION_UNPARSABLE':
+      return 'Konnte nicht automatisch aufgeteilt werden. Dein Text bleibt gespeichert.'
+    case 'DICTATION_TOO_LONG':
+      return 'Bitte in zwei Diktate aufteilen.'
+    case DICTATION_QUEUE_EXPIRED:
+      return 'Dieses Diktat ist älter als 7 Tage und wurde nicht automatisch aufgeteilt. Zeitangaben wie ‹morgen› würden jetzt ab heute gerechnet. Bitte prüfe den Text und teile ihn neu auf.'
+    default:
+      return 'Das hat nicht geklappt. Dein Text bleibt gespeichert.'
+  }
+}
+
+/**
+ * Der Knopf unter einer Fehlermeldung: «Nochmals versuchen» (Netz, Dienst,
+ * Zeit, unbrauchbar, besetzt), «Nochmals aufteilen» (Ergebnis weg) oder
+ * keiner (Guthaben, Tageslimit, Einrichtung; zu lang oder leer: Text ändern;
+ * zu alt: Text prüfen, dann «Aufteilen»).
+ */
+export function errorAction(code: string | null): 'RETRY' | 'REPARSE' | null {
+  switch (code) {
+    case DICTATION_QUEUE_EXPIRED:
+      return null
+    case null:
+    case 'DICTATION_UNAVAILABLE':
+    case 'DICTATION_TIMEOUT':
+    case 'DICTATION_UNPARSABLE':
+    case 'DICTATION_BUSY':
+      return 'RETRY'
+    case 'DICTATION_RESULT_EXPIRED':
+      return 'REPARSE'
+    default:
+      return null
+  }
+}
+
+/** «Heute N von M» erst, wenn drei Viertel des Tageslimits verbraucht sind. */
+export function showUsage(status: DictationStatusDto): boolean {
+  return status.usedToday >= USAGE_SHARE * status.dailyLimit
+}
+
+/**
+ * Über einem Diktat, das älter als 24 Stunden ist: «Diktat von Mo 30.11.,
+ * ‹morgen› = Di 01.12.». Sonst `null`. Der Tag ist der Zürcher Tag des
+ * Diktats, «morgen» der Tag danach, so wie die Prüfliste gerechnet hat.
+ */
+export function sectionHeading(section: DictationSection, now: Date): string | null {
+  if (!section.dictatedAt) return null
+  const dictatedAt = new Date(section.dictatedAt)
+  if (Number.isNaN(dictatedAt.getTime())) return null
+  if (now.getTime() - dictatedAt.getTime() <= SECTION_HEADING_AFTER_MS) return null
+  const today = localDateOf(now)
+  const day = localDateOf(dictatedAt)
+  const tomorrow = localDateOf(addLocalDays(startOfLocalDay(day), 1))
+  return `Diktat von ${formatDictationDay(day, today)}, ‹morgen› = ${formatDictationDay(tomorrow, today)}`
+}

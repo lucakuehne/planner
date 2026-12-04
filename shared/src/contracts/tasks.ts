@@ -1,0 +1,252 @@
+import { z } from 'zod'
+import { MAX_REMINDER_OFFSET_MINUTES } from '../notifications/reminders.js'
+import { afterCompletionInputSchema, calendarOffsetSchema } from './recurrence.js'
+import { STATUS_CATEGORIES, TASK_PRIORITIES } from '../constants.js'
+import { MAX_ESTIMATED_DURATION_MINUTES } from '../tasks/dates.js'
+import { nameSchema } from './catalog.js'
+import { planSlotSchema } from './procurement.js'
+
+export const taskPrioritySchema = z.enum(TASK_PRIORITIES)
+
+const isoDateTime = z
+  .string()
+  .refine((v) => !Number.isNaN(Date.parse(v)), 'Erwartet wird ein ISO-8601-Zeitstempel.')
+
+const durationMinutes = z
+  .number()
+  .int('Die Dauer wird in ganzen Minuten angegeben.')
+  .positive('Die Dauer muss grösser als null sein.')
+  .max(MAX_ESTIMATED_DURATION_MINUTES, 'Die Dauer ist unrealistisch gross.')
+
+/** Kurzform einer Aufgabe, wie sie in Verweisen erscheint. */
+export const taskRefSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  statusCategory: z.enum(STATUS_CATEGORIES),
+})
+export type TaskRefDto = z.infer<typeof taskRefSchema>
+
+/**
+ * Eine Aufgabe.
+ *
+ * Kern des Datenmodells sind die **vier Datumsfelder** statt der üblichen
+ * zwei. Sie sind Randbedingungen der Planung, keine Zeitpunkte:
+ *
+ * - `earliestStartAt` — frühestens beginnen
+ * - `latestStartAt`   — spätestens beginnen (bildet externe Fristen ab)
+ * - `latestEndAt`     — spätestens abschliessen, **exklusive** Grenze
+ * - `estimatedDurationMinutes` — voraussichtliche Dauer
+ */
+export const taskSchema = z.object({
+  id: z.string(),
+  /** Die Farbe des ersten Tags (nach Name) — `null` ohne Tag, dann neutral. */
+  color: z.string().nullable(),
+  parentTaskId: z.string().nullable(),
+  title: z.string(),
+  descriptionMd: z.string().nullable(),
+
+  statusId: z.string(),
+  statusName: z.string(),
+  statusColor: z.string(),
+  statusCategory: z.enum(STATUS_CATEGORIES),
+  priority: taskPrioritySchema,
+
+  earliestStartAt: z.string().nullable(),
+  latestStartAt: z.string().nullable(),
+  latestEndAt: z.string().nullable(),
+  estimatedDurationMinutes: z.number().nullable(),
+  actualDurationMinutes: z.number().nullable(),
+
+  /** Vorschlag `latestEndAt − estimatedDuration`. Nie gespeichert. */
+  suggestedLatestStartAt: z.string().nullable(),
+  /**
+   * Summe der geplanten Zeitblöcke — ab Stufe 2 gefüllt. Dient als Vorbelegung
+   * der Ist-Dauer beim Abhaken, damit das Frontend dafür nicht separat laden muss.
+   */
+  suggestedActualDurationMinutes: z.number().nullable(),
+  /**
+   * Summe der geplanten Zeitblöcke in Minuten, 0 wenn nichts geplant ist.
+   *
+   * Der Unterschied zu `suggestedActualDurationMinutes` ist die Deutung: dort
+   * ein Vorschlag, der fehlen darf, hier eine schlichte Zahl, an der sich
+   * „schon verplant" von „noch offen" unterscheiden lässt.
+   */
+  plannedMinutes: z.number(),
+
+  /** Erinnerung X Minuten vor `latestEndAt`. Bewusst ein Feld, keine Regel. */
+  reminderOffsetMinutes: z.number().nullable(),
+
+  assigneeUserId: z.string().nullable(),
+  assigneeDisplayName: z.string().nullable(),
+
+  tagIds: z.array(z.string()),
+  /** Aufgaben, auf die diese Aufgabe wartet. */
+  blockedBy: z.array(taskRefSchema),
+  /** Aufgaben, die auf diese warten. */
+  blocks: z.array(taskRefSchema),
+  subtaskCount: z.number(),
+  openSubtaskCount: z.number(),
+  commentCount: z.number(),
+
+  /**
+   * Die Wiederholung „X nach Erledigung" — `null` bei einer einmaligen Aufgabe.
+   *
+   * Aufgaben-Instanzen sind **echte Zeilen** und keine gerechneten Vorkommen:
+   * eine Aufgabe hat einen Status, Unteraufgaben, Kommentare und Zeitblöcke,
+   * und nichts davon liesse sich an etwas festmachen, das nur als Rechnung
+   * existiert. Die nächste Zeile entsteht deshalb erst beim Abhaken.
+   */
+  afterCompletion: calendarOffsetSchema.nullable(),
+  /** Wie viele Kalendertage die Folgeaufgabe Zeit bekommt. */
+  afterCompletionDueOffsetDays: z.number().nullable(),
+  /** Deutscher Klartext, z.B. „6 Wochen nach dem Abhaken". */
+  recurrenceText: z.string().nullable(),
+  /** Die Serie, aus der diese Aufgabe hervorgegangen ist. */
+  seriesId: z.string().nullable(),
+  /**
+   * Die Wochentag-Einrastung eines wiederkehrenden Einkaufs («jeden Do,
+   * 17:30») — aus dem Serienprototyp. `null` ohne Serie oder ohne Einrastung.
+   */
+  planSlot: planSlotSchema.nullable(),
+
+  // ── Besorgen ──
+  /** Der Laden eines Einkaufs bzw. Gangs. `null` auch, wenn der Laden gelöscht ist. */
+  shopId: z.string().nullable(),
+  shopName: z.string().nullable(),
+  /** Die Deadline folgt einer Sendungsfrist und ist im Dialog gesperrt. */
+  deadlineLocked: z.boolean(),
+  /** «aus Abholfrist» bzw. «aus Abgabefrist». */
+  deadlineLockLabel: z.string().nullable(),
+  /** Offene, nicht gelöschte Sendungen an diesem Gang. */
+  shipmentCount: z.number(),
+  /**
+   * Mit Laden: offene Artikel, die den Laden an beliebiger Stelle führen
+   * (für «n Artikel noch offen» nach dem Abhaken). Ohne Laden `null`.
+   */
+  shopOpenItemCount: z.number().nullable(),
+
+  isOverdue: z.boolean(),
+  completedAt: z.string().nullable(),
+  sortOrder: z.number(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+})
+export type TaskDto = z.infer<typeof taskSchema>
+
+export const taskWritableFields = {
+  title: nameSchema.max(500, 'Der Titel darf höchstens 500 Zeichen haben.'),
+  descriptionMd: z.string().max(50_000).nullable().optional(),
+  parentTaskId: z.string().nullable().optional(),
+  statusId: z.string().optional(),
+  priority: taskPrioritySchema.optional(),
+  earliestStartAt: isoDateTime.nullable().optional(),
+  latestStartAt: isoDateTime.nullable().optional(),
+  latestEndAt: isoDateTime.nullable().optional(),
+  estimatedDurationMinutes: durationMinutes.nullable().optional(),
+  /** Erinnerung vor der Deadline: Vorlaufzeit ab 9:00 am Tag der Deadline. */
+  reminderOffsetMinutes: z
+    .number()
+    .int()
+    .min(0)
+    .max(MAX_REMINDER_OFFSET_MINUTES)
+    .nullable()
+    .optional(),
+  assigneeUserId: z.string().nullable().optional(),
+  tagIds: z.array(z.string()).max(50).optional(),
+  /**
+   * Macht die Aufgabe wiederkehrend — oder hebt es mit `null` wieder auf.
+   *
+   * Eingebaute Funktion der Aufgabe, keine Automatisierungsregel: sie muss
+   * auch dann wirken, wenn nie jemand eine Regel anlegt.
+   */
+  afterCompletion: afterCompletionInputSchema.nullable().optional(),
+}
+
+/**
+ * `shopId` steht bewusst **nicht** in `taskWritableFields`: sonst tauchte es
+ * still in Regel-Aktionen und Vorlagen auf, und die schliesst Besorgen aus.
+ */
+const shopIdField = {
+  /** Der Laden eines Einkaufs; `null` löst ihn. */
+  shopId: z.string().nullable().optional(),
+}
+
+export const createTaskSchema = z.object({
+  ...taskWritableFields,
+  ...shopIdField,
+})
+export type CreateTaskRequest = z.infer<typeof createTaskSchema>
+
+export const updateTaskSchema = z.object({
+  ...taskWritableFields,
+  title: taskWritableFields.title.optional(),
+  ...shopIdField,
+  /** Setzt die Statussperre aus Abhängigkeiten bewusst ausser Kraft. */
+  overrideDependencyLock: z.boolean().optional(),
+  sortAfterTaskId: z.string().nullable().optional(),
+})
+export type UpdateTaskRequest = z.infer<typeof updateTaskSchema>
+
+/**
+ * Abschliessen.
+ *
+ * `completeSubtasks` beantwortet die Rückfrage „diese Aufgabe hat noch offene
+ * Unteraufgaben — alle mit abschliessen?". Ohne die Angabe wird bei offenen
+ * Unteraufgaben mit 409 geantwortet, damit die Oberfläche fragen kann.
+ */
+export const completeTaskSchema = z.object({
+  actualDurationMinutes: durationMinutes.nullable().optional(),
+  completeSubtasks: z.boolean().optional(),
+  overrideDependencyLock: z.boolean().optional(),
+})
+export type CompleteTaskRequest = z.infer<typeof completeTaskSchema>
+
+export const createDependencySchema = z.object({
+  /** Die Aufgabe, auf die gewartet wird. */
+  blockedByTaskId: z.string(),
+})
+export type CreateDependencyRequest = z.infer<typeof createDependencySchema>
+
+// ── Filter ───────────────────────────────────────────────────────────────────
+
+/**
+ * Filter für Listen- und Board-Ansicht.
+ *
+ * Bewusst flach und ohne Verschachtelung: es gibt keine gespeicherten
+ * Ansichten, also muss der Filter aus der Adresszeile lesbar bleiben.
+ */
+export const taskFilterSchema = z.object({
+  statusIds: z.array(z.string()).optional(),
+  statusCategories: z.array(z.enum(STATUS_CATEGORIES)).optional(),
+  priorities: z.array(taskPrioritySchema).optional(),
+  tagIds: z.array(z.string()).optional(),
+  assigneeUserIds: z.array(z.string()).optional(),
+  /** Volltext über Titel, Beschreibung und Kommentare. */
+  query: z.string().trim().max(200).optional(),
+  dueFrom: isoDateTime.optional(),
+  dueTo: isoDateTime.optional(),
+  /** Erledigte sind standardmässig ausgeblendet. */
+  includeCompleted: z.boolean().optional(),
+  onlyOverdue: z.boolean().optional(),
+  /** Nur Aufgaben ohne Elternaufgabe. */
+  topLevelOnly: z.boolean().optional(),
+  /**
+   * Nur Aufgaben ohne jedes Datum — die sich in keinen Kalender einordnen
+   * lassen. Der Aufgaben-Kalender zeigt sie in einem eigenen Bereich.
+   */
+  onlyUndated: z.boolean().optional(),
+  /** Nur Einkäufe und Gänge zu diesem Laden. */
+  shopId: z.string().optional(),
+  sort: z.enum(['manual', 'dueDate', 'priority', 'title', 'createdAt', 'updatedAt']).optional(),
+  direction: z.enum(['asc', 'desc']).optional(),
+  limit: z.number().int().min(1).max(200).optional(),
+  cursor: z.string().optional(),
+})
+export type TaskFilter = z.infer<typeof taskFilterSchema>
+
+export const taskPageSchema = z.object({
+  items: z.array(taskSchema),
+  nextCursor: z.string().nullable(),
+  total: z.number(),
+})
+export type TaskPageDto = z.infer<typeof taskPageSchema>

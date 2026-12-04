@@ -1,0 +1,1069 @@
+import {
+  applyDraftEdit,
+  DICTATION_DEFAULT_DAILY_LIMIT,
+  DICTATION_MAX_TEXT_CHARS,
+  localDateOf,
+  reconcileReview,
+  setShipmentType,
+  switchCardKind,
+  validateDraft,
+  type DictationCommittableDraft,
+  type DictationDuplicatesResponse,
+  type DictationEntityKind,
+  type DictationRecheckContext,
+  type DictationShipmentKind,
+} from '@planner/shared'
+import {
+  computed,
+  inject,
+  onScopeDispose,
+  provide,
+  shallowRef,
+  watch,
+  type InjectionKey,
+} from 'vue'
+import { ApiError } from '@/api/client'
+import {
+  useCheckDictationDuplicates,
+  useCommitDictation,
+  useDictationStatus,
+  useParseDictation,
+  useShops,
+  useTags,
+} from '@/api/queries'
+import { dictationSurfaceOpen, openDictation } from '@/composables/useDictationSurface'
+import { showNotice } from '@/composables/useNotices'
+import { LIVE_RECONNECTED_EVENT } from '@/composables/useServerEvents'
+import {
+  createDictationStore,
+  DISCARD_UNDO_MS,
+  emptyRecord,
+  newUuid,
+  requestPersistentStorage,
+  type DictationCard,
+  type DictationRecord,
+  type DictationSection,
+} from '@/lib/dictation-drafts'
+import {
+  createDictationQueue,
+  dictatedAtForSplit,
+  draftSection as draftSectionOf,
+  listedSections as listedSectionsOf,
+  lockRunner,
+  mergeTypedDrafts,
+  nextQueuedSection,
+  pendingSections as pendingSectionsOf,
+  queueOutcomeNotice,
+  sendSection,
+  withTimeout,
+  type DictationQueue,
+  type LockManagerLike,
+  type SendOutcome,
+  type SendSectionDeps,
+} from '@/lib/dictation-queue'
+import {
+  applyCommitResults,
+  applyDuplicatesResponse,
+  clearPendingCommit,
+  commitBatches,
+  commitNotice,
+  commitRequestOf,
+  commitSurelyRejected,
+  committedMap,
+  draftPatch,
+  duplicatesRequestOf,
+  firstAttentionCard,
+  isCommittableKind,
+  markPendingCommit,
+  pendingCommitCards,
+  pruneSections,
+  sectionDayOf,
+  sendableCards,
+  shouldCloseRecord,
+  toggleCard,
+} from '@/lib/dictation-review'
+import { useSessionStore } from '@/stores/session'
+
+/**
+ * Der Zustand des Diktats: der offene Datensatz (Texte und Prüfliste), das
+ * Aufteilen, die Neuprüfung und das Übernehmen (`docs/spec-diktat.md`, 5.2
+ * bis 5.5), seit Stufe 2 mit Warteschlange
+ * (`docs/spec-diktat-geraete-stufe2.md`, Teil B).
+ *
+ * Der Zustand lebt **einmal** im Modul: Schnellerfassung, Textfeld und
+ * Prüfliste sehen denselben Datensatz. Er wird immer als Ganzes ersetzt
+ * (`shallowRef`), nie im Innern verändert; so landen keine Vue-Proxys in den
+ * reinen Funktionen aus `/shared` oder in IndexedDB.
+ *
+ * Gesichert wird bei jeder Texteingabe (verzögert 500 ms), sofort bei jeder
+ * Kartenänderung, beim Verbergen der Seite und bei `pagehide`.
+ *
+ * Die Warteschlange (Läufer) baut nur `provideDictation()`, einmal, in der
+ * `AppShell`: Sie sendet wartende Texte unabhängig davon, ob eine Oberfläche
+ * des Diktats offen ist.
+ */
+
+const TEXT_SAVE_DELAY_MS = 500
+const DUPLICATES_BATCH = 60
+const COMMIT_BATCH = 100
+const NO_SIGNAL_REVIEW = 'Kein Empfang. Deine Prüfliste bleibt gespeichert.'
+
+const store = createDictationStore()
+const record = shallowRef<DictationRecord | null>(null)
+/** Der Mandant, für den `record` geladen ist. */
+let loadedFor: string | null = null
+let loading: Promise<void> | null = null
+let saveChain: Promise<void> = Promise.resolve()
+let textTimer: ReturnType<typeof setTimeout> | null = null
+let discardTimer: ReturnType<typeof setTimeout> | null = null
+let listenersInstalled = false
+let persistenceRequested = false
+/** Laufende Anfragen je `parseId` in diesem Tab (reaktiv für die Anzeige). */
+const inflight = shallowRef<ReadonlySet<string>>(new Set())
+/** `navigator.onLine`, nachgeführt über `online` und `offline`. */
+const online = shallowRef(typeof navigator === 'undefined' ? true : navigator.onLine !== false)
+/** Der Läufer der Warteschlange, gebaut von `provideDictation()`. */
+let queue: DictationQueue | null = null
+
+/** Abschnitte, auf deren Aufteilen das Blatt sichtbar wartet. */
+const awaiting = shallowRef<ReadonlySet<string>>(new Set())
+const committing = shallowRef(false)
+const commitError = shallowRef<string | null>(null)
+/** Die Karte, die nach dem Übernehmen offen sein soll (Sprungziel). */
+const focusCardId = shallowRef<string | null>(null)
+
+// ── Speichern ────────────────────────────────────────────────────────────────
+
+function persistNow(): Promise<void> {
+  if (textTimer) {
+    clearTimeout(textTimer)
+    textTimer = null
+  }
+  saveChain = saveChain.then(async () => {
+    const current = record.value
+    if (current) await store.save(current)
+  })
+  return saveChain
+}
+
+function persistSoon(): void {
+  if (textTimer) clearTimeout(textTimer)
+  textTimer = setTimeout(() => {
+    textTimer = null
+    void persistNow()
+  }, TEXT_SAVE_DELAY_MS)
+}
+
+function setRecord(next: DictationRecord, when: 'now' | 'soon' = 'now'): void {
+  record.value = { ...next, updatedAt: new Date().toISOString() }
+  if (when === 'now') void persistNow()
+  else persistSoon()
+}
+
+async function removeRecord(): Promise<void> {
+  if (textTimer) {
+    clearTimeout(textTimer)
+    textTimer = null
+  }
+  if (discardTimer) {
+    clearTimeout(discardTimer)
+    discardTimer = null
+  }
+  record.value = null
+  commitError.value = null
+  saveChain = saveChain.then(() => store.remove())
+  await saveChain
+}
+
+function installListeners(): void {
+  if (listenersInstalled || typeof window === 'undefined') return
+  listenersInstalled = true
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') void persistNow()
+  })
+  window.addEventListener('pagehide', () => void persistNow())
+  window.addEventListener('online', () => {
+    online.value = true
+  })
+  window.addEventListener('offline', () => {
+    online.value = false
+  })
+}
+
+function markInflight(parseId: string, on: boolean): void {
+  const next = new Set(inflight.value)
+  if (on) next.add(parseId)
+  else next.delete(parseId)
+  inflight.value = next
+}
+
+function addAwaiting(sectionId: string): void {
+  if (awaiting.value.has(sectionId)) return
+  awaiting.value = new Set([...awaiting.value, sectionId])
+}
+
+function dropAwaiting(sectionId: string): void {
+  if (!awaiting.value.has(sectionId)) return
+  const rest = new Set(awaiting.value)
+  rest.delete(sectionId)
+  awaiting.value = rest
+}
+
+/** Nach dem Verwerfen: in 10 s endgültig löschen, ausser es wurde rückgängig gemacht. */
+function scheduleDiscard(discardedAt: string): void {
+  if (discardTimer) clearTimeout(discardTimer)
+  const wait = Math.max(0, Date.parse(discardedAt) + DISCARD_UNDO_MS - Date.now())
+  discardTimer = setTimeout(() => {
+    discardTimer = null
+    if (record.value?.discardedAt === discardedAt) void removeRecord()
+  }, wait)
+}
+
+async function loadFor(workspaceId: string | null): Promise<void> {
+  if (workspaceId === loadedFor) return loading ?? undefined
+  loadedFor = workspaceId
+  if (textTimer) await persistNow()
+  record.value = null
+  if (!workspaceId) return
+  loading = (async () => {
+    const loaded = await store.load(workspaceId)
+    if (loadedFor !== workspaceId) return
+    const typed = record.value
+    if (!typed) {
+      record.value = loaded
+      if (loaded?.discardedAt) scheduleDiscard(loaded.discardedAt)
+      return
+    }
+    // Schon getippt, bevor das Laden fertig war: nichts überschreiben, anhängen.
+    if (loaded && loaded.discardedAt === null) {
+      const known = new Set(loaded.sections.map((section) => section.sectionId))
+      record.value = {
+        ...loaded,
+        sections: [
+          ...loaded.sections,
+          ...typed.sections.filter((section) => !known.has(section.sectionId)),
+        ],
+      }
+      void persistNow()
+    }
+  })()
+  await loading
+  loading = null
+  // App-Start oder anderer Mandant: Wartendes jetzt senden.
+  if (loadedFor === workspaceId) queue?.kick('START')
+}
+
+// ── Hilfen ───────────────────────────────────────────────────────────────────
+
+function visible(): DictationRecord | null {
+  const current = record.value
+  return current && current.discardedAt === null ? current : null
+}
+
+function updateSection(
+  sectionId: string,
+  change: (section: DictationSection) => DictationSection,
+): void {
+  const current = visible()
+  if (!current) return
+  setRecord({
+    ...current,
+    sections: current.sections.map((section) =>
+      section.sectionId === sectionId ? change(section) : section,
+    ),
+  })
+}
+
+/** Wiederholungen im Diktat und Haken neu abgleichen (nach jeder Kartenänderung). */
+function reconciled(current: DictationRecord): DictationRecord {
+  return { ...current, cards: reconcileReview(current.cards, committedMap(current)) }
+}
+
+function updateCard(
+  entryId: string,
+  change: (card: DictationCard) => DictationCard,
+  options: { reconcile?: boolean } = {},
+): void {
+  const current = visible()
+  if (!current) return
+  // Eine alte Meldung zum Übernehmen passt nach einer Änderung nicht mehr.
+  commitError.value = null
+  let next: DictationRecord = {
+    ...current,
+    cards: current.cards.map((card) => (card.entryId === entryId ? change(card) : card)),
+  }
+  if (options.reconcile) next = reconciled(next)
+  setRecord(next)
+}
+
+function chunks<T>(items: readonly T[], size: number): T[][] {
+  const out: T[][] = []
+  for (let index = 0; index < items.length; index += size) {
+    out.push(items.slice(index, index + size))
+  }
+  return out
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/** `navigator.locks`, falls vorhanden (nicht über `http://` im Heimnetz). */
+function navigatorLocks(): LockManagerLike | null {
+  if (typeof navigator === 'undefined') return null
+  const locks = (navigator as { locks?: unknown }).locks
+  return locks ? (locks as LockManagerLike) : null
+}
+
+// ── Der Baustein ─────────────────────────────────────────────────────────────
+
+/**
+ * Der Baustein des Diktats. Mit `runner` (nur über `provideDictation()`)
+ * baut er zusätzlich, einmal, den Läufer der Warteschlange samt Auslösern.
+ */
+export function useDictation(options: { runner?: boolean } = {}) {
+  const session = useSessionStore()
+  const status = useDictationStatus()
+  const parseMutation = useParseDictation()
+  const duplicatesMutation = useCheckDictationDuplicates()
+  const commitMutation = useCommitDictation()
+  const shops = useShops()
+  const tags = useTags()
+
+  const current = computed(() => {
+    const value = record.value
+    return value && value.discardedAt === null ? value : null
+  })
+  const cards = computed(() => current.value?.cards ?? [])
+  const hasCards = computed(() => cards.value.length > 0)
+  /** Ein gespeicherter Text, der noch nicht aufgeteilt ist oder gerade wird. */
+  const hasText = computed(
+    () =>
+      current.value?.sections.some(
+        (section) => section.state !== 'REVIEW' && section.text.trim() !== '',
+      ) ?? false,
+  )
+  /** Der Text im Feld (höchstens ein `DRAFT`). */
+  const draftSection = computed(() => draftSectionOf(current.value))
+  /** Wartende und laufende Texte, in der Reihenfolge des Diktierens. */
+  const pendingSections = computed(() => pendingSectionsOf(current.value))
+  /**
+   * Die Liste über dem Feld: wartende und laufende Texte, dazu ein im
+   * Hintergrund zurückgekehrter Text, solange im Feld ein anderer steht.
+   */
+  const listedSections = computed(() => listedSectionsOf(current.value))
+  /**
+   * «Neu aufteilen» ist gesperrt, solange Text im Feld steht oder gerade
+   * aufgeteilt wird; wartende Texte sperren nicht.
+   */
+  const resplitBlocked = computed(
+    () =>
+      current.value?.sections.some(
+        (section) =>
+          section.state === 'PARSING' || (section.state === 'DRAFT' && section.text.trim() !== ''),
+      ) ?? false,
+  )
+  const dailyLimit = computed(() => status.data.value?.dailyLimit ?? DICTATION_DEFAULT_DAILY_LIMIT)
+
+  // ── Warteschlange ───────────────────────────────────────────────────────
+
+  const sendDeps: SendSectionDeps = {
+    current: visible,
+    update: (next) => setRecord(next),
+    persist: persistNow,
+    async loadStored() {
+      // Erst die eigenen offenen Sicherungen, sonst läse der Abgleich einen
+      // älteren eigenen Stand.
+      await saveChain
+      const workspaceId = loadedFor
+      // Nur noch im Speicher dieses Tabs: Andere Tabs sind unsichtbar, ein
+      // «nichts gespeichert» hiesse dann nichts.
+      if (!workspaceId || store.degraded()) return undefined
+      return store.load(workspaceId)
+    },
+    adoptStored(stored) {
+      // Ein anderer Tab hat den Text bearbeitet, entfernt, verworfen oder
+      // übernommen: sein gespeicherter Stand gilt. Zurückgeschrieben wird nur,
+      // wenn hier im Feld noch Getipptes dazukommt.
+      const workspaceId = loadedFor
+      if (!workspaceId) return
+      const own = stored && stored.workspaceId === workspaceId ? stored : null
+      const merged = mergeTypedDrafts(own, record.value, () => emptyRecord(workspaceId))
+      if (merged.changed && merged.record) {
+        setRecord(merged.record)
+        return
+      }
+      if (textTimer) {
+        clearTimeout(textTimer)
+        textTimer = null
+      }
+      // Ein dort verworfener Stand bleibt hier unsichtbar; löschen (oder
+      // zurückholen) tut der Tab, der verworfen hat.
+      record.value = merged.record
+    },
+    parse: (request) =>
+      withTimeout((signal) => parseMutation.mutateAsync({ body: request, signal })),
+    newId: newUuid,
+    now: () => new Date(),
+    dailyLimit: () => dailyLimit.value,
+    isInflight: (parseId) => inflight.value.has(parseId),
+    markInflight,
+    stillAwaited: (sectionId) => awaiting.value.has(sectionId),
+    sleep,
+  }
+
+  /**
+   * Senden über die Warteschlange. Im Vordergrund wartet die Oberfläche
+   * sichtbar («Wird aufgeteilt …» mit «Abbrechen»).
+   */
+  async function sendQueued(
+    sectionId: string,
+    sendOptions: { foreground: boolean },
+  ): Promise<SendOutcome> {
+    if (sendOptions.foreground) addAwaiting(sectionId)
+    try {
+      const outcome = await sendSection(sendDeps, sectionId, sendOptions)
+      if (outcome.kind === 'LEFT_QUEUE' && outcome.after?.state === 'REVIEW') {
+        commitError.value = null
+        if (outcome.response?.truncated) {
+          showNotice(
+            'Diktat aufgeteilt',
+            'Höchstens 30 Karten pro Diktat; der Rest fiel weg. Bitte den Rest neu diktieren.',
+          )
+        }
+      }
+      return outcome
+    } finally {
+      dropAwaiting(sectionId)
+    }
+  }
+
+  /**
+   * Das Ende eines Wartens melden, wenn keine Oberfläche offen ist. Bei
+   * offener Oberfläche ändert sich die Anzeige an Ort und Stelle. Nichts
+   * öffnet sich von selbst.
+   */
+  function reportOutcome(outcome: SendOutcome): void {
+    const notice = queueOutcomeNotice(outcome)
+    if (!notice || dictationSurfaceOpen.value) return
+    showNotice(notice.title, notice.body, {
+      label: notice.action === 'REVIEW' ? 'Prüfen' : 'Ansehen',
+      run: openDictation,
+    })
+  }
+
+  /** Läufer und Auslöser, einmal; Abbau mit dem Gültigkeitsbereich (Abmelden). */
+  function startRunner(): void {
+    if (queue || typeof window === 'undefined') return
+    const created = createDictationQueue({
+      next: (skip) => nextQueuedSection(visible(), inflight.value, skip),
+      send: sendQueued,
+      isOnline: () => online.value,
+      withLock: lockRunner(navigatorLocks()),
+      setTimer: (run, ms) => setTimeout(run, ms),
+      clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+      onOutcome: reportOutcome,
+      // Ein vorgemerktes sichtbares Warten, das nicht zum Senden kam (ohne
+      // Netz, Fehlversuch davor), zeigt jetzt den Stand in der Warteschlange.
+      onIdle: () => {
+        if (awaiting.value.size > 0) awaiting.value = new Set()
+      },
+    })
+    queue = created
+
+    const onOnline = () => {
+      online.value = true
+      created.kick('ONLINE')
+    }
+    const onReconnected = () => created.kick('RECONNECTED')
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') created.kick('VISIBLE')
+    }
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) created.kick('VISIBLE')
+    }
+    window.addEventListener('online', onOnline)
+    window.addEventListener(LIVE_RECONNECTED_EVENT, onReconnected)
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('pageshow', onPageShow)
+
+    onScopeDispose(() => {
+      window.removeEventListener('online', onOnline)
+      window.removeEventListener(LIVE_RECONNECTED_EVENT, onReconnected)
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pageshow', onPageShow)
+      created.stop()
+      if (queue === created) queue = null
+      // Eine Schleife bei «besetzt» fragt sonst nach dem Abmelden weiter nach.
+      awaiting.value = new Set()
+    })
+  }
+
+  // Erst der Läufer, dann das Laden: `loadFor` stösst ihn danach an (START).
+  installListeners()
+  if (options.runner) startRunner()
+  watch(
+    () => session.user?.workspaceId ?? null,
+    (workspaceId) => void loadFor(workspaceId),
+    { immediate: true },
+  )
+  // Schon geladen (etwa nach erneutem Anmelden im selben Mandanten): `loadFor`
+  // lädt nicht nochmals und stösst deshalb nicht an.
+  if (options.runner && loadedFor !== null && loading === null) queue?.kick('START')
+
+  const today = () => localDateOf(new Date())
+  const shopList = () => shops.data.value ?? []
+  const editContext = () => ({ today: today(), shops: shopList() })
+
+  /**
+   * Läden und Tags für die Neuprüfung. Ohne geladene Listen keine Neuprüfung:
+   * sonst gälten alle Läden als gelöscht und alle Tags fielen weg.
+   */
+  async function recheckContext(
+    fresh: boolean,
+  ): Promise<Omit<DictationRecheckContext, 'duplicateCheck'> | null> {
+    if (fresh || !shops.data.value || !tags.data.value) {
+      await Promise.allSettled([shops.refetch(), tags.refetch()])
+    }
+    const shopData = shops.data.value
+    const tagData = tags.data.value
+    if (!shopData || !tagData) return null
+    return { today: today(), shops: shopData, tagIds: tagData.map((tag) => tag.id) }
+  }
+
+  // ── Text und Aufteilen ──────────────────────────────────────────────────
+
+  /** Text eines Abschnitts setzen; legt Datensatz und Abschnitt bei Bedarf an. */
+  function setText(sectionId: string | null, text: string): void {
+    const workspaceId = session.user?.workspaceId
+    if (!workspaceId) return
+    let base = visible()
+    if (!base) {
+      if (text === '') return
+      if (record.value?.discardedAt) {
+        // Neues Diktat während des «Rückgängig»: das Verworfene ist dann weg.
+        if (discardTimer) clearTimeout(discardTimer)
+        discardTimer = null
+      }
+      base = emptyRecord(workspaceId)
+      if (!persistenceRequested) {
+        persistenceRequested = true
+        void requestPersistentStorage()
+      }
+    }
+    const existing = base.sections.find((section) => section.sectionId === sectionId)
+    if (existing && existing.state !== 'DRAFT') return
+    const sections = existing
+      ? base.sections.map((section) =>
+          section.sectionId === sectionId ? { ...section, text } : section,
+        )
+      : [
+          ...base.sections,
+          {
+            sectionId: sectionId ?? newUuid(),
+            text,
+            parseId: null,
+            parseIdSent: false,
+            dictatedAt: null,
+            state: 'DRAFT' as const,
+            lastError: null,
+          },
+        ]
+    setRecord({ ...base, sections }, 'soon')
+  }
+
+  /**
+   * «Aufteilen», «Nochmals versuchen» nach einem gemeldeten Fehler und
+   * «Nochmals aufteilen»: Der Text kommt mit neuer, sofort gespeicherter
+   * `parseId` in die Warteschlange; der Läufer sendet der Reihe nach. So gibt
+   * es nie zwei Anfragen gleichzeitig, und ein neues Diktat überholt kein
+   * älteres wartendes. Der Zeitpunkt des ersten Absendens bleibt («morgen»
+   * bleibt der Tag, an dem gesprochen wurde), ausser er ist zu alt.
+   *
+   * Mit Netz wartet die Oberfläche sichtbar («Wird aufgeteilt …»); ohne Netz
+   * zeigt der Abschnitt «Wird aufgeteilt, sobald du wieder Empfang hast».
+   */
+  async function split(sectionId: string): Promise<void> {
+    const current = visible()
+    const section = current?.sections.find((s) => s.sectionId === sectionId)
+    if (!section || section.state !== 'DRAFT') return
+    const text = section.text.trim()
+    if (!text || text.length > DICTATION_MAX_TEXT_CHARS) return
+    const queued: DictationSection = {
+      ...section,
+      state: 'QUEUED',
+      parseId: newUuid(),
+      parseIdSent: false,
+      dictatedAt: dictatedAtForSplit(section, new Date()),
+      lastError: null,
+    }
+    // Sichtbar warten nur, wenn der Text gleich an der Reihe ist. Wartet er
+    // hinter älteren, zeigt er «Wird gleich aufgeteilt …», und das Feld
+    // bleibt für den nächsten Text frei.
+    const first =
+      queue !== null &&
+      !queue.running &&
+      pendingSectionsOf(current).every((other) => other.sectionId === sectionId)
+    const foreground = online.value && first
+    if (foreground) addAwaiting(sectionId)
+    updateSection(sectionId, () => queued)
+    // Die neue parseId steht im Speicher, bevor sie je hinausgeht.
+    await persistNow()
+    if (queue) queue.kick('SPLIT', foreground ? sectionId : undefined)
+    else dropAwaiting(sectionId)
+  }
+
+  /**
+   * «Jetzt versuchen» an einem wartenden Text: startet die Warteschlange
+   * sofort, auch wenn der Browser «offline» meldet. Der angetippte Text
+   * wartet sichtbar, sobald er an der Reihe ist.
+   */
+  function tryNow(sectionId: string): void {
+    queue?.kick('MANUAL', sectionId)
+  }
+
+  /**
+   * «Bearbeiten» an einem wartenden Text: zurück ins Feld, die `parseId` ist
+   * frei, der Zeitpunkt bleibt. Unter derselben `parseId` darf kein anderer
+   * Text hinausgehen (der Server lieferte das Ergebnis des alten). Ob schon
+   * gesendet wurde (`parseIdSent`), fragt die Oberfläche vorher selbst.
+   *
+   * Höchstens ein Text steht im Feld: Steht dort schon einer, `BLOCKED`; ein
+   * leeres Feld fällt weg.
+   */
+  function editQueued(sectionId: string): 'OK' | 'BLOCKED' {
+    const current = visible()
+    const section = current?.sections.find((s) => s.sectionId === sectionId)
+    if (!current || !section || section.state !== 'QUEUED') return 'OK'
+    const others = current.sections.filter((s) => s.state === 'DRAFT' && s.sectionId !== sectionId)
+    if (others.some((s) => s.text.trim() !== '')) return 'BLOCKED'
+    const empty = new Set(others.map((s) => s.sectionId))
+    setRecord({
+      ...current,
+      sections: current.sections
+        .filter((s) => !empty.has(s.sectionId))
+        .map((s) =>
+          s.sectionId === sectionId
+            ? {
+                ...s,
+                state: 'DRAFT' as const,
+                parseId: null,
+                parseIdSent: false,
+                lastError: null,
+              }
+            : s,
+        ),
+    })
+    return 'OK'
+  }
+
+  /**
+   * «Abbrechen» beendet nur das sichtbare Warten; die Anfrage läuft weiter,
+   * und ihr Ergebnis meldet sich, wenn es ankommt.
+   */
+  function stopWaiting(sectionId: string): void {
+    dropAwaiting(sectionId)
+    // Noch nicht gesendet: auch später nicht mehr sichtbar warten.
+    queue?.clearForeground(sectionId)
+  }
+
+  /**
+   * Einen noch nicht aufgeteilten Text entfernen: im Feld oder wartend, nicht
+   * während er gesendet wird (die Antwort ist unterwegs).
+   */
+  function removeSection(sectionId: string): void {
+    const current = visible()
+    if (!current) return
+    const next = {
+      ...current,
+      sections: current.sections.filter(
+        (section) =>
+          section.sectionId !== sectionId ||
+          (section.state !== 'DRAFT' && section.state !== 'QUEUED'),
+      ),
+    }
+    if (next.sections.length === current.sections.length) return
+    if (next.cards.length === 0 && shouldCloseRecord(next)) void removeRecord()
+    else setRecord(next)
+  }
+
+  /**
+   * «Neu aufteilen»: Die Karten dieses Diktats fallen weg, sein Text wird
+   * wieder bearbeitbar. Gesperrt, solange Text im Feld steht oder gerade
+   * aufgeteilt wird; ein leeres Feld fällt weg, wartende Texte bleiben.
+   */
+  function resplit(sectionId: string): boolean {
+    const current = visible()
+    if (!current || resplitBlocked.value) return false
+    setRecord(
+      reconciled({
+        ...current,
+        sections: current.sections
+          .filter((section) => section.state !== 'DRAFT')
+          .map((section) =>
+            section.sectionId === sectionId
+              ? {
+                  ...section,
+                  state: 'DRAFT' as const,
+                  parseId: null,
+                  parseIdSent: false,
+                  lastError: null,
+                }
+              : section,
+          ),
+        cards: current.cards.filter((card) => card.sectionId !== sectionId),
+      }),
+    )
+    return true
+  }
+
+  // ── Karten ──────────────────────────────────────────────────────────────
+
+  function toggle(entryId: string): void {
+    updateCard(entryId, toggleCard)
+  }
+
+  /** Hinweiskarte ausblenden. */
+  function hide(entryId: string): void {
+    const current = visible()
+    if (!current) return
+    const next = pruneSections(
+      reconciled({ ...current, cards: current.cards.filter((card) => card.entryId !== entryId) }),
+    )
+    if (next.cards.length === 0 && shouldCloseRecord(next)) void removeRecord()
+    else setRecord(next)
+  }
+
+  function edit<D extends DictationCommittableDraft>(
+    entryId: string,
+    patch: Partial<Omit<D, 'kind' | 'flags' | 'hints' | 'duplicate' | 'fragment'>>,
+  ): void {
+    updateCard(
+      entryId,
+      (card) => {
+        if (!isCommittableKind(card.draft.kind)) return card
+        const draft = applyDraftEdit(card.draft as D, patch, editContext())
+        return { ...card, draft, lastError: null }
+      },
+      { reconcile: true },
+    )
+  }
+
+  /** Titel einer Karte ohne Art (dort gibt es nichts anderes zu bearbeiten). */
+  function editUntypedTitle(entryId: string, title: string): void {
+    updateCard(
+      entryId,
+      (card) =>
+        card.draft.kind === 'UNTYPED'
+          ? { ...card, draft: validateDraft({ ...card.draft, title }), lastError: null }
+          : card,
+      { reconcile: true },
+    )
+  }
+
+  /**
+   * Rückgabe aus einem Details-Dialog im Entwurfsmodus. Geändert gilt, was
+   * sich gegenüber dem Stand beim Öffnen (`opened`) geändert hat; so nimmt
+   * der Dialog eine Neuprüfung im Hintergrund (etwa «neuer Laden» → besteht
+   * jetzt) nicht zurück.
+   */
+  function adopt(
+    entryId: string,
+    draft: DictationCommittableDraft,
+    opened?: DictationCommittableDraft,
+  ): void {
+    updateCard(
+      entryId,
+      (card) => {
+        if (card.draft.kind !== draft.kind) return card
+        const before = card.draft as DictationCommittableDraft
+        const base = opened && opened.kind === draft.kind ? opened : before
+        const patch = draftPatch(base, draft)
+        if (Object.keys(patch).length === 0) return card
+        return { ...card, draft: applyDraftEdit(before, patch, editContext()), lastError: null }
+      },
+      { reconcile: true },
+    )
+  }
+
+  function switchKind(entryId: string, toKind: DictationEntityKind): void {
+    const before = visible()
+    updateCard(
+      entryId,
+      (card) => {
+        if (card.draft.kind === toKind || card.draft.kind === 'CHANGE_NOTICE') return card
+        const switched = switchCardKind(card, toKind, {
+          // «morgen» einer Karte ohne Art meint den Tag ihres Diktats; die
+          // Neuprüfung danach markiert Vergangenes gegen heute.
+          today: before ? sectionDayOf(before, card.sectionId, today()) : today(),
+          shops: shopList(),
+          tags: tags.data.value ?? [],
+        })
+        return { ...switched, lastError: null }
+      },
+      { reconcile: true },
+    )
+    // Die neue Art kann ein Duplikat sein; still im Hintergrund prüfen.
+    void recheck([entryId], false)
+  }
+
+  function changeShipmentType(entryId: string, type: DictationShipmentKind): void {
+    updateCard(entryId, (card) => {
+      if (card.draft.kind !== 'SHIPMENT' || card.draft.shipmentType === type) return card
+      // Verschiebt das Datum, setzt `planTask` neu und nimmt die Marken der Sendungsart weg.
+      return { ...card, draft: setShipmentType(card.draft, type), lastError: null }
+    })
+  }
+
+  // ── Neuprüfung ──────────────────────────────────────────────────────────
+
+  /**
+   * Fragt `duplicates` für die genannten Karten (alle übernehmbaren, wenn
+   * `null`) und arbeitet die Antwort samt Vergangenheit, Läden und Tags ein.
+   * Mit `strict` bricht ein Fehler ab (vor dem Übernehmen); sonst gilt, was
+   * ankam, und Karten ohne Antwort behalten ihre Marke.
+   */
+  async function recheck(
+    entryIds: readonly string[] | null,
+    strict: boolean,
+  ): Promise<{ ok: true } | { ok: false; message: string }> {
+    const ctx = await recheckContext(strict)
+    if (!ctx) return { ok: false, message: NO_SIGNAL_REVIEW }
+    const subject = (visible()?.cards ?? []).filter(
+      (card) =>
+        isCommittableKind(card.draft.kind) &&
+        (entryIds === null || entryIds.includes(card.entryId)),
+    )
+    const results: DictationDuplicatesResponse['results'] = []
+    for (const batch of chunks(subject, DUPLICATES_BATCH)) {
+      const request = duplicatesRequestOf(batch)
+      if (!request) continue
+      try {
+        const response = await duplicatesMutation.mutateAsync(request)
+        results.push(...response.results)
+      } catch (error) {
+        if (strict) {
+          return {
+            ok: false,
+            message: error instanceof ApiError ? error.message : NO_SIGNAL_REVIEW,
+          }
+        }
+        break
+      }
+    }
+    const latest = visible()
+    if (latest) setRecord(applyDuplicatesResponse(latest, { results }, ctx))
+    return { ok: true }
+  }
+
+  /**
+   * Beim Öffnen des Blatts bzw. Dialogs: die Warteschlange anstossen
+   * (wartende und verwaiste Texte holen ihr Ergebnis ab oder werden jetzt
+   * aufgeteilt), dann die Prüfliste neu prüfen.
+   */
+  async function reopen(): Promise<void> {
+    await loadFor(session.user?.workspaceId ?? null)
+    const current = visible()
+    if (!current) return
+    queue?.kick('OPEN')
+    if (current.cards.some((card) => isCommittableKind(card.draft.kind))) {
+      await recheck(null, false)
+    }
+  }
+
+  // ── Übernehmen und Verwerfen ────────────────────────────────────────────
+
+  interface CommitTally {
+    created: number
+    relisted: number
+    failed: number
+  }
+
+  /**
+   * Karten in Paketen (100 Karten, rund 90 kB) an `commit`. Vor jedem Paket
+   * gelten seine Karten als ungewiss (`pendingCommit`), bis die Antwort da
+   * ist. `false` bei einem Fehler der Anfrage (dann steht `commitError`).
+   */
+  async function sendCommit(entryIds: readonly string[], tally: CommitTally): Promise<boolean> {
+    const start = visible()
+    if (!start) return false
+    const wanted = new Set(entryIds)
+    const cards = start.cards.filter((card) => wanted.has(card.entryId))
+    for (const batch of commitBatches(start, cards, COMMIT_BATCH)) {
+      const latest = visible()
+      if (!latest) return false
+      const ids = new Set(batch.map((card) => card.entryId))
+      const fresh = latest.cards.filter((card) => ids.has(card.entryId))
+      if (fresh.length === 0) continue
+      const marked = markPendingCommit(latest, [...ids])
+      setRecord(marked)
+      try {
+        const response = await commitMutation.mutateAsync(commitRequestOf(marked, fresh))
+        // Inzwischen verworfen: nichts wiederherstellen. Ein «Rückgängig»
+        // bringt die Karten samt `pendingCommit` zurück.
+        const now = visible()
+        if (!now) return false
+        const applied = applyCommitResults(now, response.results)
+        setRecord(applied.record)
+        tally.created += applied.created
+        tally.relisted += applied.relisted
+        tally.failed += applied.failed
+      } catch (error) {
+        const now = visible()
+        if (now && commitSurelyRejected(error)) setRecord(clearPendingCommit(now, [...ids]))
+        commitError.value = error instanceof ApiError ? error.message : NO_SIGNAL_REVIEW
+        return false
+      }
+    }
+    return true
+  }
+
+  /**
+   * «Übernehmen»: zuerst Karten nochmals senden, deren Antwort beim letzten
+   * Mal verloren ging (sonst hielte die Neuprüfung sie für Duplikate ihrer
+   * selbst), dann neu prüfen und die angehakten, nicht roten Karten senden.
+   * `CLOSED`, wenn die Prüfliste fertig ist.
+   */
+  async function commit(): Promise<'CLOSED' | 'OPEN'> {
+    if (committing.value) return 'OPEN'
+    committing.value = true
+    commitError.value = null
+    focusCardId.value = null
+    try {
+      const start = visible()
+      if (!start) return 'CLOSED'
+      const tally: CommitTally = { created: 0, relisted: 0, failed: 0 }
+
+      // 1. Ungewisse Karten aus einem früheren Versuch; abgehakte entscheidet die Person.
+      const pending = pendingCommitCards(start).map((card) => card.entryId)
+      if (pending.length !== start.pendingCommit.length) {
+        setRecord({ ...start, pendingCommit: pending })
+      }
+      let ok = pending.length === 0 || (await sendCommit(pending, tally))
+
+      // 2. Neu prüfen, 3. senden.
+      if (ok) {
+        const before = visible()
+        if (!before) return 'CLOSED'
+        setRecord({
+          ...before,
+          cards: before.cards.map((card) =>
+            card.lostCheck ? { ...card, lostCheck: false } : card,
+          ),
+        })
+        const checked = await recheck(null, true)
+        if (!checked.ok) {
+          commitError.value = checked.message
+          ok = false
+        } else {
+          const sendable = sendableCards(visible()?.cards ?? []).map((card) => card.entryId)
+          ok = await sendCommit(sendable, tally)
+        }
+      }
+
+      const after = visible()
+      if (!after) return 'CLOSED'
+      setRecord(pruneSections(after))
+      if (tally.created + tally.relisted > 0) {
+        const notice = commitNotice(tally.created, tally.relisted)
+        showNotice(
+          'Diktat übernommen',
+          tally.failed > 0 ? `${notice}, ${tally.failed} nicht gespeichert` : notice,
+        )
+      }
+      const final = visible()!
+      if (ok && !commitError.value && shouldCloseRecord(final)) {
+        await removeRecord()
+        return 'CLOSED'
+      }
+      focusCardId.value = firstAttentionCard(final.cards)
+      return 'OPEN'
+    } finally {
+      committing.value = false
+    }
+  }
+
+  /** «Verwerfen»: 10 s lang rückgängig zu machen, auch über ein Neuladen hinweg. */
+  function discard(): void {
+    const current = visible()
+    if (!current) return
+    const discardedAt = new Date().toISOString()
+    commitError.value = null
+    record.value = { ...current, discardedAt }
+    void persistNow()
+    scheduleDiscard(discardedAt)
+    showNotice('Prüfliste verworfen', 'Text und Karten werden gelöscht.', {
+      label: 'Rückgängig',
+      run: () => {
+        const latest = record.value
+        if (!latest || latest.discardedAt !== discardedAt) return
+        if (discardTimer) clearTimeout(discardTimer)
+        discardTimer = null
+        record.value = { ...latest, discardedAt: null }
+        void persistNow()
+        // Wartende Texte kommen mit zurück und gehen jetzt weiter.
+        queue?.kick('OPEN')
+      },
+    })
+  }
+
+  return {
+    status,
+    shops,
+    tags,
+    record: current,
+    cards,
+    hasCards,
+    hasText,
+    draftSection,
+    pendingSections,
+    listedSections,
+    resplitBlocked,
+    dailyLimit,
+    awaiting: computed(() => awaiting.value),
+    inflight: computed(() => inflight.value),
+    online: computed(() => online.value),
+    committing: computed(() => committing.value),
+    commitError: computed(() => commitError.value),
+    focusCardId,
+    setText,
+    split,
+    tryNow,
+    editQueued,
+    stopWaiting,
+    removeSection,
+    resplit,
+    toggle,
+    hide,
+    edit,
+    editUntypedTitle,
+    adopt,
+    switchKind,
+    changeShipmentType,
+    reopen,
+    commit,
+    discard,
+    flush: persistNow,
+  }
+}
+
+export type DictationApi = ReturnType<typeof useDictation>
+
+const DICTATION_KEY: InjectionKey<DictationApi> = Symbol('dictation')
+
+/**
+ * Die `AppShell` baut den Baustein einmal, samt Läufer der Warteschlange, und
+ * reicht ihn an Schnellerfassung, Textfeld, Prüfliste und Karten weiter. So
+ * hängen nicht an jeder Karte eigene Abfragen und Mutationen, und wartende
+ * Texte gehen hinaus, auch wenn keine Oberfläche des Diktats offen ist.
+ */
+export function provideDictation(): DictationApi {
+  const api = useDictation({ runner: true })
+  provide(DICTATION_KEY, api)
+  return api
+}
+
+/** Der weitergereichte Baustein, sonst ein eigener (ohne Läufer). */
+export function injectDictation(): DictationApi {
+  return inject(DICTATION_KEY, null) ?? useDictation()
+}

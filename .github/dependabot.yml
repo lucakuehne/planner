@@ -1,0 +1,8 @@
+# Hält die per Commit-SHA festgenagelten Actions in release.yml aktuell.
+# Dependabot öffnet dafür Pull Requests; nichts wird automatisch gemergt.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
