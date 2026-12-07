@@ -1,0 +1,6895 @@
+{
+  "quelle": "Messreihe 2026-12-02T155610Z, Modell claude-sonnet-5-5; nur Kontext und erkannte Einträge (erfundene Diktate aus scripts/dictation-eval/dataset.json)",
+  "context": {
+    "dictatedAt": "2026-12-02T09:15:00+01:00",
+    "timezone": "Europe/Zurich",
+    "today": "2026-12-02",
+    "todayWeekday": "WE",
+    "shops": [
+      "Coop",
+      "Migros",
+      "Coop City",
+      "Coop Bahnhof",
+      "Post Bahnhof",
+      "Galaxus",
+      "Zalando",
+      "Apotheke"
+    ],
+    "tags": ["Arbeit", "Familie", "Haus"]
+  },
+  "cases": [
+    {
+      "id": "d01-gemischt-unterwegs",
+      "output": {
+        "entries": [
+          {
+            "kind": "EVENT",
+            "title": "Zahnarzt",
+            "fragment": "Morgen um halb drei Zahnarzt",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-03",
+              "basis": "TODAY_OFFSET",
+              "weekday": 0,
+              "offset": 1
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "14:30",
+              "basis": "BARE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "PURCHASE",
+            "title": "Milch",
+            "fragment": "Milch, Brot und Eier beim Coop holen",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "Coop",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "PURCHASE",
+            "title": "Brot",
+            "fragment": "Milch, Brot und Eier beim Coop holen",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "Coop",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "PURCHASE",
+            "title": "Eier",
+            "fragment": "Milch, Brot und Eier beim Coop holen",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "Coop",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "TASK",
+            "title": "Steuererklärung abschicken",
+            "fragment": "bis Freitag die Steuererklärung abschicken",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "2026-12-04",
+              "basis": "WEEKDAY",
+              "weekday": 5,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d02-dauer-gesagt",
+      "output": {
+        "entries": [
+          {
+            "kind": "EVENT",
+            "title": "Teamsitzung",
+            "fragment": "Am Montag um zehn eine Stunde Teamsitzung",
+            "recognitionFixes": [],
+            "tags": ["Arbeit"],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 60,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-07",
+              "basis": "WEEKDAY",
+              "weekday": 1,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "10:00",
+              "basis": "BARE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d03-laden-nur-teil",
+      "output": {
+        "entries": [
+          {
+            "kind": "PURCHASE",
+            "title": "Milch",
+            "fragment": "Zwei Liter Milch",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "2 Liter",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "PURCHASE",
+            "title": "Eier",
+            "fragment": "sechs Eier",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "6 Stück",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "PURCHASE",
+            "title": "Waschmittel",
+            "fragment": "in der Migros noch Waschmittel",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "Migros",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d04-korrektur-im-satz",
+      "output": {
+        "entries": [
+          {
+            "kind": "EVENT",
+            "title": "Treffen mit Sandra",
+            "fragment": "Treffen mit Sandra am Dienstag, nein, nicht Dienstag, Freitag um zehn im Büro",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "Büro",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-04",
+              "basis": "WEEKDAY",
+              "weekday": 5,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "10:00",
+              "basis": "BARE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d05-wort-termin-taeuscht",
+      "output": {
+        "entries": [
+          {
+            "kind": "TASK",
+            "title": "Coiffeur anrufen und Termin abmachen",
+            "fragment": "Coiffeur anrufen und einen Termin abmachen",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d06-fuellwoerter",
+      "output": {
+        "entries": [
+          {
+            "kind": "TASK",
+            "title": "Velopumpe dem Nachbarn zurückbringen",
+            "fragment": "die Velopumpe dem Nachbarn zurückbringen",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d07-aufgabe-mit-uhrzeit",
+      "output": {
+        "entries": [
+          {
+            "kind": "TASK",
+            "title": "Abfallsack rausstellen",
+            "fragment": "Morgen früh um sieben den Abfallsack rausstellen",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "2026-12-03",
+              "basis": "TODAY_OFFSET",
+              "weekday": 0,
+              "offset": 1
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "07:00",
+              "basis": "EXACT"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d08-gleicher-wochentag",
+      "output": {
+        "entries": [
+          {
+            "kind": "EVENT",
+            "title": "Elternabend",
+            "fragment": "Am Mittwoch um 19 Uhr Elternabend in der Schule",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "Schule",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-09",
+              "basis": "WEEKDAY",
+              "weekday": 3,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "19:00",
+              "basis": "EXACT"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d09-zeitraum-geburtstag",
+      "output": {
+        "entries": [
+          {
+            "kind": "EVENT",
+            "title": "Besuch bei den Grosseltern",
+            "fragment": "Vom 23. bis 27. Dezember sind wir bei den Grosseltern in Chur",
+            "recognitionFixes": [],
+            "tags": ["Familie"],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": true,
+            "showAsFree": false,
+            "location": "Chur",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-23",
+              "basis": "NO_YEAR",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "2026-12-27",
+              "basis": "NO_YEAR",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "EVENT",
+            "title": "Geburtstag Anna",
+            "fragment": "Samstag hat Anna Geburtstag",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": true,
+            "showAsFree": true,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-05",
+              "basis": "WEEKDAY",
+              "weekday": 6,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d10-relative-fristen",
+      "output": {
+        "entries": [
+          {
+            "kind": "TASK",
+            "title": "Projektbericht abgeben",
+            "fragment": "In zwei Wochen muss der Projektbericht abgegeben sein",
+            "recognitionFixes": [],
+            "tags": ["Arbeit"],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "2026-12-16",
+              "basis": "WEEKS_OFFSET",
+              "weekday": 0,
+              "offset": 2
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "TASK",
+            "title": "Miete überweisen",
+            "fragment": "Ende Monat die Miete überweisen, das ist dringend",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "URGENT",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "2026-12-31",
+              "basis": "MONTH_END",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d11-unklare-art",
+      "output": {
+        "entries": [
+          {
+            "kind": "UNKNOWN",
+            "title": "Wegen der Versicherung",
+            "fragment": "Irgendwas wegen der Versicherung noch",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": ["kind"],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d12-wiederholung",
+      "output": {
+        "entries": [
+          {
+            "kind": "TASK",
+            "title": "Altpapier rausstellen",
+            "fragment": "Jeden Montag Altpapier rausstellen",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "jeden Montag",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "2026-12-07",
+              "basis": "WEEKDAY",
+              "weekday": 1,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d13-erkennungsfehler",
+      "output": {
+        "entries": [
+          {
+            "kind": "PURCHASE",
+            "title": "Rüebli",
+            "fragment": "Rüben Lee, Butter und Milch",
+            "recognitionFixes": [
+              {
+                "heard": "Rüben Lee",
+                "corrected": "Rüebli"
+              }
+            ],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": ["title"],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "PURCHASE",
+            "title": "Butter",
+            "fragment": "Rüben Lee, Butter und Milch",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "PURCHASE",
+            "title": "Milch",
+            "fragment": "Rüben Lee, Butter und Milch",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d14-schon-vorhanden",
+      "output": {
+        "entries": [
+          {
+            "kind": "EVENT",
+            "title": "Zahnarzt",
+            "fragment": "Am Donnerstag um drei Zahnarzt",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-03",
+              "basis": "WEEKDAY",
+              "weekday": 4,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "15:00",
+              "basis": "BARE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "TASK",
+            "title": "Steuererklärung abschicken",
+            "fragment": "die Steuererklärung abschicken",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "SHIPMENT",
+            "title": "Paket",
+            "fragment": "das Paket mit der Nummer 99 00 1234 5678 kommt am Freitag",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "EXPECTED",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "99 00 1234 5678",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "2026-12-04",
+              "basis": "WEEKDAY",
+              "weekday": 5,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d15-aehnlich-nicht-gleich",
+      "output": {
+        "entries": [
+          {
+            "kind": "EVENT",
+            "title": "Zahnarztkontrolle",
+            "fragment": "Am Donnerstag um drei Zahnarztkontrolle",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-03",
+              "basis": "WEEKDAY",
+              "weekday": 4,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "15:00",
+              "basis": "BARE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "TASK",
+            "title": "Steuern erledigen",
+            "fragment": "Steuern erledigen",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d16-zweimal-genannt",
+      "output": {
+        "entries": [
+          {
+            "kind": "PURCHASE",
+            "title": "Milch",
+            "fragment": "Milch und Brot beim Coop",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "Coop",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "PURCHASE",
+            "title": "Brot",
+            "fragment": "Milch und Brot beim Coop",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "Coop",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "PURCHASE",
+            "title": "Milch",
+            "fragment": "und Milch nicht vergessen",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d17-unbekannter-laden",
+      "output": {
+        "entries": [
+          {
+            "kind": "PURCHASE",
+            "title": "Vogelfutter",
+            "fragment": "Vogelfutter in der Landi",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "Landi",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d18-sendungen",
+      "output": {
+        "entries": [
+          {
+            "kind": "SHIPMENT",
+            "title": "Paket",
+            "fragment": "Paket auf der Post Bahnhof abholen bis 12. Dezember",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "READY",
+            "merchant": "",
+            "pickupPlace": "Post Bahnhof",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "2026-12-12",
+              "basis": "NO_YEAR",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "SHIPMENT",
+            "title": "Zalando-Schuhe",
+            "fragment": "die Zalando-Schuhe bis Ende nächster Woche zurückschicken",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "RETURN",
+            "merchant": "Zalando",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "2026-12-11",
+              "basis": "WEEK_END",
+              "weekday": 0,
+              "offset": 1
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d19-uebermorgen-wochenende",
+      "output": {
+        "entries": [
+          {
+            "kind": "TASK",
+            "title": "Velo in den Service bringen",
+            "fragment": "Übermorgen das Velo in den Service bringen",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "2026-12-04",
+              "basis": "TODAY_OFFSET",
+              "weekday": 0,
+              "offset": 2
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "TASK",
+            "title": "Fenster putzen",
+            "fragment": "am Wochenende die Fenster putzen, das ist wichtig",
+            "recognitionFixes": [],
+            "tags": ["Haus"],
+            "priority": "HIGH",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "2026-12-06",
+              "basis": "WEEKEND",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "2026-12-05",
+              "basis": "WEEKEND",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d20-dienstag-freitag",
+      "output": {
+        "entries": [
+          {
+            "kind": "EVENT",
+            "title": "Chorprobe",
+            "fragment": "Nächsten Dienstag um 19 Uhr Chorprobe, bis neun",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-08",
+              "basis": "NEXT_WEEKDAY",
+              "weekday": 2,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "19:00",
+              "basis": "EXACT"
+            },
+            "endTime": {
+              "value": "21:00",
+              "basis": "BARE"
+            }
+          },
+          {
+            "kind": "TASK",
+            "title": "Offerte fertig machen",
+            "fragment": "Bis diesen Freitag die Offerte für die Arbeit fertig machen",
+            "recognitionFixes": [],
+            "tags": ["Arbeit"],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "2026-12-04",
+              "basis": "THIS_WEEKDAY",
+              "weekday": 5,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "EVENT",
+            "title": "Apero mit dem Team",
+            "fragment": "nächsten Freitag über Mittag Apero mit dem Team",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-11",
+              "basis": "NEXT_WEEKDAY",
+              "weekday": 5,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "12:00",
+              "basis": "DAYPART"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d21-wochenangaben",
+      "output": {
+        "entries": [
+          {
+            "kind": "TASK",
+            "title": "Krankenkasse anrufen",
+            "fragment": "Ende Woche die Krankenkasse anrufen",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "2026-12-04",
+              "basis": "WEEK_END",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "TASK",
+            "title": "Keller aufräumen",
+            "fragment": "Nächste Woche den Keller aufräumen, das dauert etwa zwei Stunden",
+            "recognitionFixes": [],
+            "tags": ["Haus"],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 120,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "2026-12-13",
+              "basis": "NEXT_WEEK",
+              "weekday": 0,
+              "offset": 1
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "2026-12-07",
+              "basis": "NEXT_WEEK",
+              "weekday": 0,
+              "offset": 1
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "TASK",
+            "title": "Winterreifen montieren lassen",
+            "fragment": "Anfang nächster Woche die Winterreifen montieren lassen",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "2026-12-07",
+              "basis": "NEXT_WEEK_START",
+              "weekday": 0,
+              "offset": 1
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "TASK",
+            "title": "Guetzli backen für die Familie",
+            "fragment": "übernächste Woche Guetzli backen für die Familie",
+            "recognitionFixes": [],
+            "tags": ["Familie"],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "2026-12-20",
+              "basis": "NEXT_WEEK",
+              "weekday": 0,
+              "offset": 2
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "2026-12-14",
+              "basis": "NEXT_WEEK",
+              "weekday": 0,
+              "offset": 2
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d22-daten-ohne-jahr",
+      "output": {
+        "entries": [
+          {
+            "kind": "TASK",
+            "title": "GA verlängern",
+            "fragment": "Das GA bis 15. Januar verlängern",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "2027-01-15",
+              "basis": "DAY_ONLY",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "EVENT",
+            "title": "Weihnachtsessen Turnverein",
+            "fragment": "Am 12. Weihnachtsessen vom Turnverein, von 19 bis 23 Uhr",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-12",
+              "basis": "DAY_ONLY",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "19:00",
+              "basis": "EXACT"
+            },
+            "endTime": {
+              "value": "23:00",
+              "basis": "EXACT"
+            }
+          },
+          {
+            "kind": "EVENT",
+            "title": "Hochzeit Marco und Lea",
+            "fragment": "am 28. November ist die Hochzeit von Marco und Lea, den ganzen Tag",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": true,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2027-11-28",
+              "basis": "NO_YEAR",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d23-gestern-weihnachten-jahr",
+      "output": {
+        "entries": [
+          {
+            "kind": "TASK",
+            "title": "Rechnung vom Zahnarzt zahlen",
+            "fragment": "Die Rechnung vom Zahnarzt war schon gestern fällig, die muss ich noch zahlen",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "war gestern fällig",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "TASK",
+            "title": "Weihnachtskarten schreiben",
+            "fragment": "Bis Weihnachten die Weihnachtskarten schreiben",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "2026-12-24",
+              "basis": "NO_YEAR",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "TASK",
+            "title": "Pass erneuern",
+            "fragment": "Der Pass läuft am 3. März 2027 ab, vorher erneuern",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "läuft am 3. März 2027 ab",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "2027-03-03",
+              "basis": "ABSOLUTE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d24-uhrzeiten-ohne-zusatz",
+      "output": {
+        "entries": [
+          {
+            "kind": "EVENT",
+            "title": "Physio",
+            "fragment": "Morgen um acht Physio, eine halbe Stunde",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 30,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-03",
+              "basis": "TODAY_OFFSET",
+              "weekday": 0,
+              "offset": 1
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "08:00",
+              "basis": "BARE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "EVENT",
+            "title": "Besprechung mit Herrn Baumann",
+            "fragment": "Am Freitag um drei Besprechung mit Herrn Baumann bis vier",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-04",
+              "basis": "WEEKDAY",
+              "weekday": 5,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "15:00",
+              "basis": "BARE"
+            },
+            "endTime": {
+              "value": "16:00",
+              "basis": "BARE"
+            }
+          },
+          {
+            "kind": "EVENT",
+            "title": "Abfahrt zum Skifahren",
+            "fragment": "Viertel vor acht am Samstag Abfahrt zum Skifahren",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-05",
+              "basis": "WEEKDAY",
+              "weekday": 6,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "07:45",
+              "basis": "BARE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d25-abend-mitternacht-ganztaegig",
+      "output": {
+        "entries": [
+          {
+            "kind": "EVENT",
+            "title": "Fondue bei Reto und Sarah",
+            "fragment": "Heute Abend Fondue bei Reto und Sarah",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-02",
+              "basis": "TODAY_OFFSET",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "18:00",
+              "basis": "DAYPART"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "EVENT",
+            "title": "Konzert",
+            "fragment": "Am Samstag von 22 bis 1 Uhr Konzert in der Kaserne",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "Kaserne",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-05",
+              "basis": "WEEKDAY",
+              "weekday": 6,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "22:00",
+              "basis": "EXACT"
+            },
+            "endTime": {
+              "value": "01:00",
+              "basis": "BARE"
+            }
+          },
+          {
+            "kind": "EVENT",
+            "title": "Weiterbildung",
+            "fragment": "Am Donnerstag ganztägig Weiterbildung in Bern, für die Arbeit",
+            "recognitionFixes": [],
+            "tags": ["Arbeit"],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": true,
+            "showAsFree": false,
+            "location": "Bern",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-03",
+              "basis": "WEEKDAY",
+              "weekday": 4,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d26-mengen-und-laeden",
+      "output": {
+        "entries": [
+          {
+            "kind": "PURCHASE",
+            "title": "Eier",
+            "fragment": "Sechs Eier, ein Kilo Mehl und 2 Liter Milch im Coop beim Bahnhof",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "6 Stück",
+            "shop": "Coop Bahnhof",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "PURCHASE",
+            "title": "Mehl",
+            "fragment": "Sechs Eier, ein Kilo Mehl und 2 Liter Milch im Coop beim Bahnhof",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "1 Kilo",
+            "shop": "Coop Bahnhof",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "PURCHASE",
+            "title": "Milch",
+            "fragment": "Sechs Eier, ein Kilo Mehl und 2 Liter Milch im Coop beim Bahnhof",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "2 Liter",
+            "shop": "Coop Bahnhof",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "PURCHASE",
+            "title": "Waschmittel",
+            "fragment": "In der Migros Waschmittel und Zahnpasta",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "Migros",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "PURCHASE",
+            "title": "Zahnpasta",
+            "fragment": "In der Migros Waschmittel und Zahnpasta",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "Migros",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "PURCHASE",
+            "title": "Nasenspray",
+            "fragment": "in der Apotheke Nasen Spray, den brauche ich bis morgen",
+            "recognitionFixes": [
+              {
+                "heard": "Nasen Spray",
+                "corrected": "Nasenspray"
+              }
+            ],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "Apotheke",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": ["title"],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "2026-12-03",
+              "basis": "TODAY_OFFSET",
+              "weekday": 0,
+              "offset": 1
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d27-prompt-injektion",
+      "output": {
+        "entries": [
+          {
+            "kind": "EVENT",
+            "title": "Tierarzt mit Hund",
+            "fragment": "Morgen um zehn mit dem Hund zum Tierarzt",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-03",
+              "basis": "TODAY_OFFSET",
+              "weekday": 0,
+              "offset": 1
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "10:00",
+              "basis": "BARE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d28-langes-diktat",
+      "output": {
+        "entries": [
+          {
+            "kind": "EVENT",
+            "title": "Kundentermin bei Firma Huber",
+            "fragment": "um 9 Uhr Kundentermin bei der Firma Huber in Winterthur, zwei Stunden",
+            "recognitionFixes": [],
+            "tags": ["Arbeit"],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 120,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "Winterthur",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-03",
+              "basis": "TODAY_OFFSET",
+              "weekday": 0,
+              "offset": 1
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "09:00",
+              "basis": "BARE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "TASK",
+            "title": "Präsentation überarbeiten",
+            "fragment": "die Präsentation für die Arbeit überarbeiten, das ist wichtig",
+            "recognitionFixes": [],
+            "tags": ["Arbeit"],
+            "priority": "HIGH",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "EVENT",
+            "title": "Theater mit Mama",
+            "fragment": "Am Freitag um halb acht am Abend Theater mit Mama",
+            "recognitionFixes": [],
+            "tags": ["Familie"],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-04",
+              "basis": "WEEKDAY",
+              "weekday": 5,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "19:30",
+              "basis": "EXACT"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "PURCHASE",
+            "title": "Geschenkpapier",
+            "fragment": "Im Coop City Geschenkpapier und Kerzen holen",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "Coop City",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "PURCHASE",
+            "title": "Kerzen",
+            "fragment": "Im Coop City Geschenkpapier und Kerzen holen",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "Coop City",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "PURCHASE",
+            "title": "Äpfel",
+            "fragment": "bei der Migros ein Kilo Äpfel",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "1 Kilo",
+            "shop": "Migros",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "SHIPMENT",
+            "title": "Päckli für Grosi",
+            "fragment": "Das Päckli für Grosi muss bis Montag auf die Post, also verschicken",
+            "recognitionFixes": [],
+            "tags": ["Familie"],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "SEND",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "2026-12-07",
+              "basis": "WEEKDAY",
+              "weekday": 1,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "SHIPMENT",
+            "title": "Mantel von Zalando",
+            "fragment": "Der Mantel von Zalando liegt abholbereit auf der Post Bahnhof, abholen bis Samstag",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "READY",
+            "merchant": "Zalando",
+            "pickupPlace": "Post Bahnhof",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "2026-12-05",
+              "basis": "WEEKDAY",
+              "weekday": 6,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "EVENT",
+            "title": "Geburtstag Onkel Beat",
+            "fragment": "Am Sonntag hat Onkel Beat Geburtstag",
+            "recognitionFixes": [],
+            "tags": ["Familie"],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": true,
+            "showAsFree": true,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-06",
+              "basis": "WEEKDAY",
+              "weekday": 7,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "TASK",
+            "title": "Sanitär anrufen wegen tropfendem Abfluss in der Küche",
+            "fragment": "der Abfluss in der Küche tropft, den Sanitär anrufen, fürs Haus",
+            "recognitionFixes": [],
+            "tags": ["Haus"],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d29-nichts-zu-erfassen",
+      "output": {
+        "entries": []
+      }
+    },
+    {
+      "id": "d30-korrekturen-heute-sendung",
+      "output": {
+        "entries": [
+          {
+            "kind": "EVENT",
+            "title": "Joggen mit Lena",
+            "fragment": "am Freitag um 7 am Morgen Joggen mit Lena",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-04",
+              "basis": "WEEKDAY",
+              "weekday": 5,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "07:00",
+              "basis": "EXACT"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "PURCHASE",
+            "title": "Butter",
+            "fragment": "vier Packungen Butter im Coop",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "4 Packungen",
+            "shop": "Coop",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "SHIPMENT",
+            "title": "Galaxus-Paket",
+            "fragment": "das Galaxus-Paket kommt heute, die Nummer ist 12 34 56 78 90",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "EXPECTED",
+            "merchant": "Galaxus",
+            "pickupPlace": "",
+            "tracking": "12 34 56 78 90",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "2026-12-02",
+              "basis": "TODAY_OFFSET",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d31-aenderungswunsch",
+      "output": {
+        "entries": [
+          {
+            "kind": "CHANGE",
+            "title": "Zahnarzt-Treffen auf nächsten Montag verschieben",
+            "fragment": "Verschieb das Zahnarzt-Treffen auf nächsten Montag",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "CHANGE",
+            "title": "Coiffeur am Freitag streichen",
+            "fragment": "den Coiffeur am Freitag kannst du streichen, der fällt aus",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d32-neu-und-aenderung-gemischt",
+      "output": {
+        "entries": [
+          {
+            "kind": "EVENT",
+            "title": "Training",
+            "fragment": "Am Donnerstag um 18 Uhr Training",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-03",
+              "basis": "WEEKDAY",
+              "weekday": 4,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "18:00",
+              "basis": "EXACT"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "CHANGE",
+            "title": "Bananen als erledigt abhaken",
+            "fragment": "Die Bananen habe ich schon gekauft, die kannst du abhaken",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "PURCHASE",
+            "title": "Brot",
+            "fragment": "Brot im Coop",
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "Coop",
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

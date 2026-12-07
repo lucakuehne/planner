@@ -27,7 +27,7 @@ import { type TestUser } from './fixtures'
  * falschen `fetch`, **bevor** `startApiHarness()` die Konfiguration liest.
  *
  * Die Modellantworten stammen aus der Messreihe vom 02.12.2026
- * (`scripts/dictation-eval/results/run-2026-12-02T155610Z.json`): echte
+ * (Auszug in `test/fixtures/messreihe-2026-12-02.json`): echte
  * Antworten auf erfundene Diktate, als flache Form gespeichert und hier in
  * die Wire-Form zurückgebaut.
  */
@@ -58,7 +58,9 @@ export function enableFakeDictation(): FakeAnthropic {
 // ── Messreihe ────────────────────────────────────────────────────────────────
 
 const EVAL_DIR = join(__dirname, '..', 'scripts', 'dictation-eval')
-const RUN_FILE = join(EVAL_DIR, 'results', 'run-2026-12-02T155610Z.json')
+// Auszug aus der Messreihe (results/ ist nicht eingecheckt): nur Kontext und
+// erkannte Einträge, damit die Tests auch in der CI laufen.
+const RUN_FILE = join(__dirname, 'fixtures', 'messreihe-2026-12-02.json')
 const DATASET_FILE = join(EVAL_DIR, 'dataset.json')
 
 interface RunFile {
