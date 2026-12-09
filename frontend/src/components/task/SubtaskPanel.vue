@@ -76,11 +76,11 @@ async function remove(subtask: TaskDto): Promise<void> {
       <li
         v-for="subtask in subtasks.data.value ?? []"
         :key="subtask.id"
-        class="flex items-center gap-2 text-sm"
+        class="flex items-center gap-2 text-sm pointer-coarse:min-h-11"
       >
         <button
           type="button"
-          class="flex size-4 shrink-0 items-center justify-center rounded-full border-2 text-[10px] leading-none"
+          class="touch-hit flex size-4 shrink-0 items-center justify-center rounded-full border-2 text-[10px] leading-none"
           :class="
             isDone(subtask)
               ? 'border-success bg-success text-white'
@@ -99,7 +99,7 @@ async function remove(subtask: TaskDto): Promise<void> {
         </span>
         <button
           type="button"
-          class="shrink-0 text-xs text-muted-foreground hover:text-destructive"
+          class="flex shrink-0 items-center justify-center text-xs text-muted-foreground hover:text-destructive pointer-coarse:w-11"
           :aria-label="`${subtask.title} löschen`"
           @click="remove(subtask)"
         >

@@ -51,7 +51,7 @@ async function submit(): Promise<void> {
   submitting.value = true
   try {
     await session.setup(parsed.data)
-    await router.push({ name: 'heute' })
+    await router.push({ name: 'aktuell' })
   } catch (error) {
     if (error instanceof ApiError) {
       fieldErrors.value = error.fieldErrors

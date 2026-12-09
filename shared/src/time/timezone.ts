@@ -64,6 +64,17 @@ export function endOfLocalDayExclusive(date: PlainDate, zone: string = APP_TIMEZ
 }
 
 /**
+ * Der Kalendertag nach `date` — «Morgen» der Ansicht «Aktuell».
+ *
+ * Bewusst über die Tagesgrenze statt über «+24 Stunden»: der Folgetag ist der
+ * Tag, auf den das exklusive Ende von `date` fällt. Am Umstellungssonntag
+ * (23 bzw. 25 Stunden), am Monats- und am Jahresende stimmt das von selbst.
+ */
+export function nextLocalDate(date: PlainDate, zone: string = APP_TIMEZONE): PlainDate {
+  return localDateOf(endOfLocalDayExclusive(date, zone), zone)
+}
+
+/**
  * Beginn des Kalendertages, auf den ein **Zeitpunkt** in Ortszeit fällt.
  *
  * Das Gegenstück zu `startOfLocalDay`, das von einem reinen Datum ausgeht.

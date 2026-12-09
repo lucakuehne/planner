@@ -7,6 +7,7 @@ import {
   isoWeekdayOf,
   localDateOf,
   localDayLengthMinutes,
+  nextLocalDate,
   snapToGrid,
   startOfLocalDay,
 } from './timezone.js'
@@ -119,6 +120,31 @@ describe('eachLocalDate', () => {
       '2026-03-29',
       '2026-03-30',
     ])
+  })
+})
+
+describe('nextLocalDate', () => {
+  it('liefert den Folgetag eines gewoehnlichen Tages', () => {
+    expect(nextLocalDate(NORMAL_DAY)).toBe('2026-09-04')
+  })
+
+  it('stimmt ueber beide Zeitumstellungen hinweg', () => {
+    // Vor- und Umstellungstag: 23 bzw. 25 Stunden, trotzdem genau ein Tag weiter.
+    expect(nextLocalDate('2026-03-28')).toBe(SPRING_FORWARD)
+    expect(nextLocalDate(SPRING_FORWARD)).toBe('2026-03-30')
+    expect(nextLocalDate('2026-10-24')).toBe(FALL_BACK)
+    expect(nextLocalDate(FALL_BACK)).toBe('2026-10-26')
+  })
+
+  it('wechselt ueber Monats-, Schaltjahres- und Jahresende', () => {
+    expect(nextLocalDate('2026-09-30')).toBe('2026-10-01')
+    expect(nextLocalDate('2026-02-28')).toBe('2026-03-01')
+    expect(nextLocalDate('2028-02-28')).toBe('2028-02-29')
+    expect(nextLocalDate('2026-12-31')).toBe('2027-01-01')
+  })
+
+  it('lehnt ein Datum im falschen Format ab', () => {
+    expect(() => nextLocalDate('2026-9-3')).toThrow(TypeError)
   })
 })
 

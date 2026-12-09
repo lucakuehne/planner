@@ -283,7 +283,7 @@ async function complete(taskId: string): Promise<void> {
               >
                 <button
                   type="button"
-                  class="flex size-8 shrink-0 items-center justify-center rounded-full border-2"
+                  class="touch-hit flex size-8 shrink-0 items-center justify-center rounded-full border-2"
                   :class="
                     packageDone(shipment)
                       ? 'border-success bg-success text-white'

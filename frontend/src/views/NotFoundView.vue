@@ -8,7 +8,7 @@ import Button from '@/components/ui/Button.vue'
     <p class="text-6xl font-semibold text-muted-foreground">404</p>
     <h1 class="text-xl font-semibold">Diese Seite gibt es nicht.</h1>
     <RouterLink to="/">
-      <Button variant="outline">Zur Heute-Ansicht</Button>
+      <Button variant="outline">Zu «Aktuell»</Button>
     </RouterLink>
   </main>
 </template>

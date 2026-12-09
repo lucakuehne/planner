@@ -41,7 +41,7 @@ export class CalendarController {
   }
 
   @Get('today')
-  @ApiOperation({ summary: 'Heute-Ansicht' })
+  @ApiOperation({ summary: 'Ansicht «Aktuell»: heute und morgen' })
   @ApiQuery({ name: 'date', required: false, example: '2026-09-03' })
   @ApiZodResponse(todaySchema)
   async today(@Auth() ctx: AuthContext, @Query('date') date?: string): Promise<TodayDto> {

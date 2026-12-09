@@ -256,7 +256,21 @@ export const calendarWindowSchema = z.object({
 })
 export type CalendarWindowDto = z.infer<typeof calendarWindowSchema>
 
-// ── Heute-Ansicht ────────────────────────────────────────────────────────────
+// ── Ansicht «Aktuell» (früher «Heute») ───────────────────────────────────────
+
+/**
+ * Ein Tag der Ansicht «Aktuell»: Termine, Fälliges, Auslastung.
+ *
+ * Überfälliges, Nachzutragendes und Besorgen gibt es nur einmal — sie hängen
+ * nicht an einem Tag, sondern am Jetzt, und stehen deshalb bei «Heute».
+ */
+export const agendaDaySchema = z.object({
+  date: z.string(),
+  events: z.array(eventSchema),
+  dueTasks: z.array(dueChipSchema),
+  capacity: calendarDaySchema,
+})
+export type AgendaDayDto = z.infer<typeof agendaDaySchema>
 
 export const todaySchema = z.object({
   date: z.string(),
@@ -268,5 +282,7 @@ export const todaySchema = z.object({
   capacity: calendarDaySchema,
   /** Ladenkarten, Hinweise und die Zusammenfassung fürs Briefing. */
   procurement: todayProcurementSchema,
+  /** Der Folgetag von `date` (Zürich), in derselben Antwort: eine Abfrage, ein Stand. */
+  tomorrow: agendaDaySchema,
 })
 export type TodayDto = z.infer<typeof todaySchema>

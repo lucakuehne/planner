@@ -154,7 +154,7 @@ const tagList = computed(() => tags.data.value ?? [])
 /** Der Bereich, in dem man sich gerade befindet — oder der zuletzt benutzte. */
 const currentArea = computed<Area>(() => route.meta.art ?? 'aufgaben')
 const currentAreaLabel = computed(() => AREA_LABELS[currentArea.value])
-// Nur innerhalb eines Bereichs bedeutet `?tag=` einen Filter; auf „Heute"
+// Nur innerhalb eines Bereichs bedeutet `?tag=` einen Filter; auf „Aktuell"
 // oder in den Einstellungen wäre ein markierter Tag eine Falschaussage.
 const activeTagId = computed(() =>
   route.meta.art && typeof route.query.tag === 'string' ? route.query.tag : '',
@@ -268,17 +268,17 @@ async function logout(): Promise<void> {
 
       <nav class="flex justify-around md:block md:space-y-0.5 md:px-2" aria-label="Bereiche">
         <RouterLink
-          :to="{ name: 'heute' }"
+          :to="{ name: 'aktuell' }"
           class="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-xs md:min-h-0 md:flex-none md:flex-row md:justify-start md:gap-2.5 md:rounded-md md:px-3 md:py-2 md:text-sm"
           :class="
-            route.name === 'heute'
+            route.name === 'aktuell'
               ? 'text-foreground md:bg-accent md:font-medium'
               : 'text-muted-foreground md:hover:bg-accent/60'
           "
-          :aria-current="route.name === 'heute' ? 'page' : undefined"
+          :aria-current="route.name === 'aktuell' ? 'page' : undefined"
         >
           <Sun class="size-5 shrink-0 md:size-4" aria-hidden="true" />
-          Heute
+          Aktuell
         </RouterLink>
 
         <!-- Aufgaben und Termine: die eigentliche Unterteilung. Ohne Filter —
@@ -608,7 +608,7 @@ async function logout(): Promise<void> {
          Details-Dialoge der Prüfliste liegen darüber. -->
     <NewEntryDialog v-if="newEntry" :key="newEntry.id" :request="newEntry" @close="closeNewEntry" />
 
-    <!-- Sendung und Artikel öffnen sich von überall (Heute, Kalender,
+    <!-- Sendung und Artikel öffnen sich von überall (Aktuell, Kalender,
          Benachrichtigungen, Aufgabendialog) — gezeigt werden sie einmal hier.
          Nach den Ansichten eingehängt, damit sie über deren Dialogen liegen. -->
     <ProcurementDialogHost />

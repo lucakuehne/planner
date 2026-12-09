@@ -525,12 +525,12 @@ async function submitStatuses(): Promise<void> {
             <span class="text-xs text-muted-foreground">
               {{ tag.taskCount }} Aufgaben · {{ tag.eventCount }} Termine
             </span>
-            <div v-if="canWrite" class="flex flex-wrap items-center gap-1">
+            <div v-if="canWrite" class="flex flex-wrap items-center gap-1 pointer-coarse:gap-3">
               <button
                 v-for="color in PALETTE"
                 :key="color"
                 type="button"
-                class="size-4 rounded-full border"
+                class="touch-hit size-4 rounded-full border pointer-coarse:size-8"
                 :class="
                   tag.color.toLowerCase() === color.toLowerCase()
                     ? 'border-foreground'
@@ -580,7 +580,7 @@ async function submitStatuses(): Promise<void> {
           </Button>
         </div>
         <div
-          class="flex flex-wrap items-center gap-1"
+          class="flex flex-wrap items-center gap-1 pointer-coarse:gap-3"
           role="group"
           aria-label="Farbe des neuen Tags"
         >
@@ -588,7 +588,7 @@ async function submitStatuses(): Promise<void> {
             v-for="color in PALETTE"
             :key="color"
             type="button"
-            class="size-5 rounded-full border-2"
+            class="touch-hit size-5 rounded-full border-2 pointer-coarse:size-8"
             :class="newTagColor === color ? 'border-foreground' : 'border-transparent'"
             :style="{ backgroundColor: color }"
             :aria-label="`Farbe ${color}`"

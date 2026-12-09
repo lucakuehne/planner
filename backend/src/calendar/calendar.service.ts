@@ -5,7 +5,9 @@ import {
   eachLocalDate,
   endOfLocalDayExclusive,
   localDateOf,
+  nextLocalDate,
   startOfLocalDay,
+  type AgendaDayDto,
   type CalendarDayDto,
   type CalendarWindowDto,
   type CapacityProfileDto,
@@ -112,32 +114,59 @@ export class CalendarService {
     }
   }
 
-  /** Alles, was heute ansteht — plus die Termine, die nachzutragen sind. */
+  /**
+   * Die Ansicht «Aktuell»: alles, was heute ansteht, die Termine zum
+   * Nachtragen — und der Folgetag mit Terminen und Fälligem.
+   *
+   * Überfällig, Nachtragen und Besorgen stehen nur bei heute: sie hängen am
+   * Jetzt, nicht an einem Kalendertag.
+   */
   async today(ctx: AuthContext, date?: PlainDate): Promise<TodayDto> {
     const scope = await this.scopes.forUser(ctx)
     const today = date ?? localDateOf(new Date(), APP_TIMEZONE)
-    const from = startOfLocalDay(today)
-    const to = endOfLocalDayExclusive(today)
+    const tomorrow = nextLocalDate(today)
 
-    const [events, timeBlocks, dueTasks, overdueTasks, needsFollowUp, profile, procurement] =
-      await Promise.all([
-        this.eventsInWindow(scope, from, to, {}),
-        this.timeBlocks.inWindow(scope, from, to),
-        this.dueChipsInWindow(scope, from, to, {}),
-        this.overdueChips(scope, from),
-        this.needsFollowUp(scope),
-        this.capacity.forWorkspace(scope.workspaceId),
-        this.procurement.today(scope, today),
-      ])
+    // Das Profil läuft parallel zu den übrigen Abfragen; beide Tage warten darauf.
+    const profile = this.capacity.forWorkspace(scope.workspaceId)
+    const [day, next, overdueTasks, needsFollowUp, procurement] = await Promise.all([
+      this.agendaDay(scope, today, profile),
+      this.agendaDay(scope, tomorrow, profile),
+      this.overdueChips(scope, startOfLocalDay(today)),
+      this.needsFollowUp(scope),
+      this.procurement.today(scope, today),
+    ])
 
     return {
       date: today,
-      events,
-      dueTasks,
+      events: day.events,
+      dueTasks: day.dueTasks,
       overdueTasks,
       needsFollowUp,
-      capacity: this.dayLoads([today], events, timeBlocks, profile)[0]!,
+      capacity: day.capacity,
       procurement,
+      tomorrow: next,
+    }
+  }
+
+  /** Termine, Fälliges und Auslastung eines Kalendertages. */
+  private async agendaDay(
+    scope: Scope,
+    date: PlainDate,
+    profile: Promise<CapacityProfileDto | null>,
+  ): Promise<AgendaDayDto> {
+    const from = startOfLocalDay(date)
+    const to = endOfLocalDayExclusive(date)
+    const [events, timeBlocks, dueTasks, capacityProfile] = await Promise.all([
+      this.eventsInWindow(scope, from, to, {}),
+      this.timeBlocks.inWindow(scope, from, to),
+      this.dueChipsInWindow(scope, from, to, {}),
+      profile,
+    ])
+    return {
+      date,
+      events,
+      dueTasks,
+      capacity: this.dayLoads([date], events, timeBlocks, capacityProfile)[0]!,
     }
   }
 

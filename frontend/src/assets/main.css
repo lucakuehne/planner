@@ -125,10 +125,15 @@
     color-scheme: dark;
   }
 
-  /* Angehakt in der Hausfarbe statt im Systemblau. */
+  /*
+   * Angehakt in der Hausfarbe statt im Systemblau. Nie schrumpfen: in einer
+   * Flex-Zeile mit langer Beschriftung drückt WebKit das Kästchen sonst schmaler
+   * als hoch.
+   */
   input[type='checkbox'],
   input[type='radio'] {
     accent-color: var(--primary);
+    flex-shrink: 0;
   }
 
   body {
@@ -142,12 +147,48 @@
       sans-serif;
   }
 
-  /* Touch-Ziele auf dem Handy: mindestens 44px, wie im Plan festgelegt. */
+  /*
+   * Touch-Ziele auf dem Handy: mindestens 44px, wie im Plan festgelegt.
+   *
+   * Nur die Höhe — bei kleinen Knöpfen mit fester Breite (Abhakkreis 20 px,
+   * Farbtupfer 16 px) wurde daraus ein hohes Oval: 20 × 44 statt 20 × 20.
+   * Am Computer fiel das nie auf, weil dort `pointer: fine` gilt und die Regel
+   * gar nicht greift; erst iPhone und iPad (und die Geräteemulation in den
+   * Entwicklerwerkzeugen) melden `pointer: coarse`. Solche Knöpfe tragen
+   * deshalb `touch-hit` (unten) und sind von der Mindesthöhe ausgenommen.
+   */
   @media (pointer: coarse) {
-    button,
-    a[role='button'],
-    [role='tab'] {
+    button:not(.touch-hit),
+    a[role='button']:not(.touch-hit),
+    [role='tab']:not(.touch-hit) {
       min-height: 44px;
+    }
+  }
+}
+
+@layer components {
+  /*
+   * Kleines sichtbares Bedienelement, grosse Trefferfläche.
+   *
+   * Für Abhakkreise und Farbtupfer: das Element behält seine Form (quadratisch
+   * bzw. rund), auf Touch-Geräten wächst nur die unsichtbare Trefferfläche auf
+   * 44 × 44 px, zentriert über dem Element. Die Zeile wird davon nicht höher.
+   * Wer `touch-hit` setzt, sorgt dafür, dass sich benachbarte Flächen nicht
+   * überdecken (Abstand oder Zeilenhöhe von 44 px).
+   */
+  .touch-hit {
+    position: relative;
+  }
+
+  @media (pointer: coarse) {
+    .touch-hit::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
     }
   }
 }

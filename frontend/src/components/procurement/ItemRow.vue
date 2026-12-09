@@ -50,7 +50,7 @@ function onRow(): void {
   >
     <button
       type="button"
-      class="flex shrink-0 items-center justify-center border-2 transition-colors"
+      class="touch-hit flex shrink-0 items-center justify-center border-2 transition-colors"
       :class="[
         large ? 'size-8' : 'size-6 max-md:size-7',
         selectable ? 'rounded-md' : 'rounded-full',

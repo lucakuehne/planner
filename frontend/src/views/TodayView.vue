@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { NEUTRAL_COLOR, type EventDto, type TaskDto } from '@planner/shared'
+import type { EventDto, TaskDto } from '@planner/shared'
 import { computed, ref } from 'vue'
 import { Inbox } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
 import { usePendingCount, useSetEventStatus, useTasks, useToday } from '@/api/queries'
+import AgendaEvents from '@/components/calendar/AgendaEvents.vue'
 import EventDialog from '@/components/event/EventDialog.vue'
 import NewEntryButton from '@/components/layout/NewEntryButton.vue'
 import TaskDialog from '@/components/task/TaskDialog.vue'
@@ -13,15 +14,18 @@ import TodayProcurementCard from '@/components/procurement/TodayProcurementCard.
 import Button from '@/components/ui/Button.vue'
 import Card from '@/components/ui/Card.vue'
 import { useCompletionNotices } from '@/composables/useCompletionNotices'
-import { formatDuration, formatFullDate, formatTime } from '@/composables/useFormat'
+import { formatFullDate, formatTime } from '@/composables/useFormat'
+import { agendaTasks } from '@/lib/current-view'
 
 /**
- * Heute.
+ * Aktuell (bis 12.2026 «Heute»).
  *
- * Die Startansicht: Termine des Tages, was heute fällig ist, was überfällig
- * ist — und der Abschnitt „Nachtragen" für vergangene Termine, deren Ausgang
- * noch offen ist. Letzterer ist die Gegenleistung dafür, dass „Durchgeführt"
- * von Hand gesetzt wird statt automatisch.
+ * Die Startansicht in zwei Abschnitten: **Heute** mit Terminen, Fälligem und
+ * Überfälligem, **Morgen** mit Terminen und Fälligem. Dazu der Abschnitt
+ * „Nachtragen" für vergangene Termine, deren Ausgang noch offen ist —
+ * die Gegenleistung dafür, dass „Durchgeführt" von Hand gesetzt wird statt
+ * automatisch. Beide Tage kommen aus einer Antwort (`/calendar/today`), die
+ * Live-Aktualisierung trifft deshalb beide zugleich.
  */
 const today = useToday()
 const setEventStatus = useSetEventStatus()
@@ -29,30 +33,31 @@ const { announceEventCompleted } = useCompletionNotices()
 // Auch auf dem Handy sichtbar, wo die untere Seitenleiste fehlt.
 const pendingCount = usePendingCount()
 
-// Die Chips der Heute-Ansicht tragen nur wenige Felder; für die Aufgabenzeilen
-// wird die volle Form gebraucht.
-const dueTaskIds = computed(() => [
-  ...(today.data.value?.dueTasks ?? []).map((chip) => chip.taskId),
-  ...(today.data.value?.overdueTasks ?? []).map((chip) => chip.taskId),
-])
+// Die Chips tragen nur wenige Felder; für die Aufgabenzeilen wird die volle
+// Form gebraucht. Die Zuordnung (heute, überfällig, morgen) liegt in `lib/`.
 const tasks = useTasks(() => ({ limit: 200, includeCompleted: false }))
+const lists = computed(() =>
+  agendaTasks(
+    {
+      dueToday: today.data.value?.dueTasks ?? [],
+      overdue: today.data.value?.overdueTasks ?? [],
+      dueTomorrow: today.data.value?.tomorrow.dueTasks ?? [],
+    },
+    tasks.data.value?.items ?? [],
+  ),
+)
 
-const relevantTasks = computed(() => {
-  const ids = new Set(dueTaskIds.value)
-  return (tasks.data.value?.items ?? []).filter((task) => ids.has(task.id))
-})
-const dueToday = computed(() => relevantTasks.value.filter((task) => !task.isOverdue))
-const overdue = computed(() => relevantTasks.value.filter((task) => task.isOverdue))
+/** «Mittwoch, 09. Dezember 2026» — mittags, damit keine Zone den Tag verschiebt. */
+const dayLabel = (date: string | undefined): string =>
+  date ? formatFullDate(`${date}T12:00:00`) : ''
 
-/**
- * „— verplant" wäre keine Aussage, sondern ein Formatierungsrest:
- * `formatDuration` liefert bei null einen Gedankenstrich, und der ergibt mit
- * dem angehängten Wort keinen Satz.
- */
-const plannedLabel = computed(() => {
-  const minutes = today.data.value?.capacity.occupiedMinutes ?? 0
-  return minutes > 0 ? `${formatDuration(minutes)} verplant` : 'nichts verplant'
-})
+// Leer nach den Chips des Servers, nicht nach den zugeordneten Aufgaben: die
+// volle Aufgabenliste kann noch laden oder eine Aufgabe nicht enthalten.
+const tomorrowIsEmpty = computed(
+  () =>
+    !(today.data.value?.tomorrow.events ?? []).length &&
+    !(today.data.value?.tomorrow.dueTasks ?? []).length,
+)
 
 const editingTask = ref<TaskDto | null>(null)
 const taskDialogOpen = ref(false)
@@ -81,12 +86,7 @@ async function markEvent(event: EventDto, status: 'COMPLETED' | 'NOT_COMPLETED')
 <template>
   <div class="mx-auto max-w-3xl px-4 py-6 sm:py-10">
     <header class="mb-6 flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h1 class="text-2xl font-semibold tracking-tight">Heute</h1>
-        <p class="text-sm text-muted-foreground">
-          {{ today.data.value ? formatFullDate(`${today.data.value.date}T12:00:00`) : '' }}
-        </p>
-      </div>
+      <h1 class="text-2xl font-semibold tracking-tight">Aktuell</h1>
       <!-- Ein Knopf für alles Neue; vorgewählt ist die zuletzt gespeicherte Art. -->
       <NewEntryButton kind="zuletzt" />
     </header>
@@ -107,10 +107,10 @@ async function markEvent(event: EventDto, status: 'COMPLETED' | 'NOT_COMPLETED')
 
     <p v-if="today.isPending.value" class="text-sm text-muted-foreground">Wird geladen …</p>
 
-    <template v-else>
+    <template v-else-if="today.data.value">
       <!-- Nachtragen: vergangene Termine ohne gesetzten Ausgang -->
       <Card
-        v-if="(today.data.value?.needsFollowUp ?? []).length"
+        v-if="today.data.value.needsFollowUp.length"
         class="mb-6 border-warning/50 bg-warning/5"
       >
         <div class="border-b border-warning/30 px-4 py-2.5">
@@ -118,7 +118,7 @@ async function markEvent(event: EventDto, status: 'COMPLETED' | 'NOT_COMPLETED')
           <p class="text-xs text-muted-foreground">Diese Termine sind vorbei. Hat es geklappt?</p>
         </div>
         <div
-          v-for="event in today.data.value?.needsFollowUp ?? []"
+          v-for="event in today.data.value.needsFollowUp"
           :key="event.id"
           class="flex flex-wrap items-center gap-2 border-b px-4 py-2.5 last:border-b-0"
         >
@@ -138,86 +138,125 @@ async function markEvent(event: EventDto, status: 'COMPLETED' | 'NOT_COMPLETED')
         </div>
       </Card>
 
-      <!-- Termine -->
-      <section class="mb-6">
-        <div class="mb-2 flex flex-wrap items-end justify-between gap-2">
-          <h2 class="text-sm font-medium">Termine</h2>
-          <LoadBar
-            v-if="today.data.value"
-            class="w-40"
-            :occupied-minutes="today.data.value.capacity.occupiedMinutes"
-            :capacity-minutes="today.data.value.capacity.capacityMinutes"
-            :is-overloaded="today.data.value.capacity.isOverloaded"
-          />
-          <span v-else class="text-xs text-muted-foreground">{{ plannedLabel }}</span>
+      <!-- ── Heute ─────────────────────────────────────────────────────── -->
+      <section class="mb-10" aria-labelledby="aktuell-heute" data-testid="aktuell-heute">
+        <div class="mb-3">
+          <h2 id="aktuell-heute" class="text-lg font-semibold">Heute</h2>
+          <p class="text-sm text-muted-foreground">{{ dayLabel(today.data.value.date) }}</p>
         </div>
-        <Card>
-          <p
-            v-if="!(today.data.value?.events ?? []).length"
-            class="px-4 py-6 text-center text-sm text-muted-foreground"
-          >
-            Keine Termine heute.
-          </p>
-          <button
-            v-for="event in today.data.value?.events ?? []"
-            :key="event.id"
-            class="flex w-full items-start gap-3 border-b px-4 py-2.5 text-left last:border-b-0 hover:bg-accent/40"
-            :class="event.status === 'NOT_COMPLETED' ? 'opacity-50' : ''"
-            @click="openEvent(event)"
-          >
-            <span class="mt-0.5 w-14 shrink-0 text-xs tabular-nums text-muted-foreground">
-              {{ event.isAllDay ? 'ganztags' : formatTime(event.startsAt) }}
-            </span>
-            <span
-              class="mt-1 h-4 w-1 shrink-0 rounded-full"
-              :style="{ backgroundColor: event.color ?? NEUTRAL_COLOR }"
-              :class="event.status === 'PROVISIONAL' ? 'opacity-50' : ''"
-              aria-hidden="true"
+
+        <section class="mb-6">
+          <div class="mb-2 flex flex-wrap items-end justify-between gap-2">
+            <h3 class="text-sm font-medium">Termine</h3>
+            <LoadBar
+              class="w-40"
+              :occupied-minutes="today.data.value.capacity.occupiedMinutes"
+              :capacity-minutes="today.data.value.capacity.capacityMinutes"
+              :is-overloaded="today.data.value.capacity.isOverloaded"
             />
-            <span class="min-w-0 flex-1">
-              <span
-                class="block truncate text-sm"
-                :class="event.status === 'NOT_COMPLETED' ? 'line-through' : ''"
-              >
-                {{ event.title }}
-              </span>
-              <span
-                v-if="event.location || event.status === 'PROVISIONAL'"
-                class="block truncate text-xs text-muted-foreground"
-              >
-                <template v-if="event.status === 'PROVISIONAL'">provisorisch</template>
-                <template v-if="event.status === 'PROVISIONAL' && event.location"> · </template>
-                {{ event.location }}
-              </span>
-            </span>
-          </button>
-        </Card>
+          </div>
+          <AgendaEvents
+            :events="today.data.value.events"
+            empty-text="Keine Termine heute."
+            @open="openEvent"
+          />
+        </section>
+
+        <!-- Besorgen: Läden mit Einkauf oder Paketen, dazu Hinweise. Leer → nichts. -->
+        <TodayProcurementCard :procurement="today.data.value.procurement" />
+
+        <!-- Überfällig: nur farblich markiert, nicht umsortiert oder umdatiert -->
+        <section v-if="lists.overdue.length" class="mb-6">
+          <h3 class="mb-2 text-sm font-medium text-destructive">Überfällig</h3>
+          <Card>
+            <TaskRow v-for="task in lists.overdue" :key="task.id" :task="task" @edit="openTask" />
+          </Card>
+        </section>
+
+        <section>
+          <h3 class="mb-2 text-sm font-medium">Heute fällig</h3>
+          <Card>
+            <p
+              v-if="tasks.isPending.value && today.data.value.dueTasks.length"
+              class="px-4 py-6 text-center text-sm text-muted-foreground"
+            >
+              Wird geladen …
+            </p>
+            <p
+              v-else-if="!lists.dueToday.length"
+              class="px-4 py-6 text-center text-sm text-muted-foreground"
+            >
+              Heute ist nichts fällig.
+            </p>
+            <TaskRow v-for="task in lists.dueToday" :key="task.id" :task="task" @edit="openTask" />
+          </Card>
+        </section>
       </section>
 
-      <!-- Besorgen: Läden mit Einkauf oder Paketen, dazu Hinweise. Leer → nichts. -->
-      <TodayProcurementCard
-        v-if="today.data.value?.procurement"
-        :procurement="today.data.value.procurement"
-      />
-
-      <!-- Überfällig: nur farblich markiert, nicht umsortiert oder umdatiert -->
-      <section v-if="overdue.length" class="mb-6">
-        <h2 class="mb-2 text-sm font-medium text-destructive">Überfällig</h2>
-        <Card>
-          <TaskRow v-for="task in overdue" :key="task.id" :task="task" @edit="openTask" />
-        </Card>
-      </section>
-
-      <section>
-        <h2 class="mb-2 text-sm font-medium">Heute fällig</h2>
-        <Card>
-          <p v-if="!dueToday.length" class="px-4 py-6 text-center text-sm text-muted-foreground">
-            Heute ist nichts fällig.
+      <!-- ── Morgen ────────────────────────────────────────────────────── -->
+      <section aria-labelledby="aktuell-morgen" data-testid="aktuell-morgen">
+        <div class="mb-3">
+          <h2 id="aktuell-morgen" class="text-lg font-semibold">Morgen</h2>
+          <p class="text-sm text-muted-foreground">
+            {{ dayLabel(today.data.value.tomorrow.date) }}
           </p>
-          <TaskRow v-for="task in dueToday" :key="task.id" :task="task" @edit="openTask" />
+        </div>
+
+        <!-- Ganz leer: ein Satz statt zwei leerer Karten. -->
+        <Card v-if="tomorrowIsEmpty">
+          <p class="px-4 py-6 text-center text-sm text-muted-foreground">
+            Morgen ist nichts geplant.
+          </p>
         </Card>
+
+        <template v-else>
+          <section class="mb-6">
+            <div class="mb-2 flex flex-wrap items-end justify-between gap-2">
+              <h3 class="text-sm font-medium">Termine</h3>
+              <LoadBar
+                class="w-40"
+                :occupied-minutes="today.data.value.tomorrow.capacity.occupiedMinutes"
+                :capacity-minutes="today.data.value.tomorrow.capacity.capacityMinutes"
+                :is-overloaded="today.data.value.tomorrow.capacity.isOverloaded"
+              />
+            </div>
+            <AgendaEvents
+              :events="today.data.value.tomorrow.events"
+              empty-text="Keine Termine morgen."
+              @open="openEvent"
+            />
+          </section>
+
+          <section>
+            <h3 class="mb-2 text-sm font-medium">Morgen fällig</h3>
+            <Card>
+              <p
+                v-if="tasks.isPending.value && today.data.value.tomorrow.dueTasks.length"
+                class="px-4 py-6 text-center text-sm text-muted-foreground"
+              >
+                Wird geladen …
+              </p>
+              <p
+                v-else-if="!lists.dueTomorrow.length"
+                class="px-4 py-6 text-center text-sm text-muted-foreground"
+              >
+                Morgen ist nichts fällig.
+              </p>
+              <TaskRow
+                v-for="task in lists.dueTomorrow"
+                :key="task.id"
+                :task="task"
+                @edit="openTask"
+              />
+            </Card>
+          </section>
+        </template>
       </section>
     </template>
+
+    <p v-else-if="today.isError.value" class="text-sm text-destructive">
+      Die Übersicht konnte nicht geladen werden.
+    </p>
 
     <TaskDialog
       :open="taskDialogOpen"

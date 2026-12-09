@@ -21,7 +21,7 @@ import { entryFromQuery, readLastKind } from '@/lib/new-entry'
  * **Zurück** (Knopf, Escape, Android- und Browser-Zurück, Wischgeste)
  * verlässt die Seite wie «Abbrechen»; nach dem Anlegen geht es ebenso zurück
  * zur vorherigen Ansicht, die Meldung erscheint dort. Ohne Vorgänger in der
- * App (Tieflink, neuer Tab) führt Zurück nach Heute.
+ * App (Tieflink, neuer Tab) führt Zurück nach «Aktuell».
  *
  * Die Adresse trägt Art, Tag-Filter und Kalenderanker (`?art=`, `?tag=`,
  * `?datum=`); `?karte=` (offene Details) gilt nur bis zum Neuladen.
@@ -78,13 +78,13 @@ function leave(): void {
  */
 let leaving = false
 
-/** Zurück zur vorherigen Ansicht; ohne Vorgänger nach Heute. */
+/** Zurück zur vorherigen Ansicht; ohne Vorgänger nach «Aktuell». */
 function goBack(): void {
   leaving = true
   returnFocusAfterLeave()
   const state = window.history.state as { back?: unknown } | null
   if (state?.back) router.back()
-  else void router.replace({ name: 'heute' })
+  else void router.replace({ name: 'aktuell' })
 }
 
 // Browser- und Android-Zurück während des Speicherns abweisen (`?karte=` bleibt frei).

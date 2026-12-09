@@ -19,7 +19,7 @@ declare module 'vue-router' {
   interface RouteMeta {
     title?: string
     public?: boolean
-    /** Objektart des Bereichs — fehlt bei Heute, Papierkorb und Einstellungen. */
+    /** Objektart des Bereichs — fehlt bei Aktuell, Papierkorb und Einstellungen. */
     art?: Area
     /** Darstellungsform innerhalb des Bereichs. */
     ansicht?: View
@@ -125,9 +125,9 @@ export const routes: RouteRecordRaw[] = [
     children: [
       {
         path: '',
-        name: 'heute',
+        name: 'aktuell',
         component: () => import('@/views/TodayView.vue'),
-        meta: { title: 'Heute' },
+        meta: { title: 'Aktuell' },
       },
       // «Neu erfassen» als eigene Seite (Handy; `docs/spec-erfassen.md`, 4.5).
       // Lazy wie alle Ansichten: `table.spec.ts` lädt diese Datei in Node.

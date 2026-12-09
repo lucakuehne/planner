@@ -211,8 +211,8 @@ function hours(minutes: number): string {
                 notification.briefing.isOverloaded ? ' — überlastet' : ''
               }}.
             </template>
-            <RouterLink :to="{ name: 'heute' }" class="underline-offset-2 hover:underline">
-              Zur Heute-Ansicht
+            <RouterLink :to="{ name: 'aktuell' }" class="underline-offset-2 hover:underline">
+              Zu «Aktuell»
             </RouterLink>
           </p>
         </div>

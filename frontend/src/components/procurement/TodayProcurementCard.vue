@@ -67,7 +67,7 @@ function openHint(hint: ProcurementHintDto): void {
 <template>
   <section v-if="visible" class="mb-6" data-testid="today-procurement">
     <div class="mb-2 flex items-end justify-between gap-2">
-      <h2 class="text-sm font-medium">Besorgen</h2>
+      <h3 class="text-sm font-medium">Besorgen</h3>
       <RouterLink
         :to="{ name: 'besorgen' }"
         class="text-xs text-muted-foreground underline-offset-2 hover:underline"

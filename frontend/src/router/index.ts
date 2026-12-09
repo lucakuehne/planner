@@ -46,7 +46,7 @@ router.beforeEach(async (to) => {
     return { name: 'einrichtung' }
   }
   if (!session.needsSetup && to.name === 'einrichtung') {
-    return { name: session.isAuthenticated ? 'heute' : 'anmelden' }
+    return { name: session.isAuthenticated ? 'aktuell' : 'anmelden' }
   }
 
   if (!to.meta.public && !session.isAuthenticated) {
@@ -55,7 +55,7 @@ router.beforeEach(async (to) => {
   }
 
   if (to.name === 'anmelden' && session.isAuthenticated) {
-    return { name: 'heute' }
+    return { name: 'aktuell' }
   }
 
   return true

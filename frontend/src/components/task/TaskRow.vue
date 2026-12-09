@@ -99,7 +99,7 @@ async function send(extra: Record<string, unknown>): Promise<void> {
     <div class="flex items-start gap-3 px-3 py-2.5">
       <button
         type="button"
-        class="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors"
+        class="touch-hit mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors"
         :class="
           isDone
             ? 'border-success bg-success text-white'

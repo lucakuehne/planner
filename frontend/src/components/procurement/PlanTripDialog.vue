@@ -206,7 +206,7 @@ const SELECT =
             v-for="weekday in ISO_WEEKDAYS"
             :key="weekday"
             type="button"
-            class="size-11 rounded-full border text-sm sm:size-10"
+            class="size-11 rounded-full border text-sm pointer-fine:sm:size-10"
             :class="
               weekdays.includes(weekday)
                 ? 'border-foreground bg-foreground text-background'

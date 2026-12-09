@@ -222,7 +222,7 @@ describe('Besorgen', () => {
 
 describe('unveraenderte Routen', () => {
   it('behaelt die Namen, auf die andere Stellen zeigen', () => {
-    expect(router.resolve('/').name).toBe('heute')
+    expect(router.resolve('/').name).toBe('aktuell')
     expect(router.resolve('/anmelden').name).toBe('anmelden')
     expect(router.resolve('/einrichtung').name).toBe('einrichtung')
     expect(router.resolve('/papierkorb').name).toBe('papierkorb')

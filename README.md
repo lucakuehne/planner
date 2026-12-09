@@ -7,7 +7,7 @@ Der vollständige Plan über alle sechs Ausbaustufen liegt unter
 
 **Stand: Stufe 1 (Fundament) abgeschlossen.**
 
-Nutzbar sind: Projekte (mit Archivierung und projektweiser Freigabe), Status-Sets mit Pflicht-Kategorien, Tags über Aufgaben und Termine, Aufgaben mit allen **vier** Datumsfeldern samt Unteraufgaben, Abhängigkeiten und Statussperre, Termine mit dem vierstufigen Lebenszyklus und Reisezeit-Puffer, Kommentare und Verlauf, Volltextsuche, Papierkorb — und die Ansichten Heute, Liste und Kalender (Tag/Woche/Monat).
+Nutzbar sind: Projekte (mit Archivierung und projektweiser Freigabe), Status-Sets mit Pflicht-Kategorien, Tags über Aufgaben und Termine, Aufgaben mit allen **vier** Datumsfeldern samt Unteraufgaben, Abhängigkeiten und Statussperre, Termine mit dem vierstufigen Lebenszyklus und Reisezeit-Puffer, Kommentare und Verlauf, Volltextsuche, Papierkorb — und die Ansichten Aktuell, Liste und Kalender (Tag/Woche/Monat). «Aktuell» (bis Dezember 2026 «Heute», Startseite `/`) zeigt zwei Abschnitte: **Heute** mit Terminen, Fälligem, Überfälligem, Nachtragen und Besorgen, **Morgen** mit Terminen und Fälligem; beide kommen aus einer Antwort von `GET /calendar/today` (Feld `tomorrow`, Folgetag nach Zürcher Kalender).
 
 Als Nächstes kommt Stufe 2: Zeitblöcke per Drag&Drop, Split-Ansicht, Kapazitätsmodell mit Überlastungswarnung, Ist-Dauer.
 
@@ -24,7 +24,7 @@ Die beiden Bereiche sind gleichwertig, aber nicht gleichartig — deshalb haben 
 
 Eine Aufgabe hat einen Status und wandert durch ihn hindurch; ein Termin hat einen Zeitpunkt. Ein Board für Termine hätte keine Spalten, die etwas bedeuten, und eine Terminliste wäre nur ein schlechterer Kalender. Welche Ansichten ein Bereich hat, steht an genau einer Stelle: `VIEWS_BY_AREA` in `frontend/src/router/routes.ts`. Daraus entstehen die Routen **und** der Umschalter; eine vierte Ansicht kostet dort einen Eintrag.
 
-Neues entsteht an einem Ort, «Neu erfassen», mit einem Umschalter Diktat · Termin · Aufgabe · Besorgung · Sendung. Am Computer und Tablet öffnet der Knopf **«+ Neu»** in den Kopfzeilen der Hauptansichten (Heute, Aufgaben, Termine, Besorgen) das Fenster «Neu erfassen», auf dem Handy führt der runde Knopf auf die Seite «Neu erfassen». Aufgabe, Besorgung und Sendung beginnen mit einer Zeile Kurzschrift, «Mehr Felder» zeigt das volle Formular; vorgewählt ist die Art der Ansicht, auf Heute die zuletzt genutzte. Tag-Filter und Kalendertag gehen mit (`docs/spec-erfassen.md`). Daneben bleiben das Erfassungsfeld der Einkaufsliste und der Klick in einen Zeitslot des Kalenders.
+Neues entsteht an einem Ort, «Neu erfassen», mit einem Umschalter Diktat · Termin · Aufgabe · Besorgung · Sendung. Am Computer und Tablet öffnet der Knopf **«+ Neu»** in den Kopfzeilen der Hauptansichten (Aktuell, Aufgaben, Termine, Besorgen) das Fenster «Neu erfassen», auf dem Handy führt der runde Knopf auf die Seite «Neu erfassen». Aufgabe, Besorgung und Sendung beginnen mit einer Zeile Kurzschrift, «Mehr Felder» zeigt das volle Formular; vorgewählt ist die Art der Ansicht, auf Aktuell die zuletzt genutzte. Tag-Filter und Kalendertag gehen mit (`docs/spec-erfassen.md`). Daneben bleiben das Erfassungsfeld der Einkaufsliste und der Klick in einen Zeitslot des Kalenders.
 
 Das **Board** kennt zwei Betriebsarten. Ist ein Projekt gefiltert, sind die Spalten die Status seines Status-Sets. Ohne Projektfilter sind es die **Kategorien** — jedes Projekt darf ein eigenes Set haben, und „In Arbeit" und „Läuft" wären sonst zwei Spalten für dasselbe. Genau dafür ist die Kategorie Pflicht.
 

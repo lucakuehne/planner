@@ -323,6 +323,55 @@ describe('Heute-Ansicht', () => {
       'Laengst faellig',
     ])
     expect(response.body.capacity.occupiedMinutes).toBe(60)
+    // Der Folgetag ist leer, traegt aber kein Ueberfaelliges.
+    expect(response.body.tomorrow.date).toBe('2026-09-04')
+    expect(response.body.tomorrow.events).toEqual([])
+    expect(response.body.tomorrow.dueTasks).toEqual([])
+    expect(response.body.tomorrow).not.toHaveProperty('overdueTasks')
+  })
+
+  it('liefert morgen mit Terminen und Faelligem, auch ueber die Zeitumstellung', async () => {
+    // 24.10.2026 (Sa), morgen ist der Umstellungssonntag 25.10. mit 25 Stunden.
+    await newEvent(luca, {
+      title: 'Samstag',
+      ...timed('2026-10-24T08:00:00.000Z', '2026-10-24T09:00:00.000Z'),
+    })
+    await newEvent(luca, {
+      title: 'Sonntag spaet',
+      // 23:30 Ortszeit (Winterzeit, UTC+1) — noch Sonntag, nicht Montag.
+      ...timed('2026-10-25T22:30:00.000Z', '2026-10-25T22:45:00.000Z'),
+    })
+    await newEvent(luca, {
+      title: 'Montag',
+      ...timed('2026-10-26T08:00:00.000Z', '2026-10-26T09:00:00.000Z'),
+    })
+    await luca.client.post('/tasks', {
+      title: 'Sonntag faellig',
+      // Der Server rundet die Frist auf das Ende des Ortstages: Sonntag 24:00
+      // ist nach der Umstellung 23:00 UTC, nicht 22:00.
+      latestEndAt: '2026-10-25T10:00:00.000Z',
+    })
+    await luca.client.post('/tasks', {
+      title: 'Samstag faellig',
+      latestEndAt: '2026-10-24T10:00:00.000Z',
+    })
+
+    const response = await luca.client.get('/calendar/today?date=2026-10-24')
+    expect(response.status).toBe(200)
+    const titles = (list: Array<{ title: string }>) => list.map((entry) => entry.title)
+    expect(titles(response.body.events)).toEqual(['Samstag'])
+    expect(titles(response.body.dueTasks)).toEqual(['Samstag faellig'])
+    expect(response.body.tomorrow.date).toBe('2026-10-25')
+    expect(titles(response.body.tomorrow.events)).toEqual(['Sonntag spaet'])
+    expect(titles(response.body.tomorrow.dueTasks)).toEqual(['Sonntag faellig'])
+    expect(response.body.tomorrow.capacity.date).toBe('2026-10-25')
+    expect(response.body.tomorrow.capacity.occupiedMinutes).toBe(15)
+  })
+
+  it('springt am Monatsende in den naechsten Monat', async () => {
+    const response = await luca.client.get('/calendar/today?date=2026-12-31')
+    expect(response.status).toBe(200)
+    expect(response.body.tomorrow.date).toBe('2027-01-01')
   })
 
   it('begrenzt das Nachzutragende auf sieben Tage', async () => {

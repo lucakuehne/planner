@@ -47,7 +47,7 @@ async function submit(): Promise<void> {
   try {
     await session.login(parsed.data.email, parsed.data.password)
     const target = safeRedirect()
-    await (target ? router.push(target) : router.push({ name: 'heute' }))
+    await (target ? router.push(target) : router.push({ name: 'aktuell' }))
   } catch (error) {
     // Das Backend unterscheidet bewusst nicht zwischen unbekannter Adresse
     // und falschem Passwort — die Meldung wird hier unverändert übernommen.
