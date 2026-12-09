@@ -573,7 +573,7 @@ const stateLine = computed(() => {
         :loading="!draftMode && saving"
         :disabled="!initialized"
       >
-        {{ draftMode ? 'In Prüfliste übernehmen' : 'Speichern' }}
+        {{ draftMode ? 'In Prüfliste übernehmen' : isEdit ? 'Speichern' : 'Anlegen' }}
       </Button>
     </template>
   </ProcurementDialogFrame>
