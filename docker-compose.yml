@@ -4,7 +4,7 @@
 # Image-Tag des jeweiligen Builds zwei Dateien im Branch «deploy»:
 #   docker-compose.yml             veröffentlicht einen Host-Port (Proxy auf dem Host)
 #   docker-compose.proxy-netz.yml  hängt die App ins Netz eines Proxy-Containers
-# Portainer zieht nur diesen Branch; «ghcr.io/lucakuehne/planner:sha-82dc9a0» unten ist ein
+# Portainer zieht nur diesen Branch; «ghcr.io/lucakuehne/planner:sha-bc9b5f6» unten ist ein
 # Platzhalter.
 #
 # Der Stack macht kein TLS; das übernimmt der vorhandene Reverse Proxy.
@@ -21,7 +21,7 @@ x-logging: &logging
 
 services:
   app:
-    image: ghcr.io/lucakuehne/planner:sha-82dc9a0
+    image: ghcr.io/lucakuehne/planner:sha-bc9b5f6
     restart: unless-stopped
     depends_on:
       postgres:
