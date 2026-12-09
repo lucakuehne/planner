@@ -178,7 +178,7 @@ const truncated = computed(() => {
 const editingTask = ref<TaskDto | null>(null)
 const dialogOpen = ref(false)
 
-function openTask(task: TaskDto | null): void {
+function openTask(task: TaskDto): void {
   editingTask.value = task
   dialogOpen.value = true
 }
@@ -196,7 +196,7 @@ async function moveTo(task: TaskDto, columnKey: string): Promise<void> {
 
 <template>
   <div class="px-4 py-6 sm:py-8">
-    <TaskViewHeader :state="state" @create="openTask(null)" />
+    <TaskViewHeader :state="state" />
 
     <TaskFilterBar :state="state" :count="`${tasks.data.value?.total ?? 0} Aufgaben`" />
 
@@ -320,7 +320,6 @@ async function moveTo(task: TaskDto, columnKey: string): Promise<void> {
     <TaskDialog
       :open="dialogOpen"
       :task="editingTask"
-      :default-tag-id="state.tagId.value || null"
       @close="dialogOpen = false"
       @saved="dialogOpen = false"
     />

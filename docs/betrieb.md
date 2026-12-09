@@ -126,23 +126,53 @@ Pflicht (der Stack startet ohne sie nicht):
 
 Optional (Vorgabe in Klammern):
 
-| Variable                                                  | Bedeutung                                                                                                                          |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `PLANNER_HTTP_PORT` (`8080`)                              | Nur `docker-compose.yml`: Host-Port, auf den der Proxy zeigt                                                                       |
-| `PLANNER_HTTP_BIND` (`127.0.0.1`)                         | Nur `docker-compose.yml`: Host-Adresse des Ports. `0.0.0.0` macht die App ohne TLS aus dem Internet erreichbar (siehe Abschnitt 4) |
-| `ANTHROPIC_API_KEY` (leer)                                | Schlüssel für die Diktat-Erfassung; leer = Diktat aus. Empfehlungen in `.env.example`                                              |
-| `DICTATION_MODEL`, `DICTATION_DAILY_LIMIT`                | Modell und Tageslimit des Diktats (`claude-sonnet-5-5`, `50`)                                                                      |
-| `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_TTL`, `INVITATION_TTL` | Gültigkeitsdauern (`15m`, `30d`, `7d`)                                                                                             |
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`  | Web-Push. Der Versand ist noch nicht gebaut; leer lassen                                                                           |
-| `TRASH_RETENTION_DAYS` (`30`)                             | Aufbewahrung im Papierkorb                                                                                                         |
-| `MAX_UPLOAD_BYTES` (`26214400`)                           | Obergrenze für Dateianhänge (vorbereitet, Anhänge sind noch nicht gebaut)                                                          |
-| `JOBS_ENABLED` (`true`)                                   | Hintergrundarbeit der Automatisierung                                                                                              |
+| Variable                                                  | Bedeutung                                                                                                                                      |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PLANNER_HTTP_PORT` (`8080`)                              | Nur `docker-compose.yml`: Host-Port, auf den der Proxy zeigt                                                                                   |
+| `PLANNER_HTTP_BIND` (`127.0.0.1`)                         | Nur `docker-compose.yml`: Host-Adresse des Ports. `0.0.0.0` macht die App ohne TLS aus dem Internet erreichbar (siehe Abschnitt 4)             |
+| `ANTHROPIC_API_KEY` (leer)                                | Schlüssel für die Diktat-Erfassung; leer = Diktat aus. Empfehlungen in `.env.example`                                                          |
+| `DICTATION_MODEL`, `DICTATION_DAILY_LIMIT`                | Modell und Tageslimit des Diktats (`claude-sonnet-5-5`, `50`)                                                                                  |
+| `DEEPGRAM_API_KEY` (leer)                                 | Mikrofon-Knopf im Diktat (Deepgram); leer = kein Mikrofon. Schlüssel mit Rolle **Member** anlegen, sonst 403 (Abschnitt «Diktat mit Mikrofon») |
+| `DICTATION_VOICE_MAX_SECONDS` (`300`)                     | Höchstdauer einer Aufnahme mit dem Mikrofon, in Sekunden (30 bis 3600)                                                                         |
+| `DICTATION_VOICE_DAILY_MINUTES` (`60`)                    | Mikrofon-Minuten pro Zürcher Tag, ganze Installation (0 bis 1440; `0` sperrt das Mikrofon)                                                     |
+| `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_TTL`, `INVITATION_TTL` | Gültigkeitsdauern (`15m`, `30d`, `7d`)                                                                                                         |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`  | Web-Push. Der Versand ist noch nicht gebaut; leer lassen                                                                                       |
+| `TRASH_RETENTION_DAYS` (`30`)                             | Aufbewahrung im Papierkorb                                                                                                                     |
+| `MAX_UPLOAD_BYTES` (`26214400`)                           | Obergrenze für Dateianhänge (vorbereitet, Anhänge sind noch nicht gebaut)                                                                      |
+| `JOBS_ENABLED` (`true`)                                   | Hintergrundarbeit der Automatisierung                                                                                                          |
 
 E-Mail (SMTP) ist bewusst nicht vorgesehen und fehlt im Stack.
 
 **`PUBLIC_BASE_URL` muss exakt stimmen.** Die Herkunftsprüfung vergleicht jede schreibende Anfrage mit dieser Adresse; weicht sie ab (anderer Host, `http` statt `https`, Port), scheitern Anmeldung und jede Änderung mit «Anfrage aus unerwarteter Herkunft abgelehnt». Der Start bricht ab, wenn sie nicht mit `https://` beginnt.
 
 Die Geheimnisse leben nur in Portainer. Wer sie verliert, kann sie neu setzen: neue JWT-Geheimnisse melden alle Geräte ab, mehr nicht. Das Datenbankpasswort dagegen ist beim ersten Start in die Datenbank geschrieben worden; es später nur in Portainer zu ändern, sperrt die Anwendung aus (dann zusätzlich in der Datenbank mit `ALTER USER planner PASSWORD '…'` ändern).
+
+### Diktat mit Mikrofon (Deepgram)
+
+Optional. Mit `DEEPGRAM_API_KEY` erscheint im Diktat-Feld ein Mikrofon-Knopf: Der Text läuft live ins Feld (`docs/spec-diktat-stimme.md`). Ton und Text gehen direkt vom Gerät zu Deepgram; der Server gibt nur kurzlebige Token aus (`POST https://api.deepgram.com/v1/auth/grant`) und zählt die Minuten in der Tabelle `dictation_voice_sessions`.
+
+- **Schlüssel:** In der Deepgram-Console einen API-Schlüssel mit der Rolle **Member** anlegen. Mit einer schwächeren Rolle lehnt Deepgram die Token-Ausgabe mit 403 «Insufficient permissions» ab; das Gerät meldet dann «Deepgram lehnt den Schlüssel ab».
+- **CSP:** `connect-src` erlaubt `wss://api.deepgram.com` nur, wenn der Schlüssel gesetzt ist. Ohne Schlüssel bleibt die Seite bei `'self'`.
+- **Kosten:** Deepgram rechnet die gestreamte Tondauer ab. Höchstens `DICTATION_VOICE_MAX_SECONDS` pro Aufnahme (Vorgabe 5 Minuten) und `DICTATION_VOICE_DAILY_MINUTES` pro Tag für die ganze Installation (Vorgabe 60 Minuten) sind die obere Grenze. Jede Token-Ausgabe reserviert die erlaubte Dauer; meldet das Gerät nach dem Ende nicht (Absturz, kein Netz), bleibt die Reservierung stehen. Das Kontingent ist dann früher voll, nie zu spät.
+- **Datenschutz:** Jede Verbindung setzt `mip_opt_out=true` (kein Training). Kein Ton und kein Text werden gespeichert, keine Transkripte im Server-Log. Die Namen der Läden und Tags gehen als Stichwörter mit und stehen damit in den Nutzungsprotokollen bei Deepgram.
+
+#### Auf dem Telefon testen
+
+Das Mikrofon geht nur in einem sicheren Kontext (HTTPS oder `localhost`). Am Computer genügt `http://localhost:5173`; über `http://<LAN-IP>` ist der Knopf gesperrt, mit Hinweis. Das Telefon braucht eine **HTTPS-Adresse**:
+
+**A) Tunnel auf den Dev-Server** (z. B. `cloudflared tunnel --url http://localhost:5173` oder `tailscale serve`; das Werkzeug muss man selbst installieren). Der Tunnel liefert eine Adresse wie `https://abc-def.trycloudflare.com`. Dann:
+
+1. In der `.env` vorübergehend `PUBLIC_BASE_URL=https://abc-def.trycloudflare.com` setzen (genau die Tunnel-Adresse, ohne Schrägstrich am Ende) und das Backend neu starten. Sonst lehnt die Herkunftsprüfung Anmeldung und `POST /capture/dictation/voice/token` mit 403 «Anfrage aus unerwarteter Herkunft abgelehnt.» ab. Ausserhalb von Produktion bleibt `localhost:5173` trotzdem erlaubt.
+2. Vite mit dem Tunnel-Host als erlaubtem Host starten, sonst kommt «Blocked request. This host is not allowed»: `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=abc-def.trycloudflare.com pnpm dev` (eingebaute Umgebungsvariable von Vite; nichts Dauerhaftes in der Konfiguration).
+3. Auf dem Telefon die Tunnel-Adresse öffnen, anmelden, das Diktat öffnen und auf das Mikrofon tippen.
+4. Den Tunnel gleich nach dem Test beenden (Strg+C). Solange er läuft, ist die Dev-Instanz unter der Tunnel-Adresse **aus dem Internet erreichbar**: mit der Dev-Datenbank, den echten Schlüsseln aus der `.env` (Anthropic, Deepgram) und ohne CSP und HSTS. Eine Anmeldung ist zwar nötig, Anmeldeversuche und Verbrauch über die Dev-Instanz wären aber möglich.
+5. Danach `PUBLIC_BASE_URL` zurück auf `http://localhost:5173` setzen.
+
+**B) Die ausgerollte Instanz** (HTTPS hinter dem Proxy): `DEEPGRAM_API_KEY` im Stack setzen; die CSP erlaubt `wss://api.deepgram.com` dann von selbst.
+
+Während der Aufnahme nicht sperren und nicht die App wechseln: Das beendet die Aufnahme (mit Meldung, der Text bleibt).
+
+**Tests** erreichen Deepgram nie: Die vitest-Konfigurationen erzwingen `DEEPGRAM_API_KEY=''`, und der Token-Client hat dieselbe Falle wie das Diktat (`backend/src/dictation/voice/deepgram-network-guard.spec.ts`).
 
 ## 4. Reverse Proxy
 

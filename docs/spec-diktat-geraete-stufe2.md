@@ -889,6 +889,9 @@ Gezeigt:
 Die Plattform wird einmal beim Laden des Moduls aus `navigator` bestimmt
 (`dictationPlatformOf(typeof navigator === 'undefined' ? null : navigator)`), nicht reaktiv.
 
+Mit eingerichtetem Mikrofon steht davor der Hinweis auf den Mikrofon-Knopf; siehe
+`docs/spec-diktat-stimme.md` (Nachtrag 09.12.2026).
+
 ### A.4 Einstellungen
 
 `views/SettingsView.vue`, Abschnitt «Diktat», neuer Einleitungstext (ersetzt den heutigen):

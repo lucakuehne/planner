@@ -24,8 +24,13 @@ export default defineConfig({
       ANTHROPIC_API_KEY: '',
       ANTHROPIC_AUTH_TOKEN: '',
       ANTHROPIC_BASE_URL: 'http://127.0.0.1:9',
+      // Testschutz Mikrofon: nie der echte Deepgram-Schlüssel aus der .env
+      // (Beweis in `src/dictation/voice/deepgram-network-guard.spec.ts`).
+      DEEPGRAM_API_KEY: '',
       DICTATION_MODEL: 'claude-sonnet-5-5',
       DICTATION_DAILY_LIMIT: '50',
+      DICTATION_VOICE_MAX_SECONDS: '300',
+      DICTATION_VOICE_DAILY_MINUTES: '60',
     },
     testTimeout: 120_000,
     hookTimeout: 120_000,

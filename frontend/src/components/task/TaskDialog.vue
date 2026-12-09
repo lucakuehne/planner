@@ -66,6 +66,11 @@ const props = defineProps<{
    * (`docs/spec-diktat.md`, 5.7).
    */
   dictationDraft?: DictationTaskDraft | null
+  /**
+   * Überschrift statt «Neue Aufgabe» — im Fenster «Neu erfassen», das
+   * darunter im Slot `kopf` den Art-Umschalter zeigt.
+   */
+  heading?: string
 }>()
 const emit = defineEmits<{
   close: []
@@ -275,6 +280,15 @@ function adoptDraft(): void {
   emit('close')
 }
 
+/**
+ * Für das Fenster «Neu erfassen»: der getippte Titel geht beim Wechsel der
+ * Art mit; während des Speicherns ist der Umschalter gesperrt.
+ */
+defineExpose({
+  entryTitle: (): string => form.value.title,
+  isSaving: (): boolean => createTask.isPending.value,
+})
+
 async function submit(): Promise<void> {
   formError.value = ''
   fieldErrors.value = {}
@@ -341,13 +355,17 @@ async function submit(): Promise<void> {
     tabindex="-1"
     @click.self="emit('close')"
   >
+    <!-- Im Fenster «Neu erfassen» (`heading`) so breit wie die anderen drei Arten
+         und mit Schliessen auch auf dem Desktop: beim Wechsel springt nichts. -->
     <div
-      class="max-h-dvh w-full max-w-2xl overflow-y-auto rounded-t-xl border bg-card p-6 shadow-lg sm:rounded-xl max-sm:h-dvh max-sm:max-w-none max-sm:rounded-none max-sm:border-0 max-sm:p-4 max-sm:pb-[calc(1rem+env(safe-area-inset-bottom))]"
+      class="max-h-dvh w-full overflow-y-auto rounded-t-xl border bg-card p-6 shadow-lg sm:rounded-xl max-sm:h-dvh max-sm:max-w-none max-sm:rounded-none max-sm:border-0 max-sm:p-4 max-sm:pb-[calc(1rem+env(safe-area-inset-bottom))]"
+      :class="heading ? 'max-w-xl' : 'max-w-2xl'"
     >
       <!-- Auf dem Telefon füllt der Dialog den Bildschirm: Schliessen oben, wo man es sucht. -->
       <button
         type="button"
-        class="float-right -mr-2 -mt-2 flex size-11 items-center justify-center rounded-md text-muted-foreground sm:hidden"
+        class="float-right -mr-2 -mt-2 flex size-11 items-center justify-center rounded-md text-muted-foreground sm:size-9"
+        :class="heading ? 'hover:bg-accent' : 'sm:hidden'"
         aria-label="Schliessen"
         @click="emit('close')"
       >
@@ -356,7 +374,11 @@ async function submit(): Promise<void> {
       <div class="mb-5 flex flex-wrap items-center justify-between gap-2">
         <h2 :id="headingId" class="text-lg font-semibold">
           {{
-            draftMode ? 'Aufgabe aus dem Diktat' : isEdit ? 'Aufgabe bearbeiten' : 'Neue Aufgabe'
+            draftMode
+              ? 'Aufgabe aus dem Diktat'
+              : isEdit
+                ? 'Aufgabe bearbeiten'
+                : heading || 'Neue Aufgabe'
           }}
         </h2>
         <p
@@ -373,6 +395,11 @@ async function submit(): Promise<void> {
           :suggested-name="task.title"
         />
         <TemplatePicker v-else-if="!draftMode" entity-type="TASK" @apply="applyTemplate" />
+      </div>
+
+      <!-- Der Art-Umschalter des Fensters «Neu erfassen». -->
+      <div v-if="$slots.kopf" class="mb-5">
+        <slot name="kopf" />
       </div>
 
       <form class="space-y-5" novalidate @submit.prevent="submit">

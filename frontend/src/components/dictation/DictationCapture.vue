@@ -1,21 +1,36 @@
 <script setup lang="ts">
 import { DICTATION_MAX_TEXT_CHARS, DICTATION_TEXT_COUNTER_FROM } from '@planner/shared'
-import { computed, ref, useId } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import Button from '@/components/ui/Button.vue'
 import { injectDictation } from '@/composables/useDictation'
+import { voiceSupported } from '@/composables/useDictationVoice'
 import { showNotice } from '@/composables/useNotices'
 import type { DictationSection } from '@/lib/dictation-drafts'
 import { QUEUED_SAVED_LINE, queuedStatusText } from '@/lib/dictation-queue'
 import {
   ariaShortcut as ariaShortcutOf,
   DEVICE_PLATFORM,
-  DICTATION_PLATFORM_HINTS,
+  dictationHintFor,
   shortcutLabel,
   submitKeyModeOf,
 } from '@/lib/dictation-platform'
 import { errorAction, showUsage } from '@/lib/dictation-review'
+import {
+  INSECURE_CONTEXT_MESSAGE,
+  liveSegments,
+  VOICE_BUSY_MESSAGE,
+  VOICE_OFFLINE_MESSAGE,
+  VOICE_SPLIT_LOCKED_MESSAGE,
+  remainingVoiceSeconds,
+  showVoiceUsage,
+  voiceButtonState,
+  voiceExhaustedMessage,
+  voiceUsageLine,
+  type InsertPoint,
+} from '@/lib/dictation-voice'
 import { isSubmitKey } from '@/lib/quick-capture'
 import { useMediaQuery } from '@/composables/useMediaQuery'
+import DictationVoiceButton from './DictationVoiceButton.vue'
 
 /**
  * Das Textfeld des Diktats: gross, mehrzeilig, für die Diktierfunktion des
@@ -35,6 +50,13 @@ import { useMediaQuery } from '@/composables/useMediaQuery'
  * Seit Stufe 2 zeigt derselbe Baustein auch einen wartenden Text (`QUEUED`:
  * nur Lesen, mit «Jetzt versuchen», «Bearbeiten», «Entfernen») und einen,
  * der gerade oder im Hintergrund aufgeteilt wird (`PARSING`).
+ *
+ * Mit eingerichtetem Mikrofon (Deepgram, `docs/spec-diktat-stimme.md`, 2)
+ * steht links vor «Aufteilen» der Mikrofon-Knopf. Während der Aufnahme ist
+ * das Textfeld ausgeblendet; an seiner Stelle zeigt ein nicht fokussierbares
+ * Feld den Text live (endgültige Teile normal, Zwischentext grau). So geht
+ * die Bildschirmtastatur während der Aufnahme nicht auf. Danach ist der Text
+ * normal bearbeitbar; aufgeteilt wird nie von selbst.
  */
 const props = defineProps<{
   section: DictationSection | null
@@ -64,19 +86,68 @@ const queuedStatus = computed(() =>
   props.section ? queuedStatusText(props.section, { online: dictation.online.value }) : '',
 )
 const disabledService = computed(() => dictation.status.data.value?.enabled === false)
+
+// ── Mikrofon ──────────────────────────────────────────────────────────────────
+const voice = dictation.voice
+const voiceStatus = computed(() => voice.status.data.value)
+/** Die laufende Aufnahme schreibt in dieses Feld. */
+const recordingHere = computed(() => voice.isRecordingFor(props.section))
+const voiceState = computed(() =>
+  voiceButtonState({
+    enabled: voice.enabled.value,
+    editable: props.section === null || props.section.state === 'DRAFT',
+    secure: voiceSupported(),
+    online: dictation.online.value,
+    remainingSeconds: voiceStatus.value ? remainingVoiceSeconds(voiceStatus.value) : undefined,
+    phase: voice.phase.value,
+    recordingHere: recordingHere.value,
+  }),
+)
+const showVoice = computed(() => voiceState.value !== 'HIDDEN')
+/** Gesperrt mit Hinweis unter dem Feld. */
+const voiceBlockedHint = computed(() => {
+  switch (voiceState.value) {
+    case 'OFFLINE':
+      return VOICE_OFFLINE_MESSAGE
+    case 'INSECURE':
+      return INSECURE_CONTEXT_MESSAGE
+    case 'EXHAUSTED':
+      return voiceExhaustedMessage(voiceStatus.value?.dailySeconds ?? 0)
+    case 'BUSY':
+      return VOICE_BUSY_MESSAGE
+    default:
+      return null
+  }
+})
+const voiceNotice = computed(() => (voice.hasNoticeFor(props.section) ? voice.notice.value : null))
+/** Live-Anzeige: Text bis zur Einfügestelle, Zwischentext, Rest. */
+const liveParts = computed(() => {
+  const live = voice.live.value
+  return recordingHere.value && live ? liveSegments(live, voice.interim.value) : null
+})
+const liveBox = ref<HTMLElement | null>(null)
+/** Statustext für Bildschirmleser, nur bei Zustandswechsel. */
+const voiceAnnouncement = ref('')
+
 const canSplit = computed(
   () =>
     props.section !== null &&
     props.section.state === 'DRAFT' &&
     length.value > 0 &&
     !tooLong.value &&
-    !disabledService.value,
+    !disabledService.value &&
+    !recordingHere.value,
 )
 const usage = computed(() => {
   const status = dictation.status.data.value
-  return status && status.enabled && showUsage(status)
-    ? `Heute ${status.usedToday} von ${status.dailyLimit} Diktaten`
-    : null
+  const lines: string[] = []
+  if (status && status.enabled && showUsage(status)) {
+    lines.push(`Heute ${status.usedToday} von ${status.dailyLimit} Diktaten`)
+  }
+  if (voiceStatus.value && showVoiceUsage(voiceStatus.value)) {
+    lines.push(voiceUsageLine(voiceStatus.value))
+  }
+  return lines.length > 0 ? lines.join(' · ') : null
 })
 const counter = computed(() =>
   text.value.length >= DICTATION_TEXT_COUNTER_FROM
@@ -104,7 +175,9 @@ const fieldSize = computed(() => {
 })
 /** Wie man auf diesem Gerät diktiert: nur im grossen, leeren Feld. */
 const platformHint = computed(() =>
-  !props.compact && text.value.length === 0 ? DICTATION_PLATFORM_HINTS[DEVICE_PLATFORM] : null,
+  !props.compact && text.value.length === 0 && !recordingHere.value
+    ? dictationHintFor(DEVICE_PLATFORM, voiceState.value === 'IDLE')
+    : null,
 )
 
 // Reaktiv: Ein iPad, an das eine Tastatur mit Trackpad angesteckt wird, wechselt.
@@ -117,7 +190,96 @@ const shortcut = shortcutLabel(DEVICE_PLATFORM)
 const ariaShortcut = ariaShortcutOf(DEVICE_PLATFORM)
 
 function onInput(event: Event): void {
+  voice.clearNotice()
   dictation.setText(props.section?.sectionId ?? null, (event.target as HTMLTextAreaElement).value)
+}
+
+/**
+ * Wohin der neue Text kommt (2.5): an den Cursor, wenn das Feld beim Tipp
+ * auf das Mikrofon den Fokus hatte, sonst ans Ende. Gefragt wird im
+ * `pointerdown`, bevor der Tipp den Fokus wegnimmt; nie `preventDefault`
+ * (iOS schickt sonst kein `click`).
+ */
+let pressedAt: { at: InsertPoint | null; time: number } | null = null
+/** So kurz nach dem `pointerdown` muss das `click` kommen, sonst gilt die Stelle nicht. */
+const PRESS_MAX_MS = 1_000
+function onVoicePointerDown(): void {
+  const el = field.value
+  pressedAt = {
+    at:
+      el && document.activeElement === el
+        ? { start: el.selectionStart ?? el.value.length, end: el.selectionEnd ?? el.value.length }
+        : null,
+    time: performance.now(),
+  }
+}
+
+/** Tippen startet bzw. stoppt; synchron im `click` (AudioContext auf iOS). */
+function onVoicePress(): void {
+  // Ein abgebrochener Tipp (Finger weggezogen) liesse sonst eine alte Stelle
+  // stehen, die ein späterer Start per Tastatur übernähme.
+  const at = pressedAt && performance.now() - pressedAt.time < PRESS_MAX_MS ? pressedAt.at : null
+  pressedAt = null
+  if (voiceState.value === 'IDLE') {
+    // Tastatur zu, damit der Text Platz hat; der Fokus kommt nie ins Feld.
+    if (field.value && document.activeElement === field.value) field.value.blur()
+    takeFieldText()
+    // Grundlage ist der Feldinhalt: `props.section` ist bis zum nächsten
+    // Rendern noch der alte Stand, und `at` stammt aus dem Feld.
+    voice.start(props.section, at, field.value?.value ?? text.value)
+  } else if (voiceState.value === 'STARTING' || voiceState.value === 'LISTENING') {
+    voice.stop()
+  }
+}
+
+watch(
+  () => [recordingHere.value, voice.phase.value] as const,
+  ([here, phase], previous) => {
+    const wasHere = previous?.[0] ?? false
+    if (here && phase === 'listening') voiceAnnouncement.value = 'Aufnahme läuft'
+    if (wasHere && !here) {
+      // Der Grund (etwa «Nach 5 Minuten beendet») gleich mit; Fehler liest
+      // `role="alert"` vor.
+      const info = voiceNotice.value?.kind === 'info' ? ` ${voiceNotice.value.text}` : ''
+      voiceAnnouncement.value = `Aufnahme beendet.${info}`
+      void focusAfterRecording()
+    }
+  },
+  { flush: 'post' },
+)
+
+// Hinweise während der Aufnahme («Noch 30 Sekunden.») über die immer
+// vorhandene Live-Region: eine, die erst mit ihrem Text entsteht, lesen
+// Bildschirmleser oft nicht vor.
+watch(
+  () => voiceNotice.value,
+  (notice) => {
+    if (notice?.kind === 'info' && recordingHere.value) voiceAnnouncement.value = notice.text
+  },
+)
+
+// Wächst der Text, ans Ende der eingefügten Stelle scrollen.
+watch(liveParts, () => {
+  void nextTick(() => {
+    const box = liveBox.value
+    const mark = box?.querySelector<HTMLElement>('[data-live-end]')
+    if (box && mark) box.scrollTop = Math.max(0, mark.offsetTop - box.clientHeight + 32)
+  })
+})
+
+/**
+ * Nach dem Stopp (2.4): mit Maus oder Trackpad der Fokus ins Feld, Cursor
+ * hinter den eingefügten Text. Nur Touch: kein Fokus, damit nicht die
+ * Tastatur «Aufteilen» verdeckt.
+ */
+async function focusAfterRecording(): Promise<void> {
+  if (submitMode.value !== 'MOD_ENTER') return
+  const caret = voice.lastCaret.value
+  await nextTick()
+  const el = field.value
+  if (!el || !caret || caret.sectionId !== props.section?.sectionId) return
+  el.focus({ preventScroll: true })
+  el.setSelectionRange(caret.caret, caret.caret)
 }
 
 /**
@@ -174,6 +336,7 @@ function edit(): void {
 
 function onKeydown(event: KeyboardEvent): void {
   if (!isSubmitKey(event, submitMode.value)) return
+  if (recordingHere.value) return
   event.preventDefault()
   submit()
 }
@@ -184,7 +347,7 @@ function cancel(): void {
 }
 
 function remove(): void {
-  if (!props.section) return
+  if (!props.section || recordingHere.value) return
   if (text.value.trim() && !window.confirm('Diesen Text verwerfen?')) return
   dictation.removeSection(props.section.sectionId)
 }
@@ -251,6 +414,7 @@ function remove(): void {
     <template v-else>
       <label :for="id" class="sr-only">{{ compact ? 'Noch etwas diktieren' : 'Diktat' }}</label>
       <textarea
+        v-show="!liveParts"
         :id="id"
         ref="field"
         :value="text"
@@ -265,6 +429,34 @@ function remove(): void {
         @input="onInput"
         @keydown="onKeydown"
       />
+      <!--
+        Während der Aufnahme: dieselbe Form wie das Feld, aber nicht
+        fokussierbar, damit die Bildschirmtastatur zu bleibt. Endgültiges
+        normal, der Zwischentext grau.
+      -->
+      <div
+        v-if="liveParts"
+        ref="liveBox"
+        class="block w-full overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-input bg-background px-3 py-2 text-base"
+        :class="[fieldSize, compact && 'min-h-24']"
+        aria-live="off"
+        :aria-label="compact ? 'Noch etwas diktieren, Aufnahme läuft' : 'Diktat, Aufnahme läuft'"
+        role="textbox"
+        aria-readonly="true"
+        aria-multiline="true"
+      >
+        <span>{{ liveParts.head }}</span
+        ><span v-if="liveParts.interim" class="text-muted-foreground">{{ liveParts.interim }}</span
+        ><span data-live-end /><span>{{ liveParts.tail }}</span>
+        <span
+          v-if="!liveParts.head && !liveParts.interim && !liveParts.tail"
+          class="text-muted-foreground"
+          >{{
+            voice.phase.value === 'listening' ? 'Sprich jetzt …' : 'Mikrofon wird geöffnet …'
+          }}</span
+        >
+      </div>
+      <span class="sr-only" role="status">{{ voiceAnnouncement }}</span>
 
       <!--
         Wie man auf diesem Gerät diktiert; anstelle der Zähler-Zeile, solange
@@ -291,6 +483,30 @@ function remove(): void {
         Die Diktat-Erfassung ist nicht eingerichtet. Dein Text bleibt gespeichert.
       </p>
 
+      <!-- Hinweise des Mikrofons: gesperrt, Meldung der letzten Aufnahme, Sperre von «Aufteilen». -->
+      <p
+        v-if="showVoice && voiceBlockedHint"
+        :id="`${id}-voice`"
+        class="shrink-0 text-xs text-muted-foreground"
+      >
+        {{ voiceBlockedHint }}
+      </p>
+      <p
+        v-if="voiceNotice"
+        class="shrink-0"
+        :class="
+          voiceNotice.kind === 'error'
+            ? 'text-sm text-destructive'
+            : 'text-xs text-muted-foreground'
+        "
+        :role="voiceNotice.kind === 'error' ? 'alert' : undefined"
+      >
+        {{ voiceNotice.text }}
+      </p>
+      <p v-if="recordingHere" class="shrink-0 text-xs text-muted-foreground">
+        {{ VOICE_SPLIT_LOCKED_MESSAGE }}
+      </p>
+
       <div v-if="section?.lastError" class="shrink-0 space-y-2" role="alert">
         <p class="text-sm text-destructive">{{ section.lastError.message }}</p>
         <Button v-if="action === 'RETRY'" variant="outline" size="sm" @click="retry">
@@ -301,9 +517,25 @@ function remove(): void {
         </Button>
       </div>
 
-      <div v-if="!compact || section" class="flex shrink-0 items-center gap-2">
-        <Button v-if="removable && section" variant="ghost" @click="remove">Entfernen</Button>
+      <div v-if="!compact || section || showVoice" class="flex shrink-0 items-center gap-2">
         <Button
+          v-if="removable && section"
+          variant="ghost"
+          :disabled="recordingHere"
+          @click="remove"
+        >
+          Entfernen
+        </Button>
+        <DictationVoiceButton
+          v-if="showVoice"
+          :state="voiceState"
+          :seconds="voice.capturedSeconds.value"
+          :described-by="`${id}-voice`"
+          @pointerdown="onVoicePointerDown"
+          @press="onVoicePress"
+        />
+        <Button
+          v-if="!compact || section"
           class="flex-1"
           :disabled="!canSplit"
           :aria-keyshortcuts="submitMode === 'MOD_ENTER' ? ariaShortcut : undefined"
@@ -313,7 +545,7 @@ function remove(): void {
         </Button>
         <!-- Mit Hardware-Tastatur macht Eingabe eine Zeile; das Kürzel steht daneben. -->
         <kbd
-          v-if="submitMode === 'MOD_ENTER'"
+          v-if="submitMode === 'MOD_ENTER' && (!compact || section)"
           class="shrink-0 whitespace-nowrap rounded border bg-muted px-1.5 py-0.5 font-sans text-xs text-muted-foreground"
           aria-hidden="true"
         >

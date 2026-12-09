@@ -87,9 +87,16 @@ const props = defineProps<{
    * (`docs/spec-diktat.md`, 5.7).
    */
   dictationDraft?: DictationShipmentDraft | null
+  /**
+   * Überschrift statt «Neue Sendung» — im Fenster «Neu erfassen», das
+   * darunter im Slot `kopf` den Art-Umschalter zeigt.
+   */
+  heading?: string
 }>()
 const emit = defineEmits<{
   close: []
+  /** Eine neue Sendung ist angelegt (vor `close`). */
+  saved: []
   /** Entwurfsmodus: der geänderte Entwurf zurück an die Karte. */
   adopt: [DictationShipmentDraft]
 }>()
@@ -462,6 +469,12 @@ function updateBody(s: ShipmentDto): UpdateShipmentRequest {
 
 const saving = computed(() => createShipment.isPending.value || updateShipment.isPending.value)
 
+/**
+ * Für das Fenster «Neu erfassen»: der getippte Titel geht beim Wechsel der
+ * Art mit; während des Speicherns ist der Umschalter gesperrt.
+ */
+defineExpose({ entryTitle: (): string => form.title, isSaving: (): boolean => saving.value })
+
 async function save(): Promise<void> {
   error.value = ''
   fieldErrors.value = {}
@@ -473,6 +486,7 @@ async function save(): Promise<void> {
     if (!isEdit.value) {
       const result = await createShipment.mutateAsync(createBody())
       announceResult('Sendung angelegt', errandNotice(result, result.shipment.title), result)
+      emit('saved')
       emit('close')
       return
     }
@@ -600,7 +614,7 @@ const SELECT =
 
 const title = computed(() => {
   if (draftMode.value) return 'Sendung aus dem Diktat'
-  if (!isEdit.value) return 'Neue Sendung'
+  if (!isEdit.value) return props.heading || 'Neue Sendung'
   return shipment.value?.title ?? 'Sendung'
 })
 const subtitle = computed(() => {
@@ -621,6 +635,9 @@ const subtitle = computed(() => {
     :blocked="Boolean(taskId || eventId)"
     @close="emit('close')"
   >
+    <template v-if="$slots.kopf" #kopf>
+      <slot name="kopf" />
+    </template>
     <p v-if="isEdit && shipmentQuery.isError.value" class="text-sm text-destructive">
       Diese Sendung gibt es nicht mehr.
     </p>
@@ -872,9 +889,11 @@ const subtitle = computed(() => {
 
       <form id="shipment-form" class="space-y-4" @submit.prevent="save">
         <FormField id="shipment-title" label="Titel" :error="fieldErrors.title">
+          <!-- Im Fenster «Neu erfassen» wie Aufgabe und Termin: Fokus in den Titel. -->
           <Input
             id="shipment-title"
             v-model="form.title"
+            :autofocus="Boolean(heading) && !isEdit"
             :placeholder="titlePlaceholder"
             :invalid="Boolean(fieldErrors.title)"
           />

@@ -98,6 +98,10 @@ onBeforeUnmount(() => {
           <X class="size-5" aria-hidden="true" />
         </button>
       </header>
+      <!-- Der Art-Umschalter des Fensters «Neu erfassen»: fest über dem scrollenden Inhalt. -->
+      <div v-if="$slots.kopf" class="px-4 pt-3 sm:px-6">
+        <slot name="kopf" />
+      </div>
       <div class="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
         <slot />
       </div>

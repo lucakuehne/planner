@@ -66,7 +66,7 @@ const groups = computed<TaskGroup[]>(() => {
 const editingTask = ref<TaskDto | null>(null)
 const dialogOpen = ref(false)
 
-function openTask(task: TaskDto | null): void {
+function openTask(task: TaskDto): void {
   editingTask.value = task
   dialogOpen.value = true
 }
@@ -74,7 +74,7 @@ function openTask(task: TaskDto | null): void {
 
 <template>
   <div class="mx-auto max-w-4xl px-4 py-6 sm:py-10">
-    <TaskViewHeader :state="state" @create="openTask(null)" />
+    <TaskViewHeader :state="state" />
 
     <TaskFilterBar
       :state="state"
@@ -111,7 +111,6 @@ function openTask(task: TaskDto | null): void {
     <TaskDialog
       :open="dialogOpen"
       :task="editingTask"
-      :default-tag-id="state.tagId.value || null"
       @close="dialogOpen = false"
       @saved="dialogOpen = false"
     />

@@ -236,3 +236,10 @@ describe('unveraenderte Routen', () => {
     }
   })
 })
+
+describe('Sprachprobe', () => {
+  it('gibt es nicht mehr (das Mikrofon steckt im Diktat)', () => {
+    expect(router.getRoutes().some((route) => route.name === 'sprachprobe')).toBe(false)
+    expect(router.resolve('/einstellungen/sprachprobe').name).not.toBe('sprachprobe')
+  })
+})

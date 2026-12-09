@@ -30,6 +30,7 @@ import { Comment } from '../comments/comment.entity'
 import { DictationEntry } from '../dictation/dictation-entry.entity'
 import { DictationResult } from '../dictation/dictation-result.entity'
 import { DictationRun } from '../dictation/dictation-run.entity'
+import { DictationVoiceSession } from '../dictation/voice/dictation-voice-session.entity'
 import { Event } from '../events/event.entity'
 import { StatusSet } from '../status-sets/status-set.entity'
 import { Status } from '../status-sets/status.entity'
@@ -102,6 +103,7 @@ export const ENTITIES = [
   DictationRun,
   DictationResult,
   DictationEntry,
+  DictationVoiceSession,
 ]
 
 export function buildDataSourceOptions(env: NodeJS.ProcessEnv = process.env): DataSourceOptions {

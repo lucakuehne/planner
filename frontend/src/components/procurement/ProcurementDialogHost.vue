@@ -24,8 +24,8 @@ const { shipmentId, itemId, shipmentDraft, itemDraft } = useProcurementDialogs()
 const { pending, flush } = useItemTicks(null)
 
 /*
- * Ein zweites «Neue Sendung» bei offenem Entwurf soll frisch beginnen:
- * `newShipment` legt jedes Mal ein neues Objekt an, daran hängt der Schlüssel.
+ * Jedes `newShipment()` beginnt mit einem frischen Formular: es legt jedes Mal
+ * ein neues Objekt an, daran hängt der Schlüssel.
  */
 const draftKeys = new WeakMap<object, number>()
 let draftCounter = 0

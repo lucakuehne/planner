@@ -76,6 +76,11 @@ const props = defineProps<{
    * Vorschlag weiter, und Enter legte den Termin an.
    */
   unasked?: boolean
+  /**
+   * Überschrift statt «Neuer Termin» — im Fenster «Neu erfassen», das
+   * darunter im Slot `kopf` den Art-Umschalter zeigt.
+   */
+  heading?: string
 }>()
 const emit = defineEmits<{
   close: []
@@ -340,6 +345,15 @@ function adoptDraft(): void {
   emit('close')
 }
 
+/**
+ * Für das Fenster «Neu erfassen»: der getippte Titel geht beim Wechsel der
+ * Art mit; während des Speicherns ist der Umschalter gesperrt.
+ */
+defineExpose({
+  entryTitle: (): string => form.value.title,
+  isSaving: (): boolean => createEvent.isPending.value,
+})
+
 function submit(): void {
   if (draftMode.value) {
     adoptDraft()
@@ -433,10 +447,12 @@ async function save(scope: SeriesEditScope): Promise<void> {
     <div
       class="max-h-dvh w-full max-w-xl overflow-y-auto rounded-t-xl border bg-card p-6 shadow-lg sm:rounded-xl max-sm:h-dvh max-sm:max-w-none max-sm:rounded-none max-sm:border-0 max-sm:p-4 max-sm:pb-[calc(1rem+env(safe-area-inset-bottom))]"
     >
-      <!-- Auf dem Telefon füllt der Dialog den Bildschirm: Schliessen oben, wo man es sucht. -->
+      <!-- Auf dem Telefon füllt der Dialog den Bildschirm: Schliessen oben, wo man es sucht.
+           Im Fenster «Neu erfassen» (`heading`) auch auf dem Desktop, wie bei Besorgung und Sendung. -->
       <button
         type="button"
-        class="float-right -mr-2 -mt-2 flex size-11 items-center justify-center rounded-md text-muted-foreground sm:hidden"
+        class="float-right -mr-2 -mt-2 flex size-11 items-center justify-center rounded-md text-muted-foreground sm:size-9"
+        :class="heading ? 'hover:bg-accent' : 'sm:hidden'"
         aria-label="Schliessen"
         @click="emit('close')"
       >
@@ -444,7 +460,13 @@ async function save(scope: SeriesEditScope): Promise<void> {
       </button>
       <div class="mb-5 flex flex-wrap items-center justify-between gap-2">
         <h2 :id="headingId" class="text-lg font-semibold">
-          {{ draftMode ? 'Termin aus dem Diktat' : isEdit ? 'Termin bearbeiten' : 'Neuer Termin' }}
+          {{
+            draftMode
+              ? 'Termin aus dem Diktat'
+              : isEdit
+                ? 'Termin bearbeiten'
+                : heading || 'Neuer Termin'
+          }}
         </h2>
         <p
           v-if="draftMode && dictationDraft?.fragment"
@@ -468,6 +490,11 @@ async function save(scope: SeriesEditScope): Promise<void> {
           <Sparkles class="size-4 shrink-0" aria-hidden="true" />
           Vorgeschlagen durch die Regel »{{ suggestedBy }}«
         </p>
+      </div>
+
+      <!-- Der Art-Umschalter des Fensters «Neu erfassen». -->
+      <div v-if="$slots.kopf" class="mb-5">
+        <slot name="kopf" />
       </div>
 
       <form class="space-y-5" novalidate @submit.prevent="submit">

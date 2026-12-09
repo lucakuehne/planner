@@ -5,6 +5,7 @@ import { Inbox } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
 import { usePendingCount, useSetEventStatus, useTasks, useToday } from '@/api/queries'
 import EventDialog from '@/components/event/EventDialog.vue'
+import NewEntryButton from '@/components/layout/NewEntryButton.vue'
 import TaskDialog from '@/components/task/TaskDialog.vue'
 import TaskRow from '@/components/task/TaskRow.vue'
 import LoadBar from '@/components/calendar/LoadBar.vue'
@@ -58,11 +59,12 @@ const taskDialogOpen = ref(false)
 const editingEvent = ref<EventDto | null>(null)
 const eventDialogOpen = ref(false)
 
-function openTask(task: TaskDto | null): void {
+// Nur noch zum Bearbeiten; Neues entsteht über «+ Neu» (`NewEntryDialog`).
+function openTask(task: TaskDto): void {
   editingTask.value = task
   taskDialogOpen.value = true
 }
-function openEvent(event: EventDto | null): void {
+function openEvent(event: EventDto): void {
   editingEvent.value = event
   eventDialogOpen.value = true
 }
@@ -85,10 +87,8 @@ async function markEvent(event: EventDto, status: 'COMPLETED' | 'NOT_COMPLETED')
           {{ today.data.value ? formatFullDate(`${today.data.value.date}T12:00:00`) : '' }}
         </p>
       </div>
-      <div class="flex gap-2">
-        <Button size="sm" variant="outline" @click="openEvent(null)">Termin</Button>
-        <Button size="sm" @click="openTask(null)">Aufgabe</Button>
-      </div>
+      <!-- Ein Knopf für alles Neue; vorgewählt ist die zuletzt gespeicherte Art. -->
+      <NewEntryButton kind="zuletzt" />
     </header>
 
     <RouterLink

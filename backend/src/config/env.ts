@@ -1,6 +1,9 @@
 import {
   DICTATION_DEFAULT_DAILY_LIMIT,
   DICTATION_MODELS,
+  DICTATION_VOICE_DEFAULT_DAILY_MINUTES,
+  DICTATION_VOICE_DEFAULT_MAX_SECONDS,
+  VOICE_MAX_SECONDS_LIMIT,
   resolveAutomationLimits,
   type AutomationLimits,
   type DictationModel,
@@ -93,6 +96,28 @@ const rawSchema = z.object({
     .min(0)
     .max(1000)
     .default(DICTATION_DEFAULT_DAILY_LIMIT),
+
+  /**
+   * Diktat mit Mikrofon (Deepgram; `docs/spec-diktat-stimme.md`). Leer =
+   * kein Mikrofon-Knopf. Der Schlüssel wird nur hier gelesen und verlässt den
+   * Server nie; das Gerät bekommt nur kurzlebige Token
+   * (`src/dictation/voice/`). Er braucht bei Deepgram die Rolle Member.
+   */
+  DEEPGRAM_API_KEY: z.string().trim().default(''),
+  /** Höchstens so lange eine Aufnahme, in Sekunden. */
+  DICTATION_VOICE_MAX_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(30)
+    .max(VOICE_MAX_SECONDS_LIMIT)
+    .default(DICTATION_VOICE_DEFAULT_MAX_SECONDS),
+  /** Höchstens so viele Minuten pro Zürcher Tag, ganze Installation. 0 sperrt das Mikrofon. */
+  DICTATION_VOICE_DAILY_MINUTES: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(1440)
+    .default(DICTATION_VOICE_DEFAULT_DAILY_MINUTES),
 })
 
 export type RawEnv = z.infer<typeof rawSchema>
@@ -144,6 +169,15 @@ export interface AppConfig {
     apiKey: string
     model: DictationModel
     dailyLimit: number
+    /** Diktat mit Mikrofon (Deepgram): nur mit Schlüssel aktiv, unabhängig vom Aufteilen. */
+    voice: {
+      enabled: boolean
+      apiKey: string
+      /** Höchstdauer einer Aufnahme in Sekunden. */
+      maxSeconds: number
+      /** Tageskontingent der Installation in Sekunden (Zürcher Tag). */
+      dailySeconds: number
+    }
   }
 }
 
@@ -231,6 +265,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       apiKey: e.ANTHROPIC_API_KEY,
       model: e.DICTATION_MODEL,
       dailyLimit: e.DICTATION_DAILY_LIMIT,
+      voice: {
+        enabled: e.DEEPGRAM_API_KEY !== '',
+        apiKey: e.DEEPGRAM_API_KEY,
+        maxSeconds: e.DICTATION_VOICE_MAX_SECONDS,
+        dailySeconds: e.DICTATION_VOICE_DAILY_MINUTES * 60,
+      },
     },
   }
 }

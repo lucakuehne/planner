@@ -55,18 +55,34 @@ export function toApiError(status: number, body: unknown): ApiError {
  * Erneuerungstoken rotieren, wuerde die zweite als Wiederverwendung gewertet
  * und die gesamte Sitzung aus Sicherheitsgruenden beendet.
  */
-let refreshInFlight: Promise<boolean> | null = null
+let refreshInFlight: Promise<RefreshOutcome> | null = null
 
-async function refreshSession(): Promise<boolean> {
+/**
+ * `ok`: erneuert. `denied`: der Server lehnt ab (401/403), die Sitzung ist
+ * wirklich verloren. `unavailable`: der Server ist gerade nicht erreichbar
+ * (Netz, 5xx, etwa während eines Neustarts oder Updates) – dann nicht
+ * abmelden, die Anfrage scheitert nur dieses Mal.
+ */
+export type RefreshOutcome = 'ok' | 'denied' | 'unavailable'
+
+/** Ordnet die Antwort der Erneuerung ein (rein, testbar). */
+export function refreshOutcomeOf(status: number | null): RefreshOutcome {
+  if (status === null) return 'unavailable'
+  if (status >= 200 && status < 300) return 'ok'
+  if (status === 401 || status === 403) return 'denied'
+  return status >= 500 || status === 408 || status === 429 ? 'unavailable' : 'denied'
+}
+
+async function refreshSession(): Promise<RefreshOutcome> {
   refreshInFlight ??= (async () => {
     try {
       const response = await fetch('/api/v1/auth/refresh', {
         method: 'POST',
         credentials: 'same-origin',
       })
-      return response.ok
+      return refreshOutcomeOf(response.status)
     } catch {
-      return false
+      return refreshOutcomeOf(null)
     } finally {
       // Erst nach dem Abschluss freigeben, damit Nachzuegler das Ergebnis
       // dieses Laufs sehen und keinen zweiten starten.
@@ -94,7 +110,11 @@ const retryOnUnauthorized: Middleware = {
     const url = new URL(request.url)
     if (AUTH_FREE_PATHS.some((path) => url.pathname.endsWith(path))) return response
 
-    if (!(await refreshSession())) {
+    const outcome = await refreshSession()
+    // Nicht als «nicht angemeldet» (401) weiterreichen: der Aufrufer soll einen
+    // vorübergehenden Ausfall sehen und es später nochmals versuchen.
+    if (outcome === 'unavailable') return new Response(null, { status: 503 })
+    if (outcome === 'denied') {
       onSessionLost()
       return response
     }

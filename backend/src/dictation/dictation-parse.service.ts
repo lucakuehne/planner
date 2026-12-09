@@ -20,6 +20,7 @@ import { type AuthContext } from '../auth/auth-context'
 import { AccessScopeService, type Scope } from '../common/access-scope.service'
 import { CONFIG, type AppConfig } from '../config/env'
 import { DICTATION_CLOCK, type DictationClock } from './dictation-clock'
+import { loadContextNames, type DictationContextNames } from './dictation-context-names'
 import { DictationDuplicatesService } from './dictation-duplicates.service'
 import { dictationDailyLimitMessage, dictationError } from './dictation-http-errors'
 import { DICTATION_MODEL_CLIENT, type DictationModelClient } from './dictation-model-client'
@@ -241,19 +242,8 @@ export class DictationParseService {
   }
 
   /** Läden (nicht gelöscht) und Tags des Mandanten, nach Name. */
-  private async contextNames(workspaceId: string): Promise<{
-    shops: Array<{ id: string; name: string }>
-    tags: Array<{ id: string; name: string }>
-  }> {
-    const shops = await this.dataSource.query<Array<{ id: string; name: string }>>(
-      `SELECT id, name FROM shops WHERE workspace_id = $1 AND deleted_at IS NULL ORDER BY name, id`,
-      [workspaceId],
-    )
-    const tags = await this.dataSource.query<Array<{ id: string; name: string }>>(
-      `SELECT id, name FROM tags WHERE workspace_id = $1 ORDER BY name, id`,
-      [workspaceId],
-    )
-    return { shops, tags }
+  private contextNames(workspaceId: string): Promise<DictationContextNames> {
+    return loadContextNames(this.dataSource, workspaceId)
   }
 
   /**

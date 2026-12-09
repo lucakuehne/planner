@@ -18,18 +18,20 @@ import {
   Workflow,
   X,
 } from 'lucide-vue-next'
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useCurrentWorkspace, usePendingCount, useTags, useUnreadCount } from '@/api/queries'
 import NoticeToasts from '@/components/automation/NoticeToasts.vue'
 import PendingEventHost from '@/components/automation/PendingEventHost.vue'
 import DictationDialog from '@/components/dictation/DictationDialog.vue'
+import NewEntryDialog from '@/components/layout/NewEntryDialog.vue'
 import QuickCapture from '@/components/layout/QuickCapture.vue'
 import ProcurementDialogHost from '@/components/procurement/ProcurementDialogHost.vue'
 import Button from '@/components/ui/Button.vue'
 import { provideDictation } from '@/composables/useDictation'
 import { dictationSurfaceOpen, openDictation } from '@/composables/useDictationSurface'
 import { useModalFocus } from '@/composables/useModalFocus'
+import { useNewEntry } from '@/composables/useNewEntry'
 import { useServerEvents } from '@/composables/useServerEvents'
 import { clearBaskets } from '@/composables/shopBaskets'
 import { resetTickSession } from '@/composables/useItemTicks'
@@ -92,6 +94,18 @@ const pending = computed(() => pendingCount.data.value?.open ?? 0)
 // gerade arbeitet — auch wenn es heute nur einen gibt.
 const workspace = useCurrentWorkspace()
 const workspaceName = computed(() => workspace.data.value?.name ?? '')
+
+/**
+ * Das Fenster «Neu erfassen» (Knopf «+ Neu» in den Kopfzeilen). Ein
+ * Seitenwechsel (Zurück im Browser, Zurück-Geste) schliesst es, wie früher,
+ * als die Dialoge noch in der Ansicht hingen: sonst legte es weiter mit dem
+ * Tag-Filter oder Kalendertag der verlassenen Seite an. Der Zustand ist
+ * modulweit; beim Aushängen der Shell (Abmelden, abgelaufene Sitzung) wird
+ * er geleert, damit er nach dem Anmelden nicht wieder aufgeht.
+ */
+const { request: newEntry, closeNewEntry } = useNewEntry()
+watch(() => route.fullPath, closeNewEntry)
+onBeforeUnmount(closeNewEntry)
 
 /**
  * „Mehr" auf dem Telefon: alles, was nicht in die Bodenleiste passt — und dort
@@ -606,6 +620,17 @@ async function logout(): Promise<void> {
     <!-- Das Diktat ab md (Tablet, Computer): ein Dialog in der Mitte. Nicht
          teleportiert; die Details-Dialoge der Prüfliste liegen darüber. -->
     <DictationDialog />
+
+    <!-- «Neu erfassen» aus dem Knopf «+ Neu» der Kopfzeilen. Vor dem Wirt der
+         Besorgen-Dialoge: was man daraus öffnet (etwa eine verknüpfte
+         Sendung), liegt darüber. -->
+    <NewEntryDialog
+      v-if="newEntry"
+      :key="newEntry.id"
+      :initial-kind="newEntry.kind"
+      :context="newEntry.context"
+      @close="closeNewEntry"
+    />
 
     <!-- Sendung und Artikel öffnen sich von überall (Heute, Kalender,
          Benachrichtigungen, Aufgabendialog) — gezeigt werden sie einmal hier.

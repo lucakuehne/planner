@@ -22,6 +22,9 @@ export default defineConfig({
       ANTHROPIC_API_KEY: '',
       ANTHROPIC_AUTH_TOKEN: '',
       ANTHROPIC_BASE_URL: 'http://127.0.0.1:9',
+      // Testschutz Mikrofon: nie der echte Deepgram-Schlüssel aus der .env
+      // (Beweis in `src/dictation/voice/deepgram-network-guard.spec.ts`).
+      DEEPGRAM_API_KEY: '',
     },
   },
   plugins: [

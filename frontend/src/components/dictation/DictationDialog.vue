@@ -98,6 +98,8 @@ function openDialog(): void {
 function close(): void {
   if (!open.value) return
   open.value = false
+  // Eine laufende Aufnahme sauber beenden; ihr Text landet trotzdem im Abschnitt.
+  dictation.voice.stop()
   document.removeEventListener('keydown', onDocumentKeydown)
   const active = document.activeElement
   if (active instanceof HTMLElement && backdrop.value?.contains(active)) active.blur()
@@ -114,6 +116,7 @@ function close(): void {
 watch(wide, (isWide) => {
   if (isWide || !open.value) return
   open.value = false
+  dictation.voice.stop()
   document.removeEventListener('keydown', onDocumentKeydown)
   returnFocus = null
   void dictation.flush()

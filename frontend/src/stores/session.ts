@@ -48,8 +48,12 @@ export const useSessionStore = defineStore('session', () => {
         return
       }
 
-      const me = await api.GET('/api/v1/auth/me')
-      user.value = me.data ?? null
+      const me = await fetchMe()
+      if (me === 'unreachable') {
+        unreachable.value = true
+        return
+      }
+      user.value = me
     } finally {
       initializing.value = false
     }
@@ -78,6 +82,28 @@ export const useSessionStore = defineStore('session', () => {
       }
       return null
     }
+  }
+
+  /**
+   * Der angemeldete Benutzer, `null` bei 401 (nicht angemeldet), `'unreachable'`
+   * wenn der Server nicht sinnvoll antwortet (5xx, Netz) – etwa während eines
+   * Neustarts oder Updates. Wie oben mit bis zu drei Wiederholungen.
+   */
+  async function fetchMe(attempt = 0): Promise<CurrentUser | null | 'unreachable'> {
+    let status: number | null
+    try {
+      const { data, response } = await api.GET('/api/v1/auth/me')
+      if (data) return data
+      status = response.status
+    } catch {
+      status = null
+    }
+    if (status !== null && status < 500) return null
+    if (attempt < 3) {
+      await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)))
+      return fetchMe(attempt + 1)
+    }
+    return 'unreachable'
   }
 
   async function login(email: string, password: string): Promise<void> {

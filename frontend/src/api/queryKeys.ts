@@ -95,6 +95,7 @@ export const qk = {
   dictation: {
     all: ['dictation'] as const,
     status: () => [...qk.dictation.all, 'status'] as const,
+    voiceStatus: () => [...qk.dictation.all, 'voice-status'] as const,
   },
 } as const
 

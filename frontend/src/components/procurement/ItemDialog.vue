@@ -61,9 +61,16 @@ const props = defineProps<{
    * beim Übernehmen (`docs/spec-diktat.md`, 5.7).
    */
   dictationDraft?: DictationItemDraft | null
+  /**
+   * Überschrift statt «Neuer Artikel» — im Fenster «Neu erfassen», das
+   * darunter im Slot `kopf` den Art-Umschalter zeigt.
+   */
+  heading?: string
 }>()
 const emit = defineEmits<{
   close: []
+  /** Ein neuer Artikel ist angelegt (vor `close`). */
+  saved: []
   /** Entwurfsmodus: der geänderte Entwurf zurück an die Karte. */
   adopt: [DictationItemDraft]
 }>()
@@ -232,6 +239,12 @@ function adoptDraft(): void {
   emit('close')
 }
 
+/**
+ * Für das Fenster «Neu erfassen»: der getippte Name geht beim Wechsel der
+ * Art mit; während des Speicherns ist der Umschalter gesperrt.
+ */
+defineExpose({ entryTitle: (): string => name.value, isSaving: (): boolean => saving.value })
+
 async function save(): Promise<void> {
   error.value = ''
   fieldErrors.value = {}
@@ -263,6 +276,7 @@ async function save(): Promise<void> {
       if (result.relisted) {
         showNotice('Besorgen', `${result.item.name}: wieder auf die Liste gesetzt`)
       }
+      emit('saved')
     }
     emit('close')
   } catch (cause) {
@@ -311,11 +325,14 @@ const stateLine = computed(() => {
 
 <template>
   <ProcurementDialogFrame
-    :title="draftMode ? 'Artikel aus dem Diktat' : isEdit ? 'Artikel' : 'Neuer Artikel'"
+    :title="draftMode ? 'Artikel aus dem Diktat' : isEdit ? 'Artikel' : heading || 'Neuer Artikel'"
     :subtitle="draftMode && dictationDraft?.fragment ? `‹${dictationDraft.fragment}›` : undefined"
     testid="item-dialog"
     @close="emit('close')"
   >
+    <template v-if="$slots.kopf" #kopf>
+      <slot name="kopf" />
+    </template>
     <p v-if="isEdit && itemQuery.isError.value" class="text-sm text-destructive">
       Diesen Artikel gibt es nicht mehr.
     </p>
@@ -336,7 +353,13 @@ const stateLine = computed(() => {
       </div>
 
       <FormField id="item-name" label="Name" :error="fieldErrors.name">
-        <Input id="item-name" v-model="name" :invalid="Boolean(fieldErrors.name)" />
+        <!-- Im Fenster «Neu erfassen» wie Aufgabe und Termin: Fokus in den Namen. -->
+        <Input
+          id="item-name"
+          v-model="name"
+          :autofocus="Boolean(heading) && !isEdit"
+          :invalid="Boolean(fieldErrors.name)"
+        />
       </FormField>
       <div class="grid grid-cols-2 gap-3">
         <FormField id="item-quantity" label="Menge" :error="fieldErrors.quantity">

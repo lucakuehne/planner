@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import NewEntryButton from '@/components/layout/NewEntryButton.vue'
 import ViewSwitch from '@/components/layout/ViewSwitch.vue'
-import Button from '@/components/ui/Button.vue'
 import type { TaskFilterState } from '@/composables/useTaskFilter'
 import { AREA_LABELS } from '@/router/routes'
 
@@ -13,7 +13,6 @@ import { AREA_LABELS } from '@/router/routes'
  * Änderung auseinanderdriften.
  */
 const props = defineProps<{ state: TaskFilterState }>()
-defineEmits<{ create: [] }>()
 
 const { activeTag } = props.state
 </script>
@@ -36,7 +35,9 @@ const { activeTag } = props.state
       <!-- Aufgaben und Termine trennt die Seitenleiste; hier wird nur noch die
            Darstellung gewechselt — der Filter bleibt dabei erhalten. -->
       <ViewSwitch art="aufgaben" />
-      <Button size="sm" @click="$emit('create')">Aufgabe</Button>
+      <!-- «+ Neu» wählt Aufgabe vor; der Tag-Filter geht mit, sonst verschwände
+           die neue Aufgabe gleich aus der Ansicht. -->
+      <NewEntryButton kind="task" :context="{ tagId: state.tagId.value || null }" />
     </div>
   </header>
 </template>

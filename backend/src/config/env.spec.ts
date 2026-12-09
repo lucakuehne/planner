@@ -116,6 +116,55 @@ describe('loadConfig', () => {
     })
   })
 
+  describe('Diktat mit Mikrofon (Deepgram)', () => {
+    // Erfunden; die echte .env liest dieser Test nie.
+    const FAKE_DEEPGRAM_KEY = 'dg-test-nicht-echt'
+
+    it('ist ohne Schlüssel aus (auch bei nur Leerraum), mit Vorgaben 300 s und 60 min', () => {
+      const c = loadConfig({ ...base })
+      expect(c.dictation.voice).toEqual({
+        enabled: false,
+        apiKey: '',
+        maxSeconds: 300,
+        dailySeconds: 3600,
+      })
+      expect(loadConfig({ ...base, DEEPGRAM_API_KEY: '   ' }).dictation.voice.enabled).toBe(false)
+    })
+
+    it('ist mit Schlüssel aktiv und unabhängig vom Aufteilen', () => {
+      const c = loadConfig({ ...base, DEEPGRAM_API_KEY: ` ${FAKE_DEEPGRAM_KEY} ` })
+      expect(c.dictation.voice.enabled).toBe(true)
+      expect(c.dictation.voice.apiKey === FAKE_DEEPGRAM_KEY).toBe(true)
+      expect(c.dictation.enabled).toBe(false)
+    })
+
+    it('nimmt die Grenzen aus der Umgebung, 0 Minuten sperren', () => {
+      const c = loadConfig({
+        ...base,
+        DICTATION_VOICE_MAX_SECONDS: '120',
+        DICTATION_VOICE_DAILY_MINUTES: '0',
+      })
+      expect(c.dictation.voice.maxSeconds).toBe(120)
+      expect(c.dictation.voice.dailySeconds).toBe(0)
+      const edge = loadConfig({
+        ...base,
+        DICTATION_VOICE_MAX_SECONDS: '3600',
+        DICTATION_VOICE_DAILY_MINUTES: '1440',
+      })
+      expect(edge.dictation.voice.maxSeconds).toBe(3600)
+      expect(edge.dictation.voice.dailySeconds).toBe(86_400)
+    })
+
+    it.each([
+      ['DICTATION_VOICE_MAX_SECONDS', '29'],
+      ['DICTATION_VOICE_MAX_SECONDS', '3601'],
+      ['DICTATION_VOICE_DAILY_MINUTES', '-1'],
+      ['DICTATION_VOICE_DAILY_MINUTES', '1441'],
+    ])('lehnt %s = %s ab', (name, value) => {
+      expect(() => loadConfig({ ...base, [name]: value })).toThrow(new RegExp(name))
+    })
+  })
+
   describe('in Produktion', () => {
     const prod = { ...base, NODE_ENV: 'production', PUBLIC_BASE_URL: 'https://planner.test' }
 

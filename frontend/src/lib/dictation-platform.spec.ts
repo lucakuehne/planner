@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   ariaShortcut,
   DICTATION_PLATFORM_HINTS,
+  dictationHintFor,
   dictationPlatformOf,
   shortcutLabel,
   submitKeyModeOf,
@@ -130,5 +131,26 @@ describe('shortcutLabel und ariaShortcut', () => {
     expect(ariaShortcut('IOS')).toBe('Meta+Enter')
     expect(ariaShortcut('WINDOWS')).toBe('Control+Enter')
     expect(ariaShortcut('OTHER')).toBe('Control+Enter')
+  })
+})
+
+describe('dictationHintFor', () => {
+  it('ohne Mikrofon nur der Weg des Geräts', () => {
+    expect(dictationHintFor('WINDOWS', false)).toBe(DICTATION_PLATFORM_HINTS.WINDOWS)
+  })
+
+  it('mit bereitem Mikrofon zuerst der Knopf, dann kurz der Weg des Geräts', () => {
+    expect(dictationHintFor('IOS', true)).toBe(
+      'Tippe auf das Mikrofon und sprich alles in einem Zug. Oder: die Diktierfunktion der Tastatur.',
+    )
+    expect(dictationHintFor('WINDOWS', true)).toBe(
+      'Klicke auf das Mikrofon und sprich alles in einem Zug. Oder: Windows-Taste + H.',
+    )
+    expect(dictationHintFor('MAC', true)).toMatch(/^Klicke auf das Mikrofon/)
+    expect(dictationHintFor('ANDROID', true)).toMatch(/^Tippe auf das Mikrofon/)
+  })
+
+  it('mit gesperrtem Knopf nur der ausführliche Weg des Geräts', () => {
+    expect(dictationHintFor('IOS', false)).toBe(DICTATION_PLATFORM_HINTS.IOS)
   })
 })

@@ -5,8 +5,11 @@ import { dictationTabVisible, focusTarget, isSubmitKey } from './quick-capture'
  * Node kennt kein DOM. Der nachgebaute Knoten beantwortet `querySelector`
  * nur für die Tags, die er enthält, in Dokumentreihenfolge.
  */
-function fakeRoot(tags: string[]): ParentNode {
-  const elements = tags.map((tag) => ({ tagName: tag.toUpperCase() }))
+function fakeRoot(tags: string[], hidden: string[] = []): ParentNode {
+  const elements = tags.map((tag) => ({
+    tagName: tag.toUpperCase(),
+    style: { display: hidden.includes(tag) ? 'none' : '' },
+  }))
   return {
     querySelector: (selector: string) =>
       elements.find((element) => element.tagName === selector.toUpperCase()) ?? null,
@@ -26,6 +29,10 @@ describe('focusTarget', () => {
 
   it('liefert null ohne Feld', () => {
     expect(focusTarget(fakeRoot(['button']))).toBeNull()
+  })
+
+  it('liefert null, wenn das Textfeld ausgeblendet ist (Aufnahme schliesst ab)', () => {
+    expect(focusTarget(fakeRoot(['input', 'textarea'], ['textarea']))).toBeNull()
   })
 })
 

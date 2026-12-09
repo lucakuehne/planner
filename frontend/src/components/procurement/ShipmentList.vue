@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { SHIPMENT_TABS, type ShipmentDto, type ShipmentTab } from '@planner/shared'
-import { Package, Plus } from 'lucide-vue-next'
+import { Package } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useShipments } from '@/api/queries'
 import Button from '@/components/ui/Button.vue'
-import { newShipment, openShipment } from '@/composables/useProcurementDialogs'
+import { openShipment } from '@/composables/useProcurementDialogs'
 import ShipmentCard from './ShipmentCard.vue'
 
 /**
@@ -98,48 +98,38 @@ const positions = computed(() => {
 
 <template>
   <div class="space-y-4" data-testid="shipment-list">
-    <!-- Auf dem Handy zwei mal zwei Reiter und der Knopf darunter: so ist jeder
-         Reiter ohne seitliches Wischen erreichbar. -->
-    <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-      <div
-        class="grid grid-cols-2 gap-1.5 sm:flex sm:min-w-0 sm:flex-1 sm:flex-wrap sm:gap-1"
-        role="tablist"
-        aria-label="Sendungen"
+    <!-- Auf dem Handy zwei mal zwei Reiter: so ist jeder ohne seitliches
+         Wischen erreichbar. Neue Sendungen entstehen über «+ Neu» in der
+         Kopfzeile von Besorgen (Sendung vorgewählt). -->
+    <div
+      class="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:gap-1"
+      role="tablist"
+      aria-label="Sendungen"
+    >
+      <button
+        v-for="choice in SHIPMENT_TABS"
+        :key="choice"
+        type="button"
+        role="tab"
+        class="flex h-11 items-center justify-center gap-1.5 rounded-full border px-3 text-sm sm:h-9 sm:shrink-0"
+        :class="
+          tab === choice
+            ? 'border-foreground bg-foreground text-background'
+            : 'text-muted-foreground hover:bg-accent'
+        "
+        :aria-selected="tab === choice"
+        :data-testid="`shipment-tab-${choice}`"
+        @click="select(choice)"
       >
-        <button
-          v-for="choice in SHIPMENT_TABS"
-          :key="choice"
-          type="button"
-          role="tab"
-          class="flex h-11 items-center justify-center gap-1.5 rounded-full border px-3 text-sm sm:h-9 sm:shrink-0"
-          :class="
-            tab === choice
-              ? 'border-foreground bg-foreground text-background'
-              : 'text-muted-foreground hover:bg-accent'
-          "
-          :aria-selected="tab === choice"
-          :data-testid="`shipment-tab-${choice}`"
-          @click="select(choice)"
+        {{ TAB_LABELS[choice] }}
+        <span
+          v-if="choice !== 'DONE' && counts && counts[choice] > 0"
+          class="rounded-full px-1.5 text-xs"
+          :class="tab === choice ? 'bg-background/20' : 'bg-muted'"
         >
-          {{ TAB_LABELS[choice] }}
-          <span
-            v-if="choice !== 'DONE' && counts && counts[choice] > 0"
-            class="rounded-full px-1.5 text-xs"
-            :class="tab === choice ? 'bg-background/20' : 'bg-muted'"
-          >
-            {{ counts[choice] }}
-          </span>
-        </button>
-      </div>
-      <Button
-        size="sm"
-        class="h-11 w-full sm:h-9 sm:w-auto"
-        data-testid="new-shipment"
-        @click="newShipment()"
-      >
-        <Plus class="size-4" aria-hidden="true" />
-        Neue Sendung
-      </Button>
+          {{ counts[choice] }}
+        </span>
+      </button>
     </div>
 
     <p v-if="page.isError.value" class="text-sm text-destructive">

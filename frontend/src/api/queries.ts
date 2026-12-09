@@ -12,6 +12,9 @@ import type {
   DictationParseRequest,
   DictationParseResponse,
   DictationStatusDto,
+  DictationVoiceStatusDto,
+  DictationVoiceTokenDto,
+  DictationVoiceUsageRequest,
   ItemSuggestionDto,
   MarkShipmentReadyRequest,
   MergeShipmentRequest,
@@ -64,6 +67,7 @@ import type {
   UserSettingsDto,
   WorkspaceDto,
 } from '@planner/shared'
+import { VOICE_MIN_SECONDS } from '@planner/shared'
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -1074,6 +1078,54 @@ export function useDictationStatus() {
     queryFn: async (): Promise<DictationStatusDto> =>
       unwrap(await api.GET('/api/v1/capture/dictation/status')),
   })
+}
+
+// ── Diktat mit Mikrofon (Deepgram) ───────────────────────────────────────────
+
+/**
+ * Eingerichtet? Grenzen und heutiger Verbrauch (`docs/spec-diktat-stimme.md`,
+ * 6.3). Unabhängig vom Aufteilen: das Mikrofon braucht keinen Claude-Schlüssel.
+ */
+export function useDictationVoiceStatus() {
+  return useQuery({
+    queryKey: qk.dictation.voiceStatus(),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    // Aufgebraucht: alle 5 Minuten nachfragen, damit der Knopf nach dem
+    // Zürcher Tageswechsel auch ohne Fokuswechsel wieder frei wird.
+    refetchInterval: (query) => {
+      const status = query.state.data
+      return status?.enabled && status.dailySeconds - status.usedSecondsToday < VOICE_MIN_SECONDS
+        ? 5 * 60_000
+        : false
+    },
+    queryFn: async (): Promise<DictationVoiceStatusDto> =>
+      unwrap(await api.GET('/api/v1/capture/dictation/voice/status')),
+  })
+}
+
+/**
+ * Ein kurzlebiger Deepgram-Token samt Sitzung, erlaubter Dauer und
+ * Stichwörtern; nur für den Verbindungsaufbau, nie zwischengespeichert.
+ */
+export async function fetchDictationVoiceToken(): Promise<DictationVoiceTokenDto> {
+  return unwrap(await api.POST('/api/v1/capture/dictation/voice/token'))
+}
+
+/**
+ * Die Tondauer einer beendeten Aufnahme melden. `keepalive` beim Verlassen
+ * der Seite, damit die Meldung den Abbau überlebt (openapi-fetch reicht die
+ * Option an `Request` weiter).
+ */
+export async function reportDictationVoiceUsage(
+  body: DictationVoiceUsageRequest,
+  options: { keepalive?: boolean } = {},
+): Promise<void> {
+  const result = await api.POST('/api/v1/capture/dictation/voice/usage', {
+    body,
+    keepalive: options.keepalive,
+  })
+  if (!result.response.ok) throw toApiError(result.response.status, result.error)
 }
 
 /**

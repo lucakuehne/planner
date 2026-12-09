@@ -14,9 +14,16 @@ import type { SubmitKeyMode } from './dictation-platform'
  * Der Fokus muss im Tipp-Ereignis selbst und **synchron** gesetzt werden,
  * sonst öffnet iOS die Tastatur nicht. Deshalb sucht diese Funktion nur und
  * wartet auf nichts.
+ *
+ * Ein per `v-show` ausgeblendetes Feld zählt nicht (das Diktat-Feld, solange
+ * eine Aufnahme noch abschliesst): `focus()` bewirkte dort nichts. Dann
+ * `null`, und der Aufrufer fokussiert das Fenster selbst.
  */
 export function focusTarget(root: ParentNode): HTMLElement | null {
-  return root.querySelector<HTMLElement>('textarea') ?? root.querySelector<HTMLElement>('input')
+  const shown = (el: HTMLElement | null) => (el && el.style?.display !== 'none' ? el : null)
+  const textarea = root.querySelector<HTMLElement>('textarea')
+  if (textarea) return shown(textarea)
+  return shown(root.querySelector<HTMLElement>('input'))
 }
 
 /**

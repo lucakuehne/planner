@@ -207,7 +207,8 @@ const sheetStyle = computed(() => ({
 /** Fokus ins Feld, ausser in der Prüfliste (dort soll keine Tastatur aufgehen). */
 function focusNow(): void {
   if (!sheet.value || showReview.value) return
-  focusTarget(sheet.value)?.focus()
+  // Ohne sichtbares Feld (Aufnahme schliesst noch ab) das Blatt selbst.
+  ;(focusTarget(sheet.value) ?? sheet.value).focus()
 }
 
 async function focusField(): Promise<void> {
@@ -228,6 +229,8 @@ function openSheet(): void {
 
 function close(): void {
   open.value = false
+  // Eine laufende Aufnahme sauber beenden; ihr Text landet trotzdem im Abschnitt.
+  dictation.voice.stop()
   void dictation.flush()
 }
 
@@ -263,6 +266,8 @@ function onTouchEnd(event: TouchEvent): void {
 }
 
 function setMode(next: Mode): void {
+  // Ein anderer Reiter blendet das Feld aus: eine laufende Aufnahme beenden.
+  if (next !== 'dictation') dictation.voice.stop()
   mode.value = next
   error.value = ''
   writeMode(next)

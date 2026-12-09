@@ -1484,7 +1484,8 @@ Dateien: `views/ProcurementView.vue`, `views/ShopModeView.vue`,
   `ITEM_ACQUIRED` zeigt den Artikel mit «Wieder auf die Liste?».
 - **Sendungen-Reiter:** Reiter Abholbereit / Erwartet / Verschicken / Erledigt mit Zählern aus
   `counts`; Karten mit Datum, Ort, Frist (rot bei `isLate`), «Paket n von m» bei `siblingCount`.
-  Knopf **«Neue Sendung»** → `newShipment()`.
+  Neue Sendungen über **«+ Neu»** in der Kopfzeile von Besorgen (Sendung vorgewählt, siehe
+  `docs/spec-plus-neu.md`); der frühere Knopf «Neue Sendung» im Reiter ist entfallen.
 - **ShipmentDialog** hat zwei Modi. **Anlegen** (`newShipment(draft)`): oben die Art als Segmente
   **Erwartet | Liegt bereit | Rücksendung | Verschicken** (→ `direction`/`outKind`/`readyAt`);
   Felder je Art (Titel, Händler, Bestellnummer, Versanddienst, Sendungsnummer, erwartet am bzw.

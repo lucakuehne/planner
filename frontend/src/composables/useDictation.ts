@@ -22,17 +22,23 @@ import {
   watch,
   type InjectionKey,
 } from 'vue'
+import { useQueryClient } from '@tanstack/vue-query'
 import { ApiError } from '@/api/client'
 import {
+  fetchDictationVoiceToken,
+  reportDictationVoiceUsage,
   useCheckDictationDuplicates,
   useCommitDictation,
   useDictationStatus,
+  useDictationVoiceStatus,
   useParseDictation,
   useShops,
   useTags,
 } from '@/api/queries'
+import { qk } from '@/api/queryKeys'
 import { dictationSurfaceOpen, openDictation } from '@/composables/useDictationSurface'
 import { showNotice } from '@/composables/useNotices'
+import { useDictationVoice, type DictationVoiceEngine } from '@/composables/useDictationVoice'
 import { LIVE_RECONNECTED_EVENT } from '@/composables/useServerEvents'
 import {
   createDictationStore,
@@ -82,6 +88,14 @@ import {
   shouldCloseRecord,
   toggleCard,
 } from '@/lib/dictation-review'
+import {
+  appendVoiceFinal,
+  insertTranscript,
+  voiceMaxSecondsOf,
+  voiceTargetFor,
+  type InsertPoint,
+  type VoiceTarget,
+} from '@/lib/dictation-voice'
 import { useSessionStore } from '@/stores/session'
 
 /**
@@ -131,6 +145,41 @@ const committing = shallowRef(false)
 const commitError = shallowRef<string | null>(null)
 /** Die Karte, die nach dem Übernehmen offen sein soll (Sprungziel). */
 const focusCardId = shallowRef<string | null>(null)
+
+// ── Mikrofon (`docs/spec-diktat-stimme.md`, 6.2) ─────────────────────────────
+
+/** Eine Aufnahme pro Seite: Blatt und Dialog sind beide gerendert. */
+const voiceTarget = shallowRef<VoiceTarget | null>(null)
+/**
+ * Unter welchem Feld der Hinweis der Aufnahme steht. `created`: Der
+ * Abschnitt existierte (dann gehört der Hinweis nie zu einem leeren Feld,
+ * auch wenn der Abschnitt inzwischen aufgeteilt oder verworfen ist).
+ */
+const voiceNoticeFor = shallowRef<{ sectionId: string; created: boolean } | null>(null)
+/** Cursor hinter dem zuletzt eingefügten Text (Fokus nach dem Stopp). */
+const voiceLastCaret = shallowRef<{ sectionId: string; caret: number } | null>(null)
+/** Die Aufnahme des Läufers (`provideDictation`), einmal pro Seite. */
+let voiceEngine: DictationVoiceEngine | null = null
+/** Zuletzt bekannt: Mikrofon eingerichtet (für einen Start ohne Empfang). */
+const VOICE_ENABLED_KEY = 'planner.dictation.voiceEnabled'
+
+function readVoiceEnabled(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(VOICE_ENABLED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function writeVoiceEnabled(enabled: boolean): void {
+  try {
+    if (typeof localStorage === 'undefined') return
+    if (enabled) localStorage.setItem(VOICE_ENABLED_KEY, '1')
+    else localStorage.removeItem(VOICE_ENABLED_KEY)
+  } catch {
+    // Speicher gesperrt (privater Modus): dann eben ohne
+  }
+}
 
 // ── Speichern ────────────────────────────────────────────────────────────────
 
@@ -507,6 +556,13 @@ export function useDictation(options: { runner?: boolean } = {}) {
     (workspaceId) => void loadFor(workspaceId),
     { immediate: true },
   )
+  // Abmelden oder anderer Mandant: eine laufende Aufnahme samt Text verwerfen.
+  if (options.runner) {
+    watch(
+      () => session.user?.workspaceId ?? null,
+      () => voiceEngine?.cancel(),
+    )
+  }
   // Schon geladen (etwa nach erneutem Anmelden im selben Mandanten): `loadFor`
   // lädt nicht nochmals und stösst deshalb nicht an.
   if (options.runner && loadedFor !== null && loading === null) queue?.kick('START')
@@ -571,6 +627,10 @@ export function useDictation(options: { runner?: boolean } = {}) {
         ]
     setRecord({ ...base, sections }, 'soon')
   }
+
+  // ── Mikrofon ────────────────────────────────────────────────────────────
+
+  const voice = createVoice(options.runner === true, setText)
 
   /**
    * «Aufteilen», «Nochmals versuchen» nach einem gemeldeten Fehler und
@@ -674,6 +734,7 @@ export function useDictation(options: { runner?: boolean } = {}) {
   function removeSection(sectionId: string): void {
     const current = visible()
     if (!current) return
+    if (voiceTarget.value?.sectionId === sectionId) voice.cancel()
     const next = {
       ...current,
       sections: current.sections.filter(
@@ -987,6 +1048,7 @@ export function useDictation(options: { runner?: boolean } = {}) {
   function discard(): void {
     const current = visible()
     if (!current) return
+    voice.cancel()
     const discardedAt = new Date().toISOString()
     commitError.value = null
     record.value = { ...current, discardedAt }
@@ -1044,6 +1106,165 @@ export function useDictation(options: { runner?: boolean } = {}) {
     commit,
     discard,
     flush: persistNow,
+    voice,
+  }
+}
+
+/**
+ * Das Mikrofon des Diktats (`docs/spec-diktat-stimme.md`, 6.2): die Aufnahme
+ * (`useDictationVoice`) samt Ziel im Datensatz. Jedes endgültige Stück geht
+ * sofort per `setText` in den Abschnitt (gesichert wie getippter Text); der
+ * Zwischentext ist nur Anzeige.
+ */
+function createVoice(runner: boolean, setText: (sectionId: string | null, text: string) => void) {
+  const queryClient = useQueryClient()
+  const status = useDictationVoiceStatus()
+  const invalidate = () =>
+    void queryClient.invalidateQueries({ queryKey: qk.dictation.voiceStatus() })
+
+  const engine =
+    runner || !voiceEngine
+      ? useDictationVoice({
+          fetchToken: async () => {
+            try {
+              return await fetchDictationVoiceToken()
+            } catch (error) {
+              if (error instanceof ApiError && error.status === 429) invalidate()
+              throw error
+            }
+          },
+          // Erst nach der Meldung den Status neu laden: sonst liest er
+          // womöglich noch die volle Reservierung und sperrt den Knopf.
+          // Ohne Meldung (kein Token) hat sich auf dem Server nichts geändert.
+          reportUsage: (sessionId, seconds, init) =>
+            reportDictationVoiceUsage({ sessionId, seconds }, init).finally(invalidate),
+          onFinal: (piece) => {
+            const target = voiceTarget.value
+            if (!target) return
+            const next = appendVoiceFinal(target, piece)
+            voiceTarget.value = next.target
+            const notice = voiceNoticeFor.value
+            if (notice?.sectionId === target.sectionId && !notice.created) {
+              voiceNoticeFor.value = { sectionId: target.sectionId, created: true }
+            }
+            setText(target.sectionId, next.text)
+            // Nach einem Unterbruch kann die Seite gleich eingefroren oder
+            // beendet werden: was jetzt noch kommt, sofort sichern.
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+              void persistNow()
+            }
+          },
+          onFinished: ({ reason }) => {
+            const target = voiceTarget.value
+            voiceLastCaret.value =
+              target && target.finals && reason !== 'CANCELLED'
+                ? {
+                    sectionId: target.sectionId,
+                    caret: insertTranscript(target.before, target.finals, target.after).caret,
+                  }
+                : null
+            voiceTarget.value = null
+          },
+        })
+      : voiceEngine
+  if (runner) voiceEngine = engine
+
+  const recording = computed(() => engine.phase.value !== 'idle' && voiceTarget.value !== null)
+
+  /**
+   * Ist das Mikrofon eingerichtet? Laut Status; fehlt der (App ohne Empfang
+   * geöffnet), gilt ohne Empfang der zuletzt bekannte Wert. So steht der Knopf
+   * dann gesperrt mit Hinweis da, statt zu fehlen.
+   */
+  const lastKnownEnabled = shallowRef(readVoiceEnabled())
+  watch(
+    () => status.data.value?.enabled,
+    (enabled) => {
+      if (enabled === undefined) return
+      lastKnownEnabled.value = enabled
+      writeVoiceEnabled(enabled)
+    },
+    { immediate: true },
+  )
+  const enabled = computed<boolean | undefined>(() => {
+    const known = status.data.value?.enabled
+    if (known !== undefined) return known
+    return !online.value && lastKnownEnabled.value ? true : undefined
+  })
+
+  /**
+   * Gehört die laufende Aufnahme zu diesem Feld? Ein Feld ohne Abschnitt
+   * gibt es nur, solange kein Text im Feld steht; dann schreibt jede Aufnahme
+   * dorthin. Auch im kurzen Moment, in dem ihr erstes Stück den Abschnitt
+   * angelegt hat, das Feld ihn aber noch nicht bekommen hat (sonst flackerte
+   * die Live-Anzeige).
+   */
+  function isRecordingFor(section: DictationSection | null): boolean {
+    const target = voiceTarget.value
+    if (!recording.value || !target) return false
+    return section ? section.sectionId === target.sectionId : true
+  }
+
+  /**
+   * Steht der Hinweis der letzten Aufnahme unter diesem Feld? Unter einem
+   * Abschnitt nur, solange er bearbeitbar ist; unter einem Feld ohne
+   * Abschnitt nur, wenn die Aufnahme nie einen Abschnitt hatte (etwa
+   * Mikrofon verweigert bei leerem Feld). Ein aufgeteilter oder verworfener
+   * Abschnitt nimmt seinen Hinweis also mit.
+   */
+  function hasNoticeFor(section: DictationSection | null): boolean {
+    const notice = voiceNoticeFor.value
+    if (!engine.notice.value || !notice) return false
+    if (section) return section.sectionId === notice.sectionId && section.state === 'DRAFT'
+    return !notice.created
+  }
+
+  /**
+   * Eine Aufnahme in diesen Abschnitt (oder ein leeres Feld) starten.
+   * Synchron im Tipp aufrufen (iOS). `at`: Cursor bzw. Markierung, wenn das
+   * Feld beim Tipp den Fokus hatte, sonst `null` (ans Ende). `fieldText`:
+   * was gerade im Feld steht (Grundlage für `at`; siehe `voiceTargetFor`).
+   */
+  function start(
+    section: DictationSection | null,
+    at: InsertPoint | null,
+    fieldText?: string,
+  ): void {
+    const current = status.data.value
+    if (!current?.enabled || recording.value) return
+    const { target, seed } = voiceTargetFor({ section, fieldText, at, newSectionId: newUuid() })
+    if (seed !== null) setText(target.sectionId, seed)
+    voiceTarget.value = target
+    voiceNoticeFor.value = { sectionId: target.sectionId, created: target.created }
+    voiceLastCaret.value = null
+    const started = engine.start({
+      maxSeconds: voiceMaxSecondsOf(current),
+      configMaxSeconds: current.maxSeconds,
+    })
+    if (!started) voiceTarget.value = null
+  }
+
+  return {
+    status,
+    enabled,
+    phase: engine.phase,
+    interim: engine.interim,
+    capturedSeconds: engine.capturedSeconds,
+    maxSeconds: engine.maxSeconds,
+    notice: engine.notice,
+    recording,
+    /** Text der laufenden Aufnahme samt Stelle des Zwischentexts. */
+    live: computed(() => {
+      const target = voiceTarget.value
+      return target ? insertTranscript(target.before, target.finals, target.after) : null
+    }),
+    lastCaret: computed(() => voiceLastCaret.value),
+    isRecordingFor,
+    hasNoticeFor,
+    start,
+    stop: () => engine.stop(),
+    cancel: () => engine.cancel(),
+    clearNotice: () => engine.clearNotice(),
   }
 }
 

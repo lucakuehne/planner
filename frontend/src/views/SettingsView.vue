@@ -14,6 +14,7 @@ import {
   useCurrentWorkspace,
   useDeleteTag,
   useDictationStatus,
+  useDictationVoiceStatus,
   useRenameWorkspace,
   useSaveStatusSet,
   useStatusSet,
@@ -30,6 +31,7 @@ import Card from '@/components/ui/Card.vue'
 import Input from '@/components/ui/Input.vue'
 import { STATUS_CATEGORY_LABELS } from '@/composables/useFormat'
 import { DEVICE_PLATFORM, DICTATION_PLATFORM_HINTS } from '@/lib/dictation-platform'
+import { formatClock, voiceUsageLine } from '@/lib/dictation-voice'
 
 /**
  * Stammdaten des Mandanten: Name, Arbeitszeit, Tags, Vorlagen und Status.
@@ -109,6 +111,33 @@ const dictationLine = computed(() => {
 })
 /** Wie man auf diesem Gerät diktiert (`docs/spec-diktat-geraete-stufe2.md`, A.4). */
 const dictationHint = DICTATION_PLATFORM_HINTS[DEVICE_PLATFORM]
+
+/** Diktat mit Mikrofon (Deepgram; `docs/spec-diktat-stimme.md`, 8.2). */
+const voiceStatus = useDictationVoiceStatus()
+const voiceEnabled = computed(() => voiceStatus.data.value?.enabled === true)
+const voiceText = computed(() => {
+  const status = voiceStatus.data.value
+  if (!status?.enabled) return null
+  const perRecording = formatVoiceMinutes(status.maxSeconds)
+  const perDay = Math.round(status.dailySeconds / 60)
+  return (
+    'Mit dem Mikrofon-Knopf im Diktat-Feld erkennt Deepgram deine Sprache live. Ton und Text ' +
+    'gehen direkt von deinem Gerät zu Deepgram, werden nicht gespeichert und nicht zum Training ' +
+    'benutzt; die Namen deiner Läden und Tags gehen als Stichwörter mit. Eine Aufnahme dauert ' +
+    `höchstens ${perRecording}, zusammen höchstens ${perDay} Minuten am Tag. Die ` +
+    'Diktierfunktion deines Geräts geht weiterhin.'
+  )
+})
+const voiceLine = computed(() => {
+  const status = voiceStatus.data.value
+  return status?.enabled ? voiceUsageLine(status) : null
+})
+/** «5 Minuten», «1 Minute», «1:30 Minuten». */
+function formatVoiceMinutes(seconds: number): string {
+  const minutes = seconds / 60
+  if (!Number.isInteger(minutes)) return `${formatClock(seconds)} Minuten`
+  return minutes === 1 ? '1 Minute' : `${minutes} Minuten`
+}
 
 const workspaceName = ref('')
 const workspaceSaved = ref(false)
@@ -406,10 +435,12 @@ async function submitStatuses(): Promise<void> {
         <h2 class="text-lg font-medium">Diktat</h2>
         <p class="text-sm text-muted-foreground">
           Alles in einem Zug diktieren: bei schmalem Bildschirm (Telefon hochkant) über den runden
-          Knopf (Reiter «Diktat»), sonst über «Diktat» in der Seitenleiste. Claude teilt den Text in
-          Aufgaben, Termine, Besorgungen und Sendungen auf, und du prüfst, bevor etwas angelegt
-          wird. Ohne Empfang merkt sich die App den Text und teilt ihn auf, sobald sie wieder
-          Empfang hat, solange sie offen ist. Den Schlüssel und das Tageslimit legt die
+          Knopf (Reiter «Diktat»), sonst über «Diktat» in der Seitenleiste.
+          <template v-if="voiceText">{{ voiceText }}</template>
+          Claude teilt den Text in Aufgaben, Termine, Besorgungen und Sendungen auf, und du prüfst,
+          bevor etwas angelegt wird. Ohne Empfang merkt sich die App den Text und teilt ihn auf,
+          sobald sie wieder Empfang hat, solange sie offen ist. Den Schlüssel und das Tageslimit
+          legt die
           <code>.env</code> auf dem Server fest.
         </p>
       </div>
@@ -419,10 +450,12 @@ async function submitStatuses(): Promise<void> {
           Der Stand lässt sich gerade nicht abrufen.
         </p>
         <p v-else class="text-muted-foreground">Wird geladen …</p>
+        <p v-if="voiceLine" class="mt-1">{{ voiceLine }}</p>
         <p class="mt-2">Auf diesem Gerät: {{ dictationHint }}</p>
         <p class="mt-1 text-xs text-muted-foreground">
-          Die Spracherkennung macht dein Gerät bzw. dessen Hersteller (Apple, Google, Microsoft),
-          nicht der Planner. Die Windows-Spracheingabe nutzt dafür Online-Dienste von Microsoft.
+          <template v-if="voiceEnabled">Ohne Mikrofon-Knopf: </template>Die Spracherkennung macht
+          dein Gerät bzw. dessen Hersteller (Apple, Google, Microsoft), nicht der Planner. Die
+          Windows-Spracheingabe nutzt dafür Online-Dienste von Microsoft.
         </p>
       </Card>
     </section>

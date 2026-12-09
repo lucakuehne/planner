@@ -12,6 +12,7 @@ import { TimeBlocksModule } from './time-blocks/time-blocks.module'
 import { CommentsModule } from './comments/comments.module'
 import { CommonModule } from './common/common.module'
 import { DictationModule } from './dictation/dictation.module'
+import { DictationVoiceModule } from './dictation/voice/dictation-voice.module'
 import { OriginGuard } from './common/origin.guard'
 import { ZodValidationPipe } from './common/zod-dto'
 import { AppConfigModule } from './config/config.module'
@@ -64,6 +65,7 @@ import { WorkspacesModule } from './workspaces/workspaces.module'
     TemplatesModule,
     ProcurementModule,
     DictationModule,
+    DictationVoiceModule,
     NotificationsModule,
     SettingsModule,
     AutomationModule,

@@ -7,6 +7,31 @@ import type { AppConfig } from './config/env'
 export const API_PREFIX = 'api/v1'
 
 /**
+ * Die Content Security Policy in Produktion. Eigene Funktion, damit ein Test
+ * die bedingte Freigabe für Deepgram prüfen kann (`bootstrap.spec.ts`).
+ */
+export function contentSecurityDirectives(config: {
+  dictation: { voice: { enabled: boolean } }
+}): Record<string, string[]> {
+  return {
+    defaultSrc: ["'self'"],
+    // Service Worker und Web-Push-Anmeldung brauchen 'self';
+    // externe Quellen sind nicht vorgesehen.
+    scriptSrc: ["'self'"],
+    styleSrc: ["'self'", "'unsafe-inline'"],
+    imgSrc: ["'self'", 'data:', 'blob:'],
+    // Das Diktat mit Mikrofon verbindet das Gerät direkt mit Deepgram; nur
+    // erlaubt, wenn es eingerichtet ist (`docs/spec-diktat-stimme.md`).
+    connectSrc: config.dictation.voice.enabled ? ["'self'", 'wss://api.deepgram.com'] : ["'self'"],
+    fontSrc: ["'self'", 'data:'],
+    objectSrc: ["'none'"],
+    frameAncestors: ["'none'"],
+    baseUri: ["'self'"],
+    formAction: ["'self'"],
+  }
+}
+
+/**
  * Richtet die Anwendung ein — gemeinsam genutzt von `main.ts` und den
  * Integrationstests.
  *
@@ -28,22 +53,7 @@ export function configureApp(app: INestApplication, config: AppConfig): void {
         ? { maxAge: 31_536_000, includeSubDomains: true, preload: false }
         : false,
       contentSecurityPolicy: config.isProduction
-        ? {
-            directives: {
-              defaultSrc: ["'self'"],
-              // Service Worker und Web-Push-Anmeldung brauchen 'self';
-              // externe Quellen sind nicht vorgesehen.
-              scriptSrc: ["'self'"],
-              styleSrc: ["'self'", "'unsafe-inline'"],
-              imgSrc: ["'self'", 'data:', 'blob:'],
-              connectSrc: ["'self'"],
-              fontSrc: ["'self'", 'data:'],
-              objectSrc: ["'none'"],
-              frameAncestors: ["'none'"],
-              baseUri: ["'self'"],
-              formAction: ["'self'"],
-            },
-          }
+        ? { directives: contentSecurityDirectives(config) }
         : false,
       crossOriginEmbedderPolicy: false,
     }),

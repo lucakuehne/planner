@@ -3,10 +3,11 @@
  * A.3): welche Plattform, welcher Hinweis zum Diktieren, welche Taste teilt
  * auf.
  *
- * Gesprochen wird immer mit der Diktierfunktion des Geräts (Mikrofon der
- * Tastatur, macOS-Diktat, Windows-Spracheingabe), nie mit einer eigenen
- * Spracherkennung. Diese Datei sagt nur, wie man sie auf dem jeweiligen
- * Gerät findet. Ohne DOM, damit die Tests in Node laufen.
+ * Gesprochen wird mit der Diktierfunktion des Geräts (Mikrofon der Tastatur,
+ * macOS-Diktat, Windows-Spracheingabe) oder, wenn eingerichtet, mit dem
+ * Mikrofon-Knopf im Feld (Deepgram, `docs/spec-diktat-stimme.md`). Diese
+ * Datei sagt, wie man das auf dem jeweiligen Gerät findet. Ohne DOM, damit
+ * die Tests in Node laufen.
  */
 
 /** Wie «Aufteilen» per Tastatur ausgelöst wird. */
@@ -72,6 +73,36 @@ export const DICTATION_PLATFORM_HINTS: Record<DictationPlatform, string> = {
   MAC: 'Drücke zweimal die Taste fn (Globus) oder wähle Bearbeiten > Diktat starten und sprich alles in einem Zug.',
   WINDOWS: 'Drücke Windows-Taste + H für die Spracheingabe und sprich alles in einem Zug.',
   OTHER: 'Sprich mit der Diktierfunktion deines Geräts oder tippe den Text.',
+}
+
+/**
+ * Mit bereitem Mikrofon-Knopf steht dieser Hinweis vor dem Weg des Geräts;
+ * am Computer wird geklickt, sonst getippt.
+ */
+export function dictationVoiceHint(platform: DictationPlatform): string {
+  const verb = platform === 'WINDOWS' || platform === 'MAC' ? 'Klicke' : 'Tippe'
+  return `${verb} auf das Mikrofon und sprich alles in einem Zug.`
+}
+
+/** Der Weg des Geräts, kurz, als Zusatz nach dem Mikrofon-Hinweis. */
+export const DICTATION_PLATFORM_SHORT_HINTS: Record<DictationPlatform, string> = {
+  IOS: 'Oder: die Diktierfunktion der Tastatur.',
+  ANDROID: 'Oder: die Diktierfunktion der Tastatur.',
+  MAC: 'Oder: zweimal die Taste fn (Globus).',
+  WINDOWS: 'Oder: Windows-Taste + H.',
+  OTHER: 'Oder: die Diktierfunktion des Geräts.',
+}
+
+/**
+ * Der Hinweis im leeren grossen Feld: Ist der Mikrofon-Knopf bereit
+ * (`voiceReady`), zuerst er, dann kurz der Weg des Geräts; sonst (nicht
+ * eingerichtet oder gesperrt, der Grund steht dann unter dem Feld) nur der
+ * ausführliche Weg des Geräts.
+ */
+export function dictationHintFor(platform: DictationPlatform, voiceReady: boolean): string {
+  return voiceReady
+    ? `${dictationVoiceHint(platform)} ${DICTATION_PLATFORM_SHORT_HINTS[platform]}`
+    : DICTATION_PLATFORM_HINTS[platform]
 }
 
 /** Apple-Tastatur (Mac, iPad mit Magic Keyboard): ⌘ statt Strg. */

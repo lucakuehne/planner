@@ -24,6 +24,8 @@ Die beiden Bereiche sind gleichwertig, aber nicht gleichartig — deshalb haben 
 
 Eine Aufgabe hat einen Status und wandert durch ihn hindurch; ein Termin hat einen Zeitpunkt. Ein Board für Termine hätte keine Spalten, die etwas bedeuten, und eine Terminliste wäre nur ein schlechterer Kalender. Welche Ansichten ein Bereich hat, steht an genau einer Stelle: `VIEWS_BY_AREA` in `frontend/src/router/routes.ts`. Daraus entstehen die Routen **und** der Umschalter; eine vierte Ansicht kostet dort einen Eintrag.
 
+In den Kopfzeilen der Hauptansichten (Heute, Aufgaben, Termine, Besorgen) entsteht Neues über denselben Knopf **«+ Neu»**. Er öffnet das Fenster «Neu erfassen» mit einem Umschalter Termin · Aufgabe · Besorgung · Sendung; vorgewählt ist die Art der Ansicht, auf Heute die zuletzt gespeicherte. Tag-Filter und Kalendertag gehen mit (`docs/spec-plus-neu.md`). Daneben bleiben die schnellen Wege: die Schnellerfassung auf dem Handy, das Erfassungsfeld der Einkaufsliste, der Klick in einen Zeitslot des Kalenders und das Diktat.
+
 Das **Board** kennt zwei Betriebsarten. Ist ein Projekt gefiltert, sind die Spalten die Status seines Status-Sets. Ohne Projektfilter sind es die **Kategorien** — jedes Projekt darf ein eigenes Set haben, und „In Arbeit" und „Läuft" wären sonst zwei Spalten für dasselbe. Genau dafür ist die Kategorie Pflicht.
 
 Das schlägt sich in den Adressen nieder. Was die Anwendung **strukturiert**, steht im Pfad; was sie **filtert**, steht in der Abfrage:

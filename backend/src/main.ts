@@ -50,6 +50,9 @@ async function bootstrap(): Promise<void> {
   if (!config.dictation.enabled) {
     logger.log('Diktat-Erfassung ist deaktiviert (kein ANTHROPIC_API_KEY).')
   }
+  if (config.dictation.voice.enabled) {
+    logger.log('Diktat mit Mikrofon (Deepgram) ist eingeschaltet.')
+  }
   if (!config.push.enabled) {
     logger.warn('Web-Push ist deaktiviert (VAPID-Schlüssel fehlen).')
   }

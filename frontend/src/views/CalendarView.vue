@@ -17,6 +17,7 @@ import MonthGrid from '@/components/calendar/MonthGrid.vue'
 import PlanningPanel from '@/components/calendar/PlanningPanel.vue'
 import WeekGrid from '@/components/calendar/WeekGrid.vue'
 import EventDialog from '@/components/event/EventDialog.vue'
+import NewEntryButton from '@/components/layout/NewEntryButton.vue'
 import ViewSwitch from '@/components/layout/ViewSwitch.vue'
 import TaskDialog from '@/components/task/TaskDialog.vue'
 import Alert from '@/components/ui/Alert.vue'
@@ -285,10 +286,6 @@ function closeTask(): void {
   taskDialogOpen.value = false
   selectedTaskId.value = null
 }
-function newTask(): void {
-  selectedTaskId.value = null
-  taskDialogOpen.value = true
-}
 </script>
 
 <template>
@@ -329,9 +326,10 @@ function newTask(): void {
 
         <!-- Der Anker, nicht `range.from`: im Monatsraster beginnt das Gitter
              mit vollen Wochen und damit oft im Vormonat. -->
-        <Button size="sm" @click="showsEvents ? newEventAt(toPlainDate(anchor)) : newTask()">
-          {{ showsEvents ? 'Termin' : 'Aufgabe' }}
-        </Button>
+        <NewEntryButton
+          :kind="showsEvents ? 'event' : 'task'"
+          :context="{ tagId: tagId || null, day: toPlainDate(anchor) }"
+        />
       </div>
     </header>
 
@@ -416,7 +414,6 @@ function newTask(): void {
     <TaskDialog
       :open="taskDialogOpen"
       :task="selectedTask.data.value ?? null"
-      :default-tag-id="tagId || null"
       @close="closeTask"
       @saved="closeTask"
     />
