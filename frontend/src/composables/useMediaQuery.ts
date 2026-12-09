@@ -1,8 +1,8 @@
 import { getCurrentScope, onScopeDispose, readonly, ref, type Ref } from 'vue'
 
 /**
- * Ab hier gilt das breite Layout: Seitenleiste statt Bodenleiste, Dialog statt
- * Blatt für das Diktat (Tailwind `md`).
+ * Ab hier gilt das breite Layout: Seitenleiste statt Bodenleiste, Fenster
+ * «Neu erfassen» statt der Seite `/erfassen` (Tailwind `md`).
  */
 export const WIDE_QUERY = '(min-width: 768px)'
 

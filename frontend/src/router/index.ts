@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { resumeScrollLock, suspendScrollLockForNavigation } from '@/composables/useScrollLock'
 import { useSessionStore } from '@/stores/session'
 import { routes } from './table'
 
@@ -17,6 +18,9 @@ export const router = createRouter({
   // die Adresse bei jeder Änderung zurück, und `saved` ist nur beim
   // Zurück-Knopf gesetzt.
   scrollBehavior: (to, from, saved) => {
+    // Auf «Neu erfassen» ändert sich nur die Abfrage (Art, offene Details):
+    // nie springen. Die Scroll-Sperre der Details stellt die Position selbst her.
+    if (to.name === 'erfassen' && from.name === 'erfassen') return false
     if (saved) return saved
     // „Tags verwalten" in der Seitenleiste springt in den Abschnitt der
     // Einstellungen, statt die lange Seite oben zu öffnen.
@@ -57,7 +61,18 @@ router.beforeEach(async (to) => {
   return true
 })
 
-router.afterEach((to) => {
+// Ein Fenster kann über einen Seitenwechsel offen bleiben (Android-Zurück,
+// Meldung «Prüfen», Link aus einem Dialog). Die Scroll-Sperre löst sich
+// vorher, damit der Router die echte Position der alten Seite merkt und die
+// neue setzen kann (`docs/spec-erfassen.md`, 10.2). `?karte=` derselben
+// Seite ist kein Wechsel.
+router.beforeEach((to, from) => {
+  if (to.path !== from.path) suspendScrollLockForNavigation()
+  return true
+})
+
+router.afterEach((to, _from, failure) => {
+  if (failure) resumeScrollLock()
   const title = typeof to.meta.title === 'string' ? to.meta.title : null
   document.title = title ? `${title} · Planner` : 'Planner'
 })

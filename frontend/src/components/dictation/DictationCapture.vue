@@ -44,8 +44,10 @@ import DictationVoiceButton from './DictationVoiceButton.vue'
  * `compact` ist die Form in der Prüfliste: ein weiteres Diktat
  * («+ Noch etwas diktieren») oder ein Diktat, das neu aufgeteilt wird.
  * Ohne `section` entsteht der Abschnitt mit dem ersten Zeichen. `layout`
- * `dialog` (breites Layout) macht das grosse Feld höher; es füllt den Dialog
- * fester Höhe, ohne automatisches Wachsen, ein langer Text scrollt im Feld.
+ * `dialog` (Fenster «Neu erfassen», ab `md`) macht das grosse Feld höher; es
+ * füllt das Fenster fester Höhe, ohne automatisches Wachsen, ein langer Text
+ * scrollt im Feld. `page` (Seite `/erfassen`) hat die Grösse des früheren
+ * Blatts. Nach erfolgreichem «Aufteilen» meldet der Baustein `split`.
  *
  * Seit Stufe 2 zeigt derselbe Baustein auch einen wartenden Text (`QUEUED`:
  * nur Lesen, mit «Jetzt versuchen», «Bearbeiten», «Entfernen») und einen,
@@ -63,10 +65,10 @@ const props = defineProps<{
   compact?: boolean
   /** Ein noch nicht aufgeteilter Text lässt sich entfernen. */
   removable?: boolean
-  /** Blatt (Telefon) oder Dialog (breites Layout); Vorgabe `sheet`. */
-  layout?: 'sheet' | 'dialog'
+  /** Fenster (ab `md`) oder Seite `/erfassen` (Handy); Vorgabe `page`. */
+  layout?: 'dialog' | 'page'
 }>()
-const emit = defineEmits<{ cancel: [] }>()
+const emit = defineEmits<{ cancel: []; split: [] }>()
 
 const dictation = injectDictation()
 const id = useId()
@@ -300,8 +302,24 @@ function submit(): void {
   const sectionId = props.section.sectionId
   requestAnimationFrame(() => {
     takeFieldText()
-    if (canSplit.value && props.section?.sectionId === sectionId) void dictation.split(sectionId)
+    if (canSplit.value && props.section?.sectionId === sectionId) void splitNow(sectionId)
   })
+}
+
+/**
+ * Aufteilen und melden (zählt als «zuletzt genutzt»). Gemeldet wird vorher,
+ * synchron: Während `split` auf den Gerätespeicher wartet, kann dieses Feld
+ * schon ausgehängt sein (in der Prüfliste verschwindet «+ Noch etwas
+ * diktieren», solange der Text wartet), und Vue verwirft danach jedes `emit`.
+ * Gemeldet wird nur, was `split` auch annimmt (Entwurf, Text, nicht zu lang).
+ */
+async function splitNow(sectionId: string): Promise<void> {
+  const section = props.section
+  const text = section?.sectionId === sectionId ? section.text.trim() : ''
+  if (section?.state === 'DRAFT' && text && text.length <= DICTATION_MAX_TEXT_CHARS) {
+    emit('split')
+  }
+  await dictation.split(sectionId)
 }
 
 /**
@@ -312,7 +330,7 @@ function submit(): void {
 function retry(): void {
   if (!props.section) return
   if (props.section.state === 'QUEUED') dictation.tryNow(props.section.sectionId)
-  else void dictation.split(props.section.sectionId)
+  else void splitNow(props.section.sectionId)
 }
 
 /** «Bearbeiten»: zurück ins Feld; ein vielleicht schon bezahltes Ergebnis ginge verloren. */
@@ -356,12 +374,12 @@ function remove(): void {
 <template>
   <!--
     Als Spalte: Das Textfeld schrumpft, Meldungen und Knöpfe bleiben darunter
-    sichtbar, auch wenn die Tastatur das Blatt klein macht (kleines iPhone).
+    sichtbar, auch wenn die Tastatur das Fenster klein macht (iPad quer).
   -->
   <!--
-    Im Blatt ein Mindestmass, damit wartende Texte darüber (Stufe 2) Feld und
-    «Aufteilen» nicht auf null drücken; der Dialog hat eine feste Höhe, dort
-    begrenzt sich die Liste selbst.
+    Auf der Seite ein Mindestmass, damit wartende Texte darüber (Stufe 2)
+    Feld und «Aufteilen» nicht auf null drücken; das Fenster hat eine feste
+    Höhe, dort begrenzt sich die Liste selbst.
   -->
   <div
     :class="

@@ -61,11 +61,9 @@ const props = defineProps<{
    * beim Übernehmen (`docs/spec-diktat.md`, 5.7).
    */
   dictationDraft?: DictationItemDraft | null
-  /**
-   * Überschrift statt «Neuer Artikel» — im Fenster «Neu erfassen», das
-   * darunter im Slot `kopf` den Art-Umschalter zeigt.
-   */
-  heading?: string
+
+  /** Eingebettet in «Neu erfassen» (`docs/spec-erfassen.md`, 7.1); geht an den Rahmen. */
+  embedded?: boolean
 }>()
 const emit = defineEmits<{
   close: []
@@ -104,6 +102,25 @@ const error = ref('')
 const fieldErrors = ref<Record<string, string>>({})
 const initialized = ref(false)
 
+/**
+ * Der Stand direkt nach dem Befüllen, für `isDirty()` («Weniger Felder» im
+ * Erfassen fragt nur nach, wenn sich etwas geändert hat). Ohne die Schlüssel
+ * der Zeilen: die zählen nur fürs Rendern.
+ */
+let cleanSnapshot = ''
+function snapshot(): string {
+  return JSON.stringify([
+    name.value,
+    quantity.value,
+    note.value,
+    neededBy.value,
+    rows.value.map(({ shopId, price, url }) => [shopId, price, url]),
+  ])
+}
+function markClean(): void {
+  cleanSnapshot = snapshot()
+}
+
 function row(input: Partial<Omit<ShopRow, 'key'>> = {}): ShopRow {
   rowKey += 1
   return { key: rowKey, shopId: null, price: '', url: '', ...input }
@@ -128,6 +145,7 @@ function fillFrom(source: {
     }),
   )
   initialized.value = true
+  markClean()
 }
 
 /** Entwurfsmodus: Läden als Werte der Auswahl (`new:<Name>` für neue). */
@@ -139,6 +157,7 @@ function fillFromDictation(draft: DictationItemDraft): void {
   neededBy.value = form.neededBy
   rows.value = form.shops.map((shopId) => row({ shopId }))
   initialized.value = true
+  markClean()
 }
 
 watch(
@@ -243,7 +262,11 @@ function adoptDraft(): void {
  * Für das Fenster «Neu erfassen»: der getippte Name geht beim Wechsel der
  * Art mit; während des Speicherns ist der Umschalter gesperrt.
  */
-defineExpose({ entryTitle: (): string => name.value, isSaving: (): boolean => saving.value })
+defineExpose({
+  entryTitle: (): string => name.value,
+  isSaving: (): boolean => saving.value,
+  isDirty: (): boolean => initialized.value && snapshot() !== cleanSnapshot,
+})
 
 async function save(): Promise<void> {
   error.value = ''
@@ -325,14 +348,12 @@ const stateLine = computed(() => {
 
 <template>
   <ProcurementDialogFrame
-    :title="draftMode ? 'Artikel aus dem Diktat' : isEdit ? 'Artikel' : heading || 'Neuer Artikel'"
+    :title="draftMode ? 'Artikel aus dem Diktat' : isEdit ? 'Artikel' : 'Neuer Artikel'"
     :subtitle="draftMode && dictationDraft?.fragment ? `‹${dictationDraft.fragment}›` : undefined"
     testid="item-dialog"
+    :embedded="embedded"
     @close="emit('close')"
   >
-    <template v-if="$slots.kopf" #kopf>
-      <slot name="kopf" />
-    </template>
     <p v-if="isEdit && itemQuery.isError.value" class="text-sm text-destructive">
       Diesen Artikel gibt es nicht mehr.
     </p>
@@ -357,7 +378,7 @@ const stateLine = computed(() => {
         <Input
           id="item-name"
           v-model="name"
-          :autofocus="Boolean(heading) && !isEdit"
+          :autofocus="embedded && !isEdit"
           :invalid="Boolean(fieldErrors.name)"
         />
       </FormField>

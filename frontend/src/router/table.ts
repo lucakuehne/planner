@@ -23,6 +23,11 @@ declare module 'vue-router' {
     art?: Area
     /** Darstellungsform innerhalb des Bereichs. */
     ansicht?: View
+    /**
+     * Seite ohne Bodenleiste, runden Knopf und Telefon-Kopfzeile der Shell
+     * (`/erfassen`, `docs/spec-erfassen.md`, 13.1).
+     */
+    vollseite?: boolean
   }
 }
 
@@ -123,6 +128,14 @@ export const routes: RouteRecordRaw[] = [
         name: 'heute',
         component: () => import('@/views/TodayView.vue'),
         meta: { title: 'Heute' },
+      },
+      // «Neu erfassen» als eigene Seite (Handy; `docs/spec-erfassen.md`, 4.5).
+      // Lazy wie alle Ansichten: `table.spec.ts` lädt diese Datei in Node.
+      {
+        path: 'erfassen',
+        name: 'erfassen',
+        component: () => import('@/views/CaptureView.vue'),
+        meta: { title: 'Neu erfassen', vollseite: true },
       },
       ...areaRoutes,
       ...retiredViewRoutes,

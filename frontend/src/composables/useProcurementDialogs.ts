@@ -16,7 +16,7 @@ import { ref } from 'vue'
  * auf jeder Seite gleich.
  */
 
-/** Vorbelegung für den Anlegemodus, etwa aus der Schnellerfassung («Details …»). */
+/** Vorbelegung für den Anlegemodus, etwa aus der Kurzschrift («Mehr Felder» in «Neu erfassen»). */
 export type ShipmentDraft = Partial<CreateShipmentRequest> & { kind?: ShipmentShorthandKind }
 
 /** Eine bestehende Sendung im Ändern-Modus. */

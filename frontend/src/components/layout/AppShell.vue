@@ -6,7 +6,6 @@ import {
   CircleCheck,
   LogOut,
   Menu,
-  Mic,
   Pencil,
   Search,
   Settings,
@@ -18,26 +17,23 @@ import {
   Workflow,
   X,
 } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useCurrentWorkspace, usePendingCount, useTags, useUnreadCount } from '@/api/queries'
 import NoticeToasts from '@/components/automation/NoticeToasts.vue'
 import PendingEventHost from '@/components/automation/PendingEventHost.vue'
-import DictationDialog from '@/components/dictation/DictationDialog.vue'
+import CaptureButton from '@/components/layout/CaptureButton.vue'
 import NewEntryDialog from '@/components/layout/NewEntryDialog.vue'
-import QuickCapture from '@/components/layout/QuickCapture.vue'
 import ProcurementDialogHost from '@/components/procurement/ProcurementDialogHost.vue'
 import Button from '@/components/ui/Button.vue'
 import { provideDictation } from '@/composables/useDictation'
-import { dictationSurfaceOpen, openDictation } from '@/composables/useDictationSurface'
 import { useModalFocus } from '@/composables/useModalFocus'
-import { useNewEntry } from '@/composables/useNewEntry'
+import { configureNewEntry, useNewEntry } from '@/composables/useNewEntry'
 import { useServerEvents } from '@/composables/useServerEvents'
 import { clearBaskets } from '@/composables/shopBaskets'
 import { resetTickSession } from '@/composables/useItemTicks'
 import { useViewPreference } from '@/composables/useViewPreference'
 import { clearTicks } from '@/lib/offline-ticks'
-import { dictationTabVisible } from '@/lib/quick-capture'
 import { AREAS, AREA_LABELS, type Area } from '@/router/routes'
 import { useSessionStore } from '@/stores/session'
 
@@ -62,26 +58,11 @@ const preference = useViewPreference()
 useServerEvents()
 
 // Das Diktat lebt ebenso lange: Seine Warteschlange sendet wartende Texte,
-// auch wenn weder Blatt noch Dialog offen sind (Stufe 2).
+// auch wenn «Neu erfassen» nicht offen ist (Stufe 2). Einen eigenen Eintrag
+// «Diktat» in der Seitenleiste gibt es nicht mehr: Es ist eine Art von «Neu
+// erfassen» (`docs/spec-erfassen.md`); der Punkt «bereit zur Prüfung» steht
+// am «+ Neu» und am runden Knopf.
 const dictation = provideDictation()
-
-/**
- * Der Eintrag «Diktat» in der Seitenleiste (ab `md`; Tablet und Computer,
- * `docs/spec-diktat-geraete-stufe2.md`, A.1): öffnet den Dialog. Sichtbar wie
- * der Reiter der Schnellerfassung, nur ohne zuletzt gewählten Reiter: Während
- * der Stand lädt, bleibt er verborgen, ausser es gibt Text oder Karten. Der
- * Punkt heisst wie am runden Knopf «bereit zur Prüfung». Kein Tastenkürzel.
- */
-const dictationEntryVisible = computed(() =>
-  dictationTabVisible({
-    enabled: dictation.status.data.value?.enabled,
-    hasCards: dictation.hasCards.value,
-    hasText: dictation.hasText.value,
-    statusPending: dictation.status.isPending.value,
-    statusFailed: dictation.status.isError.value,
-    lastMode: '',
-  }),
-)
 
 // Termin-Vorschläge, die auf einen Menschen warten — das Abzeichen.
 const pendingCount = usePendingCount()
@@ -106,6 +87,27 @@ const workspaceName = computed(() => workspace.data.value?.name ?? '')
 const { request: newEntry, closeNewEntry } = useNewEntry()
 watch(() => route.fullPath, closeNewEntry)
 onBeforeUnmount(closeNewEntry)
+
+/*
+ * Auf dem Handy ist «Neu erfassen» die Seite `/erfassen` (`docs/spec-erfassen.md`,
+ * 5.3): `useNewEntry` navigiert über diese Umgebung, ohne den Router selbst zu
+ * laden. Die Seite wird nach dem Einhängen vorgeladen, damit der erste Tipp
+ * auf den runden Knopf nicht auf das Nachladen wartet.
+ */
+const unconfigureNewEntry = configureNewEntry({
+  navigate: (location) => void router.push(location),
+  dictationHasCards: () => dictation.hasCards.value,
+})
+onBeforeUnmount(unconfigureNewEntry)
+onMounted(() => {
+  void import('@/views/CaptureView.vue')
+})
+
+/**
+ * Seite ohne Bodenleiste, runden Knopf und Telefon-Kopfzeile (`/erfassen`):
+ * Ab `md` bleibt die Seitenleiste.
+ */
+const fullPage = computed(() => route.meta.vollseite === true)
 
 /**
  * „Mehr" auf dem Telefon: alles, was nicht in die Bodenleiste passt — und dort
@@ -229,6 +231,7 @@ async function logout(): Promise<void> {
     <!-- Seitenleiste: ab md links, darunter unten als Navigationsleiste -->
     <aside
       class="order-2 border-t bg-card max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-40 max-md:pb-[env(safe-area-inset-bottom)] md:order-1 md:sticky md:top-0 md:h-dvh md:w-64 md:shrink-0 md:overflow-y-auto md:border-r md:border-t-0"
+      :class="fullPage && 'max-md:hidden'"
     >
       <div class="hidden items-start justify-between gap-2 px-4 py-5 md:flex">
         <div class="min-w-0">
@@ -261,32 +264,6 @@ async function logout(): Promise<void> {
             {{ unread > 99 ? '99+' : unread }}
           </span>
         </RouterLink>
-      </div>
-
-      <!-- Diktat zuoberst, nur ab md: Auf dem Telefon ist es ein Reiter der Schnellerfassung. -->
-      <div v-if="dictationEntryVisible" class="hidden md:block md:px-2 md:pb-0.5">
-        <button
-          type="button"
-          class="hidden w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm md:flex"
-          :class="
-            dictationSurfaceOpen
-              ? 'bg-accent font-medium text-foreground'
-              : 'text-muted-foreground hover:bg-accent/60'
-          "
-          aria-haspopup="dialog"
-          data-dictation-entry
-          :aria-label="dictation.hasCards.value ? 'Diktat, bereit zur Prüfung' : 'Diktat'"
-          @click="openDictation"
-        >
-          <Mic class="size-4 shrink-0" aria-hidden="true" />
-          Diktat
-          <!-- Eine offene Prüfliste wartet. -->
-          <span
-            v-if="dictation.hasCards.value"
-            class="ml-auto size-2.5 shrink-0 rounded-full bg-destructive"
-            aria-hidden="true"
-          />
-        </button>
       </div>
 
       <nav class="flex justify-around md:block md:space-y-0.5 md:px-2" aria-label="Bereiche">
@@ -487,10 +464,12 @@ async function logout(): Promise<void> {
     </aside>
 
     <main
-      class="order-1 min-w-0 flex-1 max-md:pb-[calc(4rem+env(safe-area-inset-bottom))] md:order-2"
+      class="order-1 min-w-0 flex-1 md:order-2"
+      :class="!fullPage && 'max-md:pb-[calc(4rem+env(safe-area-inset-bottom))]'"
     >
-      <!-- Kopfzeile nur auf dem Telefon: Titel und Glocke. -->
+      <!-- Kopfzeile nur auf dem Telefon: Titel und Glocke (nicht auf «Neu erfassen»). -->
       <header
+        v-if="!fullPage"
         class="sticky top-0 z-30 flex items-center justify-between gap-2 border-b bg-background/95 px-4 py-1.5 backdrop-blur md:hidden"
       >
         <!-- Der Name der Anwendung, nicht der Seite: die Seite nennt sich selbst. -->
@@ -615,22 +594,19 @@ async function logout(): Promise<void> {
       </div>
     </div>
 
-    <!-- Schnellerfassung auf dem Telefon. -->
-    <QuickCapture />
-    <!-- Das Diktat ab md (Tablet, Computer): ein Dialog in der Mitte. Nicht
-         teleportiert; die Details-Dialoge der Prüfliste liegen darüber. -->
-    <DictationDialog />
+    <!--
+      Der runde Knopf auf dem Handy: führt auf «Neu erfassen». Nicht im
+      Ladenmodus: dort liegt unten die feste Leiste mit «Einkauf
+      abschliessen» und der Rückfrage «Ja/Nein» — der Knopf läge genau
+      darüber und finge den Daumen ab. Nicht auf der Seite selbst.
+    -->
+    <CaptureButton v-if="route.name !== 'besorgen-laden' && !fullPage" />
 
-    <!-- «Neu erfassen» aus dem Knopf «+ Neu» der Kopfzeilen. Vor dem Wirt der
-         Besorgen-Dialoge: was man daraus öffnet (etwa eine verknüpfte
-         Sendung), liegt darüber. -->
-    <NewEntryDialog
-      v-if="newEntry"
-      :key="newEntry.id"
-      :initial-kind="newEntry.kind"
-      :context="newEntry.context"
-      @close="closeNewEntry"
-    />
+    <!-- «Neu erfassen» ab md (Knopf «+ Neu» der Kopfzeilen, Meldung «Prüfen»).
+         Vor dem Wirt der Besorgen-Dialoge: was man daraus öffnet (etwa eine
+         verknüpfte Sendung), liegt darüber. Nicht teleportiert; die
+         Details-Dialoge der Prüfliste liegen darüber. -->
+    <NewEntryDialog v-if="newEntry" :key="newEntry.id" :request="newEntry" @close="closeNewEntry" />
 
     <!-- Sendung und Artikel öffnen sich von überall (Heute, Kalender,
          Benachrichtigungen, Aufgabendialog) — gezeigt werden sie einmal hier.

@@ -6,12 +6,15 @@ import {
   type DictationExistingDuplicate,
 } from '@planner/shared'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import EventDialog from '@/components/event/EventDialog.vue'
 import ItemDialog from '@/components/procurement/ItemDialog.vue'
 import ShipmentDialog from '@/components/procurement/ShipmentDialog.vue'
 import TaskDialog from '@/components/task/TaskDialog.vue'
 import Button from '@/components/ui/Button.vue'
 import { injectDictation } from '@/composables/useDictation'
+import { keyboardLikelyUp, useKeyboardInset } from '@/composables/useKeyboardInset'
+import { finePointer } from '@/composables/useModalFocus'
 import { checkedCount, sectionHeading } from '@/lib/dictation-review'
 import { FOCUSABLE_SELECTOR, topOpenDialog } from '@/lib/focus-trap'
 import DictationCapture from './DictationCapture.vue'
@@ -30,9 +33,23 @@ import DictationDuplicatePreview from './DictationDuplicatePreview.vue'
  *
  * Die Details-Dialoge laufen als lokale Instanzen im Entwurfsmodus (nicht
  * über `ProcurementDialogHost`) und hängen am Ende von `body`, damit sie
- * über dem Blatt liegen.
+ * über dem Fenster bzw. der Seite liegen; auf dem Telefon als Vollbild mit
+ * Scroll-Sperre (`docs/spec-erfassen.md`, 8).
+ *
+ * `layout="page"` (Seite `/erfassen`): Die Liste scrollt mit dem Dokument,
+ * die Leiste mit «n übernehmen» klebt unten und rückt mit offener Tastatur
+ * nach oben. Offene Details stehen als `?karte=` in der Adresse, damit
+ * Android- und Browser-Zurück nur sie schliessen (8.2).
  */
-const emit = defineEmits<{ close: [] }>()
+const props = withDefaults(defineProps<{ layout?: 'dialog' | 'page' }>(), { layout: 'dialog' })
+const emit = defineEmits<{ close: []; split: [] }>()
+
+const route = useRoute()
+const router = useRouter()
+const onPage = computed(() => props.layout === 'page')
+const { inset } = useKeyboardInset()
+/** Erst ab einer Schwelle: Zoom oder ein- und ausblendende Safari-Leisten ergeben kurz ein paar Pixel. */
+const keyboardUp = computed(() => keyboardLikelyUp(inset.value))
 
 const dictation = injectDictation()
 const openCardId = ref<string | null>(null)
@@ -149,10 +166,19 @@ async function focusDetails(): Promise<void> {
   const top = topOpenDialog(openDialogs())
   if (!top || !details.value) return
   detailsRoot = top
-  const field = top.querySelector<HTMLElement>(
-    'input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled])',
-  )
-  ;(field ?? top.querySelector<HTMLElement>(FOCUSABLE_SELECTOR))?.focus()
+  // Auf Touch nicht ins Feld: Die Tastatur ginge ungefragt auf und verdeckte
+  // das halbe Vollbild. Dann der Dialog selbst (bzw. sein erster Knopf).
+  const field = finePointer()
+    ? top.querySelector<HTMLElement>(
+        'input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled])',
+      )
+    : null
+  if (field) {
+    field.focus()
+    return
+  }
+  if (top instanceof HTMLElement && top.hasAttribute('tabindex')) top.focus()
+  else top.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)?.focus()
 }
 
 function openDetails(entryId: string): void {
@@ -161,8 +187,22 @@ function openDetails(entryId: string): void {
   const active = document.activeElement
   detailsReturn = active instanceof HTMLElement ? active : null
   details.value = { entryId, draft: card.draft }
+  // Auf der Seite ein Eintrag in der Geschichte: Zurück schliesst nur die Details.
+  if (onPage.value) void router.push({ query: { ...route.query, karte: entryId } })
   void focusDetails()
 }
+
+/** Die offene Karte in der Adresse (nur auf der Seite). */
+const cardInQuery = computed(() =>
+  onPage.value && typeof route.query.karte === 'string' ? route.query.karte : null,
+)
+
+// Verschwindet `karte` aus der Adresse (Android- oder Browser-Zurück) oder
+// zeigt sie auf eine andere Karte (Zurück nach einem «Vorwärts» auf einen
+// alten Eintrag), schliessen die Details ohne weitere Navigation.
+watch(cardInQuery, (entryId) => {
+  if (details.value && entryId !== details.value.entryId) finishClose()
+})
 
 /** Nach dem Schliessen zurück zu «Details …», sonst zur Karte. */
 function restoreFocus(entryId: string): void {
@@ -225,7 +265,20 @@ function adopt(draft: DictationCommittableDraft): void {
   closeDetails()
 }
 
+/**
+ * Schliessen aus dem Dialog (X, «Abbrechen», «In Prüfliste übernehmen»,
+ * Escape). Steht die Karte in der Adresse, geht es einen Schritt zurück; der
+ * Wächter auf `karte` schliesst dann.
+ */
 function closeDetails(): void {
+  if (cardInQuery.value && details.value) {
+    router.back()
+    return
+  }
+  finishClose()
+}
+
+function finishClose(): void {
   const opened = details.value
   details.value = null
   if (opened) restoreFocus(opened.entryId)
@@ -248,7 +301,11 @@ function closeDetails(): void {
       </Button>
     </div>
 
-    <div class="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pb-2">
+    <!-- Im Fenster scrollt die Liste innen, auf der Seite mit dem Dokument. -->
+    <div
+      class="space-y-4 pb-2"
+      :class="!onPage && 'min-h-0 flex-1 overflow-y-auto overscroll-contain'"
+    >
       <section
         v-for="group in groups"
         :key="group.section.sectionId"
@@ -291,6 +348,7 @@ function closeDetails(): void {
         :section="section"
         compact
         removable
+        @split="emit('split')"
       />
 
       <!--
@@ -304,11 +362,25 @@ function closeDetails(): void {
           :section="dictation.draftSection.value"
           compact
           :removable="dictation.draftSection.value !== null"
+          @split="emit('split')"
         />
       </div>
     </div>
 
-    <div class="space-y-2 border-t pt-3">
+    <!--
+      Auf der Seite klebt die Leiste unten und rückt mit offener Tastatur nach
+      oben («+ Noch etwas diktieren»); ohne Tastatur mit Abstand zum Home-Balken.
+    -->
+    <div
+      class="space-y-2 border-t pt-3"
+      :class="
+        onPage && [
+          'sticky z-10 -mx-4 bg-background px-4',
+          keyboardUp ? 'pb-3' : 'pb-[calc(0.75rem+env(safe-area-inset-bottom))]',
+        ]
+      "
+      :style="onPage ? { bottom: keyboardUp ? `${inset}px` : '0px' } : undefined"
+    >
       <p v-if="dictation.commitError.value" class="text-sm text-destructive" role="alert">
         {{ dictation.commitError.value }}
       </p>

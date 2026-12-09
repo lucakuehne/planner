@@ -32,6 +32,7 @@ import {
   isoToTimeInput,
 } from '@/composables/useFormat'
 import { autofocusField, useModalFocus } from '@/composables/useModalFocus'
+import { useViewportFit } from '@/composables/useViewportFit'
 import { openShipment } from '@/composables/useProcurementDialogs'
 import { addMinutesToTime, applyEventTemplate } from '@/composables/useTemplates'
 import { eventDraftToForm, eventFormToDraft, eventNextDayHint } from '@/lib/dictation-forms'
@@ -76,11 +77,13 @@ const props = defineProps<{
    * Vorschlag weiter, und Enter legte den Termin an.
    */
   unasked?: boolean
+
   /**
-   * Überschrift statt «Neuer Termin» — im Fenster «Neu erfassen», das
-   * darunter im Slot `kopf` den Art-Umschalter zeigt.
+   * Eingebettet in «Neu erfassen» (`docs/spec-erfassen.md`, 7.1): ohne
+   * Hülle, Überschrift, Schliessen-X, eigene Fokusfalle und eigenes
+   * Scrollen; das hat das Fenster bzw. die Seite.
    */
-  heading?: string
+  embedded?: boolean
 }>()
 const emit = defineEmits<{
   close: []
@@ -92,9 +95,17 @@ const emit = defineEmits<{
 /** Fokus hinein beim Öffnen, Tab im Kreis, zurück beim Schliessen. */
 const dialogRoot = ref<HTMLElement | null>(null)
 useModalFocus(dialogRoot, {
+  open: () => !props.embedded,
   initialFocus: (root) => (props.unasked ? null : autofocusField(root)),
 })
 const headingId = useId()
+/** Auf dem Telefon bei offener Tastatur: die Hülle auf den sichtbaren Ausschnitt. */
+const viewportFit = useViewportFit()
+const fitted = computed(() => (props.embedded ? undefined : viewportFit.value))
+
+function onBackdropClick(): void {
+  if (!props.embedded) emit('close')
+}
 
 const createEvent = useCreateEvent()
 const updateEvent = useUpdateEvent()
@@ -219,6 +230,18 @@ const scopeAsk = ref<'update' | 'delete' | null>(null)
 
 const isSeries = computed(() => Boolean(props.event?.seriesId))
 
+/**
+ * Der Stand direkt nach dem Befüllen, für `isDirty()` («Weniger Felder» im
+ * Erfassen fragt nur nach, wenn sich etwas geändert hat).
+ */
+let cleanSnapshot = ''
+function snapshot(): string {
+  return JSON.stringify([form.value, recurrence.value, templateExtras.value])
+}
+function markClean(): void {
+  cleanSnapshot = snapshot()
+}
+
 // Nur `open`, die **Id** und die Vorbelegung — nicht das Terminobjekt. Sonst
 // setzte jede Hintergrund-Aktualisierung der Liste das offene Formular
 // zurueck, mitten in der Eingabe.
@@ -244,6 +267,7 @@ watch(
       }
       recurrence.value = null
       scopeAsk.value = null
+      markClean()
       return
     }
     const event = props.event
@@ -288,6 +312,7 @@ watch(
         }
       : null
     scopeAsk.value = null
+    markClean()
   },
   { immediate: true },
 )
@@ -352,6 +377,7 @@ function adoptDraft(): void {
 defineExpose({
   entryTitle: (): string => form.value.title,
   isSaving: (): boolean => createEvent.isPending.value,
+  isDirty: (): boolean => snapshot() !== cleanSnapshot,
 })
 
 function submit(): void {
@@ -437,36 +463,44 @@ async function save(scope: SeriesEditScope): Promise<void> {
   <div
     v-if="open"
     ref="dialogRoot"
-    class="fixed inset-0 z-50 flex items-end justify-center bg-black/40 focus:outline-none sm:items-center sm:p-4"
-    role="dialog"
-    aria-modal="true"
-    :aria-labelledby="headingId"
-    tabindex="-1"
-    @click.self="emit('close')"
+    :class="
+      embedded
+        ? undefined
+        : 'fixed inset-0 z-50 flex items-end justify-center bg-black/40 focus:outline-none sm:items-center sm:p-4'
+    "
+    :style="fitted"
+    :role="embedded ? undefined : 'dialog'"
+    :aria-modal="embedded ? undefined : 'true'"
+    :aria-labelledby="embedded ? undefined : headingId"
+    :tabindex="embedded ? undefined : -1"
+    @click.self="onBackdropClick"
   >
+    <!-- Eingebettet ohne Karte: Rahmen, Höhe und Scrollen hat das Fenster bzw. die Seite. -->
     <div
-      class="max-h-dvh w-full max-w-xl overflow-y-auto rounded-t-xl border bg-card p-6 shadow-lg sm:rounded-xl max-sm:h-dvh max-sm:max-w-none max-sm:rounded-none max-sm:border-0 max-sm:p-4 max-sm:pb-[calc(1rem+env(safe-area-inset-bottom))]"
+      :class="
+        embedded
+          ? 'w-full'
+          : 'max-h-dvh w-full max-w-xl overflow-y-auto rounded-t-xl border bg-card p-6 shadow-lg sm:rounded-xl max-sm:h-dvh max-sm:max-w-none max-sm:rounded-none max-sm:border-0 max-sm:p-4 max-sm:pb-[calc(1rem+env(safe-area-inset-bottom))]'
+      "
+      :style="fitted ? { height: '100%', maxHeight: '100%' } : undefined"
     >
-      <!-- Auf dem Telefon füllt der Dialog den Bildschirm: Schliessen oben, wo man es sucht.
-           Im Fenster «Neu erfassen» (`heading`) auch auf dem Desktop, wie bei Besorgung und Sendung. -->
+      <!-- Auf dem Telefon füllt der Dialog den Bildschirm: Schliessen oben, wo man es sucht. -->
       <button
+        v-if="!embedded"
         type="button"
-        class="float-right -mr-2 -mt-2 flex size-11 items-center justify-center rounded-md text-muted-foreground sm:size-9"
-        :class="heading ? 'hover:bg-accent' : 'sm:hidden'"
+        class="float-right -mr-2 -mt-2 flex size-11 items-center justify-center rounded-md text-muted-foreground sm:hidden sm:size-9"
         aria-label="Schliessen"
         @click="emit('close')"
       >
         <X class="size-5" aria-hidden="true" />
       </button>
-      <div class="mb-5 flex flex-wrap items-center justify-between gap-2">
-        <h2 :id="headingId" class="text-lg font-semibold">
-          {{
-            draftMode
-              ? 'Termin aus dem Diktat'
-              : isEdit
-                ? 'Termin bearbeiten'
-                : heading || 'Neuer Termin'
-          }}
+      <!-- Eingebettet: keine Überschrift, «Aus Vorlage …» rechts über dem Formular. -->
+      <div
+        class="mb-5 flex flex-wrap items-center gap-2"
+        :class="embedded ? 'justify-end' : 'justify-between'"
+      >
+        <h2 v-if="!embedded" :id="headingId" class="text-lg font-semibold">
+          {{ draftMode ? 'Termin aus dem Diktat' : isEdit ? 'Termin bearbeiten' : 'Neuer Termin' }}
         </h2>
         <p
           v-if="draftMode && dictationDraft?.fragment"
@@ -490,11 +524,6 @@ async function save(scope: SeriesEditScope): Promise<void> {
           <Sparkles class="size-4 shrink-0" aria-hidden="true" />
           Vorgeschlagen durch die Regel »{{ suggestedBy }}«
         </p>
-      </div>
-
-      <!-- Der Art-Umschalter des Fensters «Neu erfassen». -->
-      <div v-if="$slots.kopf" class="mb-5">
-        <slot name="kopf" />
       </div>
 
       <form class="space-y-5" novalidate @submit.prevent="submit">

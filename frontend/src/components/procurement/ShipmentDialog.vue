@@ -69,7 +69,7 @@ import {
  *
  * **Anlegen** beginnt mit der Art: Erwartet | Liegt bereit | Rücksendung |
  * Verschicken. Sie bestimmt Richtung und Felder; so entstehen auch «Paket
- * von Mami» und Geschenke ohne Schnellerfassung.
+ * von Mami» und Geschenke ohne Kurzschrift.
  *
  * **Ändern** zeigt die Felder der Richtung und darunter die Handlungen, die
  * im jeweiligen Zustand Sinn ergeben — «Erhalten» bei einem erwarteten
@@ -87,11 +87,9 @@ const props = defineProps<{
    * (`docs/spec-diktat.md`, 5.7).
    */
   dictationDraft?: DictationShipmentDraft | null
-  /**
-   * Überschrift statt «Neue Sendung» — im Fenster «Neu erfassen», das
-   * darunter im Slot `kopf` den Art-Umschalter zeigt.
-   */
-  heading?: string
+
+  /** Eingebettet in «Neu erfassen» (`docs/spec-erfassen.md`, 7.1); geht an den Rahmen. */
+  embedded?: boolean
 }>()
 const emit = defineEmits<{
   close: []
@@ -238,6 +236,15 @@ function fillFromDraft(draft: ShipmentDraft): void {
 }
 
 if (props.draft) fillFromDraft(props.draft)
+
+/**
+ * Der Stand direkt nach dem Befüllen, für `isDirty()` («Weniger Felder» im
+ * Erfassen fragt nur nach, wenn sich etwas geändert hat).
+ */
+function snapshot(): string {
+  return JSON.stringify([kind.value, form])
+}
+const cleanSnapshot = snapshot()
 
 // Kam der Entwurf vor der Artikelliste, stehen dort noch Platzhalter.
 watch(
@@ -473,7 +480,11 @@ const saving = computed(() => createShipment.isPending.value || updateShipment.i
  * Für das Fenster «Neu erfassen»: der getippte Titel geht beim Wechsel der
  * Art mit; während des Speicherns ist der Umschalter gesperrt.
  */
-defineExpose({ entryTitle: (): string => form.title, isSaving: (): boolean => saving.value })
+defineExpose({
+  entryTitle: (): string => form.title,
+  isSaving: (): boolean => saving.value,
+  isDirty: (): boolean => snapshot() !== cleanSnapshot,
+})
 
 async function save(): Promise<void> {
   error.value = ''
@@ -614,7 +625,7 @@ const SELECT =
 
 const title = computed(() => {
   if (draftMode.value) return 'Sendung aus dem Diktat'
-  if (!isEdit.value) return props.heading || 'Neue Sendung'
+  if (!isEdit.value) return 'Neue Sendung'
   return shipment.value?.title ?? 'Sendung'
 })
 const subtitle = computed(() => {
@@ -633,11 +644,9 @@ const subtitle = computed(() => {
     :subtitle="subtitle"
     testid="shipment-dialog"
     :blocked="Boolean(taskId || eventId)"
+    :embedded="embedded"
     @close="emit('close')"
   >
-    <template v-if="$slots.kopf" #kopf>
-      <slot name="kopf" />
-    </template>
     <p v-if="isEdit && shipmentQuery.isError.value" class="text-sm text-destructive">
       Diese Sendung gibt es nicht mehr.
     </p>
@@ -893,7 +902,7 @@ const subtitle = computed(() => {
           <Input
             id="shipment-title"
             v-model="form.title"
-            :autofocus="Boolean(heading) && !isEdit"
+            :autofocus="embedded && !isEdit"
             :placeholder="titlePlaceholder"
             :invalid="Boolean(fieldErrors.title)"
           />

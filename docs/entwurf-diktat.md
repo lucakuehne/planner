@@ -1,5 +1,9 @@
 # Diktat-Erfassung — Entwurf
 
+> **Hinweis (09.12.2026):** Was hier «Schnellerfassung» und «Blatt» heisst, ist jetzt «Erfassen»: am
+> Computer und Tablet das Fenster «Neu erfassen», auf dem Handy die Seite `/erfassen`
+> (`docs/spec-erfassen.md`).
+
 Stand: Mittwoch, 02.12.2026, dritte Fassung: nach zwei Prüfungen (Bedienung unterwegs, Technik) und mit Lucas Entscheiden vom 02.12.2026; am selben Tag um die Regel für gleiche Einträge (Duplikate) ergänzt (siehe Entscheid 7). Alle Datumsbeispiele gehen von diesem Tag aus. Der Entwurf ist zur Freigabe gedacht. Es ist noch kein Code geschrieben, und es wurde keine KI aufgerufen. Nachtrag 02.12.2026: Diktat auf allen Geräten (Entscheid 24). Nachtrag 02.12.2026: Stufe 2 umgesetzt (Entscheid 25).
 
 Aufbau: Zuerst kommt, wie es sich für dich anfühlt. Danach folgen die Entscheide. Das Technische steht gesammelt am Schluss.

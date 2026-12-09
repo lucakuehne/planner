@@ -1,5 +1,10 @@
 # Spezifikation: Diktat-Erfassung, Stufe 1
 
+> **Hinweis:** Blatt der Schnellerfassung (`QuickCapture`), Diktat-Dialog und Seitenleisten-Eintrag
+> «Diktat» sind seit 09.12.2026 durch das gemeinsame Erfassen ersetzt (`docs/spec-erfassen.md`):
+> Fenster ab `md`, Seite `/erfassen` darunter. Überholt: 5.4 (Stufe 1), A.1 und die Oberflächen in
+> B.8 (Stufe 2); Prüfliste, Warteschlange und Meldungen gelten weiter.
+
 Grundlage: `docs/entwurf-diktat.md` (dritte Fassung vom 02.12.2026) samt «Entscheidungen (Luca,
 01./02.12.2026)», Punkte 1 bis 23, und dem technischen Teil. Freigegeben von Luca am 02.12.2026
 («1. Ja»; Änderungswünsche: «Aktuell so lassen …, es sollte aber nicht einfach ein neuer Eintrag

@@ -151,13 +151,15 @@ const finishing = ref(false)
 /*
  * Die Rückfrage ersetzt den Knopf «Einkauf abschliessen»; ohne Hilfe fiele
  * der Fokus dabei auf `body`. Sie ist nicht modal (kein `aria-modal`, Tab
- * bleibt frei): beim Erscheinen auf «Nein», danach zurück auf den Knopf.
+ * bleibt frei, die Liste scrollt weiter, keine Scroll-Sperre): beim
+ * Erscheinen auf «Nein», danach zurück auf den Knopf.
  */
 const question = ref<HTMLElement | null>(null)
 const questionTextId = useId()
 useModalFocus(question, {
   initialFocus: (root) => root.querySelector<HTMLElement>('button'),
   returnFallback: () => document.querySelector<HTMLElement>('[data-testid="finish-trip"]'),
+  lockScroll: false,
 })
 /*
  * Nur Pakete, die am Gang dieses Einkaufs hängen: nur die erledigt das

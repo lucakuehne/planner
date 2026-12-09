@@ -16,30 +16,45 @@ import DictationReview from './DictationReview.vue'
  * ihn entsteht er mit dem ersten Zeichen (dieselbe Instanz des Felds, ohne
  * `key`, damit der Fokus beim ersten Zeichen bleibt).
  *
- * Das Blatt der Schnellerfassung (Telefon) und der Dialog (breites Layout,
- * A.1) benutzen den Baustein; `layout` geht an das grosse Feld.
+ * Das Fenster «Neu erfassen» (`layout="dialog"`, ab `md`) und die Seite
+ * `/erfassen` (`layout="page"`, Handy) benutzen den Baustein
+ * (`docs/spec-erfassen.md`, 11.1): Im Fenster hat er eine feste Höhe, und
+ * die Liste scrollt innen; auf der Seite scrollt das Dokument, ohne innere
+ * Scrollbereiche.
+ *
+ * `close`: Abbrechen beim Warten («Wird aufgeteilt …»). `done`: die
+ * Prüfliste ist übernommen und geschlossen. `split`: ein Text ging ans
+ * Aufteilen (zählt als «zuletzt genutzt»).
  */
-const props = withDefaults(defineProps<{ layout?: 'sheet' | 'dialog' }>(), { layout: 'sheet' })
-const emit = defineEmits<{ close: [] }>()
+const props = withDefaults(defineProps<{ layout?: 'dialog' | 'page' }>(), { layout: 'dialog' })
+const emit = defineEmits<{ close: []; done: []; split: [] }>()
 
 const dictation = injectDictation()
 
 /** Wartende Texte und ein im Hintergrund zurückgekehrter, in Reihenfolge. */
 const listed = computed(() => dictation.listedSections.value)
 const waiting = computed(() => dictation.awaiting.value.size > 0)
+const onPage = computed(() => props.layout === 'page')
 </script>
 
 <template>
-  <DictationReview v-if="dictation.hasCards.value" @close="emit('close')" />
+  <DictationReview
+    v-if="dictation.hasCards.value"
+    :layout="props.layout"
+    @close="emit('done')"
+    @split="emit('split')"
+  />
   <div v-else class="flex min-h-0 flex-1 flex-col gap-3">
     <!--
-      Die Liste darf schrumpfen und scrollt dann: Im Blatt (nur `maxHeight`)
-      wirkt eine Prozentgrenze nicht, das Feld darunter hat ein Mindestmass.
+      Im Fenster darf die Liste schrumpfen und scrollt dann; das Feld darunter
+      hat ein Mindestmass. Auf der Seite scrollt das Dokument.
     -->
     <div
       v-if="listed.length > 0"
-      class="min-h-0 shrink space-y-3 overflow-y-auto overscroll-contain"
-      :class="!waiting && 'max-h-[45%]'"
+      class="space-y-3"
+      :class="
+        !onPage && ['min-h-0 shrink overflow-y-auto overscroll-contain', !waiting && 'max-h-[45%]']
+      "
     >
       <DictationCapture
         v-for="section in listed"
@@ -48,6 +63,7 @@ const waiting = computed(() => dictation.awaiting.value.size > 0)
         compact
         removable
         @cancel="emit('close')"
+        @split="emit('split')"
       />
     </div>
     <DictationCapture
@@ -55,6 +71,7 @@ const waiting = computed(() => dictation.awaiting.value.size > 0)
       :section="dictation.draftSection.value"
       :layout="props.layout"
       @cancel="emit('close')"
+      @split="emit('split')"
     />
   </div>
 </template>

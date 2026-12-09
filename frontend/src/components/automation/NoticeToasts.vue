@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { Bell, RefreshCw, X } from 'lucide-vue-next'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { useAppUpdate } from '@/composables/useAppUpdate'
 import { useNotices } from '@/composables/useNotices'
 
 /**
  * Die kurzen Einblendungen — Erinnerungen, Briefing, Hinweise aus Regeln.
  * Unten rechts, stapelbar; auf dem Telefon oben, damit sie weder die
- * Bodenleiste noch den Plus-Knopf verdecken.
+ * Bodenleiste noch den Plus-Knopf verdecken. Auf einer Vollseite
+ * (`meta.vollseite`, «Neu erfassen») fehlt die Telefon-Kopfzeile; dort
+ * stehen sie unter dem klebenden Kopf der Seite (Zurück und Umschalter),
+ * nicht über den Reitern.
  *
  * Dazu, ohne Ablauf, «Neue Version verfügbar» (`useAppUpdate`): bleibt
  * stehen, bis «Neu laden» oder «Später» gewählt wird.
@@ -15,6 +19,10 @@ import { useNotices } from '@/composables/useNotices'
 const { notices, dismiss, runAction } = useNotices()
 const { updateReady, reload, later } = useAppUpdate()
 const reloading = ref(false)
+const route = useRoute()
+const phoneTop = computed(() =>
+  route.meta.vollseite ? 'max-md:top-[calc(6.5rem+env(safe-area-inset-top))]' : 'max-md:top-14',
+)
 
 async function reloadApp(): Promise<void> {
   if (reloading.value) return
@@ -25,7 +33,8 @@ async function reloadApp(): Promise<void> {
 
 <template>
   <div
-    class="pointer-events-none fixed bottom-4 right-4 z-[60] flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2 max-md:bottom-auto max-md:left-4 max-md:top-14 max-md:w-auto"
+    class="pointer-events-none fixed bottom-4 right-4 z-[60] flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2 max-md:bottom-auto max-md:left-4 max-md:w-auto"
+    :class="phoneTop"
     aria-live="polite"
     data-notice-region
   >

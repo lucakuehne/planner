@@ -75,8 +75,8 @@ bestätigt live (Abschnitt 10, Punkt 1).
 
 ### 2.1 Wo der Knopf steht
 
-- In **jedem bearbeitbaren Diktat-Feld** von `DictationCapture.vue`, also dem grossen Feld (Blatt
-  und Dialog) und dem kompakten Feld «+ Noch etwas diktieren» in der Prüfliste. Es gibt
+- In **jedem bearbeitbaren Diktat-Feld** von `DictationCapture.vue`, also dem grossen Feld (Fenster
+  und Seite, `docs/spec-erfassen.md`) und dem kompakten Feld «+ Noch etwas diktieren» in der Prüfliste. Es gibt
   höchstens einen Abschnitt im Zustand `DRAFT` (Stufe 2, B.1); genau in ihn schreibt die Aufnahme.
 - **Nicht** bei wartenden (`QUEUED`) oder laufenden (`PARSING`) Texten: Die sind nur lesbar.
 - Platz: in der unteren Knopfzeile, **links vor «Aufteilen»**, als quadratischer Knopf (44 × 44 px,

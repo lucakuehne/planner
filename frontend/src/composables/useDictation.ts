@@ -104,8 +104,8 @@ import { useSessionStore } from '@/stores/session'
  * bis 5.5), seit Stufe 2 mit Warteschlange
  * (`docs/spec-diktat-geraete-stufe2.md`, Teil B).
  *
- * Der Zustand lebt **einmal** im Modul: Schnellerfassung, Textfeld und
- * Prüfliste sehen denselben Datensatz. Er wird immer als Ganzes ersetzt
+ * Der Zustand lebt **einmal** im Modul: «Neu erfassen» (Fenster bzw. Seite),
+ * Textfeld und Prüfliste sehen denselben Datensatz. Er wird immer als Ganzes ersetzt
  * (`shallowRef`), nie im Innern verändert; so landen keine Vue-Proxys in den
  * reinen Funktionen aus `/shared` oder in IndexedDB.
  *
@@ -139,7 +139,7 @@ const online = shallowRef(typeof navigator === 'undefined' ? true : navigator.on
 /** Der Läufer der Warteschlange, gebaut von `provideDictation()`. */
 let queue: DictationQueue | null = null
 
-/** Abschnitte, auf deren Aufteilen das Blatt sichtbar wartet. */
+/** Abschnitte, auf deren Aufteilen die Oberfläche sichtbar wartet. */
 const awaiting = shallowRef<ReadonlySet<string>>(new Set())
 const committing = shallowRef(false)
 const commitError = shallowRef<string | null>(null)
@@ -148,7 +148,10 @@ const focusCardId = shallowRef<string | null>(null)
 
 // ── Mikrofon (`docs/spec-diktat-stimme.md`, 6.2) ─────────────────────────────
 
-/** Eine Aufnahme pro Seite: Blatt und Dialog sind beide gerendert. */
+/**
+ * Eine Aufnahme pro Seite: Es gibt mehrere Felder (Hauptfeld, wartende
+ * Texte, «+ Noch etwas diktieren»), aufnehmen darf nur eines.
+ */
 const voiceTarget = shallowRef<VoiceTarget | null>(null)
 /**
  * Unter welchem Feld der Hinweis der Aufnahme steht. `created`: Der
@@ -918,7 +921,8 @@ export function useDictation(options: { runner?: boolean } = {}) {
   }
 
   /**
-   * Beim Öffnen des Blatts bzw. Dialogs: die Warteschlange anstossen
+   * Beim Öffnen des Diktats in «Neu erfassen» (Fenster bzw. Seite
+   * `/erfassen`): die Warteschlange anstossen
    * (wartende und verwaiste Texte holen ihr Ergebnis ab oder werden jetzt
    * aufgeteilt), dann die Prüfliste neu prüfen.
    */
@@ -1274,7 +1278,7 @@ const DICTATION_KEY: InjectionKey<DictationApi> = Symbol('dictation')
 
 /**
  * Die `AppShell` baut den Baustein einmal, samt Läufer der Warteschlange, und
- * reicht ihn an Schnellerfassung, Textfeld, Prüfliste und Karten weiter. So
+ * reicht ihn an «Neu erfassen», Textfeld, Prüfliste und Karten weiter. So
  * hängen nicht an jeder Karte eigene Abfragen und Mutationen, und wartende
  * Texte gehen hinaus, auch wenn keine Oberfläche des Diktats offen ist.
  */

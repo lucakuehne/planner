@@ -24,7 +24,7 @@ import { resolveShopQueries } from './resolveShops'
 /**
  * Das Erfassungsfeld oben auf der Einkaufsliste.
  *
- * Kurzschrift wie in der Schnellerfassung («Milch 2l @coop bis fr»), mit
+ * Kurzschrift wie in «Neu erfassen» («Milch 2l @coop bis fr»), mit
  * Vorschau des Erkannten. Darunter die Autovervollständigung: wer «Mil»
  * tippt, sieht die Milch von letzter Woche und setzt sie mit einem Tipp
  * wieder auf die Liste — samt Laden, Preis und Platz im Gang.

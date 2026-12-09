@@ -19,8 +19,8 @@ import { useModalFocus } from '@/composables/useModalFocus'
  * zum Lesen, ohne die Prüfliste zu verlassen. Termine nehmen auch einen
  * Instanzschlüssel einer Serie.
  *
- * Auf dem Telefon ein Blatt von unten, ab `md` mittig über dem Diktat-Dialog
- * (`z-[70]`: über Dialog und Meldungen; `docs/spec-diktat-geraete-stufe2.md`,
+ * Auf dem Telefon ein Blatt von unten, ab `md` mittig über dem Fenster «Neu
+ * erfassen» (`z-[70]`: über Fenster und Meldungen; `docs/spec-diktat-geraete-stufe2.md`,
  * A.1).
  */
 const props = defineProps<{ duplicate: DictationExistingDuplicate }>()

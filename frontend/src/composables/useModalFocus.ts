@@ -11,6 +11,8 @@ import {
   type FocusPosition,
   type TabMove,
 } from '@/lib/focus-trap'
+import { isFocusProxy } from '@/composables/useKeyboardHandoff'
+import { lockScroll, unlockScroll } from '@/composables/useScrollLock'
 
 /**
  * Fokus modaler Fenster, für alle Fenster der App gleich.
@@ -46,6 +48,13 @@ import {
  *   `returnFallback`, sonst das Fenster darunter), aber nur, wenn er im
  *   Fenster stand oder verloren ging; ein inzwischen geöffnetes anderes
  *   Fenster behält ihn.
+ * - **Scroll-Sperre** (`docs/spec-erfassen.md`, 10): Jedes offene Fenster
+ *   sperrt das Scrollen der Seite dahinter (gezählt, `useScrollLock`); unter
+ *   `md` steht `body` fest, damit iOS die Seite beim Fokussieren eines Felds
+ *   nicht verschiebt. Beim Schliessen kommt die Position zurück. Fenster mit
+ *   `open: () => false` (eingebettete Formulare) sperren nicht.
+ * - **Fokus-Stellvertreter** (`useKeyboardHandoff`) gilt als «nichts
+ *   fokussiert»: Er wird nie zum Rückkehrziel.
  *
  * Escape bleibt Sache der Fenster; dieser Baustein ändert daran nichts.
  * Die reine Logik steht in `lib/focus-trap.ts`.
@@ -62,13 +71,19 @@ export interface ModalFocusOptions {
   returnFocus?: boolean | (() => boolean)
   /** Wohin beim Schliessen, wenn vorher nichts fokussiert war oder es fehlt. */
   returnFallback?: () => HTMLElement | null
+  /**
+   * `false`: keine Scroll-Sperre (`docs/spec-erfassen.md`, 10). Für
+   * Rückfragen, die nicht modal sind und die Seite darunter bedienbar lassen
+   * (Ladenmodus «Einkauf abschliessen»). Standard: sperren.
+   */
+  lockScroll?: boolean
 }
 
 /**
  * Die Fenster, die diesen Baustein benutzen, mit ihrer Prüfung auf «offen»;
- * nur sie fangen Tab. Die Prüfung gilt im Augenblick des Ereignisses: Der
- * Diktat-Dialog gibt den Fokus beim Schliessen synchron zurück, bevor `inert`
- * gerendert und das Fenster abgemeldet ist.
+ * nur sie fangen Tab. Die Prüfung gilt im Augenblick des Ereignisses: Ein
+ * Fenster, das beim Schliessen gerendert bleibt, kann den Fokus synchron
+ * zurückgeben, bevor `inert` gerendert und das Fenster abgemeldet ist.
  */
 const registered = new Map<HTMLElement, () => boolean>()
 
@@ -229,12 +244,14 @@ function unregister(root: HTMLElement): void {
 /** Das fokussierte Element ausserhalb des Fensters, sonst `null` (auch `body`). */
 function focusOutside(root: HTMLElement | null): HTMLElement | null {
   const active = document.activeElement
-  if (!(active instanceof HTMLElement) || active === document.body) return null
+  if (!(active instanceof HTMLElement) || active === document.body || isFocusProxy(active)) {
+    return null
+  }
   return root?.contains(active) ? null : active
 }
 
 /** Mit Maus oder Trackpad; auf Touch-Geräten öffnete ein Feld die Tastatur. */
-function finePointer(): boolean {
+export function finePointer(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(pointer: fine)').matches
 }
 
@@ -247,6 +264,8 @@ export function autofocusField(root: HTMLElement): HTMLElement | null {
 
 export function useModalFocus(root: Ref<HTMLElement | null>, options: ModalFocusOptions = {}) {
   let current: HTMLElement | null = null
+  /** Diese Instanz hält gerade eine Scroll-Sperre. */
+  let locked = false
   let returnTarget: HTMLElement | null = null
   /** `undefined`: nichts vorgemerkt. */
   let remembered: HTMLElement | null | undefined
@@ -261,6 +280,10 @@ export function useModalFocus(root: Ref<HTMLElement | null>, options: ModalFocus
   function activate(element: HTMLElement): void {
     current = element
     register(element, isOpen)
+    if (options.lockScroll !== false) {
+      lockScroll()
+      locked = true
+    }
     returnTarget = remembered !== undefined ? remembered : focusOutside(element)
     remembered = undefined
     if (options.initialFocus === false) return
@@ -278,13 +301,18 @@ export function useModalFocus(root: Ref<HTMLElement | null>, options: ModalFocus
     if (!element) return
     current = null
     unregister(element)
+    if (locked) {
+      locked = false
+      unlockScroll()
+    }
     const target = returnTarget
     returnTarget = null
     const wanted =
       typeof options.returnFocus === 'function' ? options.returnFocus() : options.returnFocus
     if (wanted === false) return
     const active = document.activeElement
-    const lost = !active || active === document.body || element.contains(active)
+    const lost =
+      !active || active === document.body || isFocusProxy(active) || element.contains(active)
     if (!lost) return
     const destination = [target, options.returnFallback?.() ?? null].find(
       (candidate): candidate is HTMLElement => candidate !== null && canFocus(candidate),

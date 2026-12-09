@@ -5,11 +5,12 @@ import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
  *
  * In der installierten App auf dem iPhone und dem iPad schrumpft beim Öffnen
  * der Tastatur nur der sichtbare Ausschnitt (`visualViewport`), nicht das
- * Layout. Ein unten festgemachtes Blatt läge sonst hinter der Tastatur, und
- * «Aufteilen» wäre nicht zu sehen. Das Blatt rückt um `inset` nach oben und
- * begrenzt seine Höhe auf `viewportHeight`; der Diktat-Dialog (iPad) stellt
- * sich mit Tastatur oben hin, um `offsetTop` versetzt, falls der sichtbare
- * Ausschnitt verschoben ist.
+ * Layout. Unten festgemachte Teile lägen sonst hinter der Tastatur. Benutzt
+ * von (`docs/spec-erfassen.md`): dem Fenster «Neu erfassen» (iPad: mit
+ * Tastatur oben, um `offsetTop` versetzt, Höhe begrenzt), der klebenden
+ * Leiste «n übernehmen» der Prüfliste auf der Seite `/erfassen` (rückt um
+ * `inset` nach oben) und, über `useViewportFit`, den Vollbild-Fenstern auf
+ * dem Telefon (enden über der Tastatur).
  *
  * Ohne `visualViewport` (ältere Browser, Tests) bleibt `inset` 0.
  */

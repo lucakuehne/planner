@@ -1,5 +1,10 @@
 # Spezifikation: «+ Neu» – ein Fenster für alles Neue
 
+> **Hinweis:** Abgelöst in Teilen durch `docs/spec-erfassen.md` (09.12.2026): Das Fenster hat einen
+> eigenen Rahmen und die Art Diktat, Aufgabe/Besorgung/Sendung beginnen mit der Kurzschrift-Zeile,
+> auf dem Handy gibt es kein «+ Neu» mehr (runder Knopf → Seite `/erfassen`); 3.1 (Dialoge im Slot
+> `kopf`), 3.5 (Escape-Griff) und 3.6 sind überholt.
+
 Stand 08.12.2026. Nur Frontend; Backend, `shared/` und API-Vertrag bleiben unverändert.
 
 ## 1. Auftrag und Entscheide (wörtlich)

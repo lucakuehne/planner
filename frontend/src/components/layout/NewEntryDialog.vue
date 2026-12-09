@@ -1,170 +1,199 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import EventDialog from '@/components/event/EventDialog.vue'
-import ItemDialog from '@/components/procurement/ItemDialog.vue'
-import ShipmentDialog from '@/components/procurement/ShipmentDialog.vue'
-import TaskDialog from '@/components/task/TaskDialog.vue'
-import { topModalDialog } from '@/composables/useModalFocus'
-import { rememberKind } from '@/composables/useNewEntry'
-import {
-  dialogInputsFor,
-  type DialogInputs,
-  type NewEntryContext,
-  type NewEntryKind,
-} from '@/lib/new-entry'
-import NewEntryKindPicker from './NewEntryKindPicker.vue'
+import { X } from 'lucide-vue-next'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import EntrySurface from '@/components/entry/EntrySurface.vue'
+import { injectDictation } from '@/composables/useDictation'
+import { claimKeyboard, keyboardPrimed } from '@/composables/useKeyboardHandoff'
+import { keyboardLikelyUp, useKeyboardInset } from '@/composables/useKeyboardInset'
+import { topModalDialog, useModalFocus } from '@/composables/useModalFocus'
+import type { NewEntryRequest } from '@/composables/useNewEntry'
+import { isOpenDialog } from '@/lib/focus-trap'
 
 /**
- * Das Fenster «Neu erfassen» (`docs/spec-plus-neu.md`, 4.2).
+ * Das Fenster «Neu erfassen» am Computer und Tablet, ab `md`
+ * (`docs/spec-erfassen.md`, 9): zentriert, mit Überschrift, Schliessen-X,
+ * Umschalter Diktat · Termin · Aufgabe · Besorgung · Sendung und dem Inhalt
+ * der Art (`EntrySurface`). Löst den früheren Diktat-Dialog ab; dessen
+ * Escape-Logik und die Anpassung an die iPad-Tastatur stehen hier.
  *
- * Kein eigener Rahmen: Es zeigt genau einen der vier bestehenden Dialoge im
- * Anlegemodus und setzt den Art-Umschalter in dessen Slot `kopf`. Beim
- * Wechsel der Art wird der eine Dialog aus- und der andere eingehängt; der
- * getippte Titel geht mit, der Kontext der Ansicht ebenso. Fokusfalle,
- * Vollbild auf dem Telefon und Speichern kommen unverändert aus dem
- * jeweiligen Dialog. Angelegt wird nur durch dessen Speichern.
- *
- * Escape schliesst in allen vier Arten: Besorgung und Sendung über ihren
- * Rahmen, Aufgabe und Termin über den Griff hier (Aufgabe und Termin haben
- * selbst keinen).
- *
- * Fokus beim Wechsel: Der alte Dialog gibt ihn beim Aushängen an «+ Neu»
- * zurück, der neue merkt sich diesen als Rückkehrziel. Danach geht er nach
- * Enter oder Leertaste auf den gewählten Reiter; nach einem Klick bleibt er,
- * wo der neue Dialog ihn hinsetzt (Titel mit Maus oder Trackpad), damit man
- * gleich weitertippen kann.
+ * - **Höhe:** Diktat, Termin und aufgeklappte Formulare fest (das Diktat
+ *   springt nicht zwischen Feld und Prüfliste, Formulare scrollen innen),
+ *   die Kurzschrift-Zeile mit natürlicher Höhe. Die Breite bleibt gleich.
+ * - **Nicht teleportiert, `z-50` in `#app`:** Die Details-Dialoge der
+ *   Prüfliste und die Duplikat-Vorschau hängen am Ende von `body` und liegen
+ *   darüber.
+ * - **Fokus:** Fokusfalle wie bei allen Fenstern; beim Öffnen ins Feld der
+ *   Art (Diktat-Feld, Zeile, mit feinem Zeiger auch ins Formular), sonst auf
+ *   die Überschrift. Hält der Fokus-Stellvertreter die iPad-Tastatur, geht
+ *   sie ans Feld über. Beim Schliessen zurück auf «+ Neu».
+ * - **Escape** hängt am Dokument (alle fünf Arten): nur, wenn dieses Fenster
+ *   oben liegt, der Fokus im Fenster, in den Meldungen oder auf `body` steht,
+ *   nie während einer Komposition und nie, wenn ein Feld die Taste schon
+ *   verbraucht hat.
+ * - Während des Speicherns schliessen weder X noch Escape noch ein Klick
+ *   daneben (sonst ginge «gespeichert» verloren).
  */
-const props = defineProps<{
-  initialKind: NewEntryKind
-  context: NewEntryContext
-}>()
+const props = defineProps<{ request: NewEntryRequest }>()
 const emit = defineEmits<{ close: [] }>()
 
-/*
- * Die Eingaben nur beim Öffnen und beim Wechsel neu bauen, nie im Template:
- * ein neues `prefill` bei jedem Rendern setzte den Termin mitten im Tippen
- * zurück.
- */
-const inputs = shallowRef<DialogInputs>(dialogInputsFor(props.initialKind, props.context, ''))
+const dictation = injectDictation()
+const { inset, viewportHeight, offsetTop } = useKeyboardInset()
+const headingId = useId()
 
-/** Der eingehängte Dialog; alle vier geben Titel und Speicherzustand heraus. */
-const dialogRef = ref<{ entryTitle: () => string; isSaving: () => boolean } | null>(null)
-const pickerRef = ref<{ focusSelected: () => void; element: HTMLElement | null } | null>(null)
+const backdrop = ref<HTMLElement | null>(null)
+const panel = ref<HTMLElement | null>(null)
+const heading = ref<HTMLElement | null>(null)
 
-/** Während des Speicherns ist kein Wechsel möglich (sonst ginge «gespeichert» verloren). */
-const saving = computed(() => dialogRef.value?.isSaving() ?? false)
+const surface = ref<InstanceType<typeof EntrySurface> | null>(null)
 
-async function switchTo(next: NewEntryKind, keyboard: boolean): Promise<void> {
-  if (next === inputs.value.kind || saving.value) return
-  const title = dialogRef.value?.entryTitle() ?? ''
-  inputs.value = dialogInputsFor(next, props.context, title)
-  await nextTick()
-  if (keyboard) pickerRef.value?.focusSelected()
-}
+/** Ein Klick daneben schliesst nur, wenn er auch daneben begann (Text markieren). */
+let pressedOnBackdrop = false
 
-/** Erst ein gespeicherter Eintrag zählt als «zuletzt genutzt», ein blosser Wechsel nicht. */
-function onSaved(): void {
-  rememberKind(inputs.value.kind)
-}
+useModalFocus(panel, {
+  initialFocus: () => {
+    const target = surface.value?.focusTarget() ?? null
+    // Hält der Stellvertreter die Tastatur (iPad), geht sie ans Feld (oder wird frei).
+    if (keyboardPrimed()) claimKeyboard(target)
+    return target ?? heading.value
+  },
+  // Über eine Meldung geöffnet, ist deren Knopf weg: dann «+ Neu» der Ansicht.
+  returnFallback: () =>
+    props.request.returnTo?.isConnected
+      ? props.request.returnTo
+      : document.querySelector<HTMLElement>('[data-testid="new-entry"]'),
+})
 
 /**
- * Escape für Aufgabe und Termin (Besorgung und Sendung haben ihn im Rahmen):
- * nur, wenn dieses Fenster oben liegt (keine Serien-Rückfrage, kein
- * Besorgen-Dialog darüber), nie während einer Komposition und nicht, wenn
- * ein Feld darin die Taste schon verbraucht hat.
+ * Bildschirmtastatur offen (iPad): oben ausrichten, Höhe begrenzen. Erst ab
+ * einer Schwelle: Zoom mit dem Trackpad, eine waagrechte Bildlaufleiste oder
+ * eine Rundung bei 125 % Skalierung ergeben am Computer ein paar Pixel.
  */
-function onKeydown(event: KeyboardEvent): void {
-  if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return
-  if (inputs.value.kind !== 'task' && inputs.value.kind !== 'event') return
-  const picker = pickerRef.value?.element
-  const top = topModalDialog()
-  if (!picker || !top || !top.contains(picker)) return
-  event.preventDefault()
+const keyboardUp = computed(() => keyboardLikelyUp(inset.value))
+const tall = computed(() => surface.value?.tall() ?? false)
+const backdropStyle = computed(() =>
+  keyboardUp.value ? { paddingTop: `${16 + offsetTop.value}px` } : undefined,
+)
+const panelStyle = computed(() => {
+  if (!keyboardUp.value || !viewportHeight.value) return undefined
+  const limit = `min(44rem, ${Math.max(0, viewportHeight.value - 32)}px)`
+  return tall.value ? { height: limit } : { maxHeight: limit }
+})
+
+function close(): void {
+  if (surface.value?.busy()) return
   emit('close')
 }
 
-onMounted(() => window.addEventListener('keydown', onKeydown))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+/**
+ * Verschwindet das fokussierte Element (das Feld beim Warten, die Prüfliste
+ * nach dem Aufteilen, das Formular beim Zuklappen), bleibt der Fokus im
+ * Fenster: auf der Überschrift.
+ */
+watch(
+  () => [dictation.hasCards.value, dictation.awaiting.value.size > 0, surface.value?.shape() ?? ''],
+  async () => {
+    await nextTick()
+    const active = document.activeElement
+    if (!active || active === document.body) heading.value?.focus()
+  },
+)
+
+/** Der oberste offene andere Dialog über diesem (Details, Duplikat-Vorschau), sonst `null`. */
+function coveringDialog(): Element | null {
+  const root = backdrop.value
+  const top = topModalDialog()
+  if (!root || !top || root.contains(top)) return null
+  return top
+}
+
+/**
+ * Escape am Dokument. Steht der Fokus in einem anderen offenen Dialog
+ * (Details, Duplikat-Vorschau, Serien-Rückfrage), gehört die Taste ihm.
+ */
+function onDocumentKeydown(event: KeyboardEvent): void {
+  if (event.defaultPrevented || event.key !== 'Escape') return
+  const root = backdrop.value
+  const target = event.target
+  if (!root || !(target instanceof Element)) return
+  const inOther = Array.from(document.querySelectorAll('[role="dialog"]')).some(
+    (dialog) => !root.contains(dialog) && dialog.contains(target) && isOpenDialog(dialog),
+  )
+  if (inOther) return
+  const inNotices = document.querySelector('[data-notice-region]')?.contains(target) ?? false
+  if (!root.contains(target) && target !== document.body && !inNotices) return
+  // Während einer Komposition bricht Escape die Eingabemethode ab, nicht das Fenster.
+  if (event.isComposing || coveringDialog()) return
+  event.preventDefault()
+  close()
+}
+
+function onBackdropPointerDown(event: PointerEvent): void {
+  pressedOnBackdrop = event.target === event.currentTarget
+}
+
+function onBackdropClick(event: MouseEvent): void {
+  if (event.target === event.currentTarget && pressedOnBackdrop) close()
+  pressedOnBackdrop = false
+}
+
+onMounted(() => document.addEventListener('keydown', onDocumentKeydown))
+onBeforeUnmount(() => document.removeEventListener('keydown', onDocumentKeydown))
 </script>
 
 <template>
-  <TaskDialog
-    v-if="inputs.kind === 'task'"
-    key="task"
-    ref="dialogRef"
-    :open="true"
-    :task="null"
-    heading="Neu erfassen"
-    :default-tag-id="inputs.defaultTagId"
-    :default-title="inputs.defaultTitle"
-    @close="emit('close')"
-    @saved="onSaved"
+  <!-- Ein Klick daneben schliesst nur das Fenster; eine Prüfliste bleibt. -->
+  <div
+    ref="backdrop"
+    class="fixed inset-0 z-50 flex justify-center bg-black/40 p-4"
+    :class="keyboardUp ? 'items-start' : 'items-center'"
+    :style="backdropStyle"
+    @pointerdown="onBackdropPointerDown"
+    @click="onBackdropClick"
   >
-    <template #kopf>
-      <NewEntryKindPicker
-        ref="pickerRef"
-        :model-value="inputs.kind"
-        :disabled="saving"
-        @select="switchTo"
-      />
-    </template>
-  </TaskDialog>
-  <EventDialog
-    v-else-if="inputs.kind === 'event'"
-    key="event"
-    ref="dialogRef"
-    :open="true"
-    :event="null"
-    heading="Neu erfassen"
-    :prefill="inputs.prefill"
-    @close="emit('close')"
-    @saved="onSaved"
-  >
-    <template #kopf>
-      <NewEntryKindPicker
-        ref="pickerRef"
-        :model-value="inputs.kind"
-        :disabled="saving"
-        @select="switchTo"
-      />
-    </template>
-  </EventDialog>
-  <ItemDialog
-    v-else-if="inputs.kind === 'item'"
-    key="item"
-    ref="dialogRef"
-    :item-id="null"
-    heading="Neu erfassen"
-    :draft="inputs.draft"
-    @close="emit('close')"
-    @saved="onSaved"
-  >
-    <template #kopf>
-      <NewEntryKindPicker
-        ref="pickerRef"
-        :model-value="inputs.kind"
-        :disabled="saving"
-        @select="switchTo"
-      />
-    </template>
-  </ItemDialog>
-  <ShipmentDialog
-    v-else
-    key="shipment"
-    ref="dialogRef"
-    :shipment-id="null"
-    heading="Neu erfassen"
-    :draft="inputs.draft"
-    @close="emit('close')"
-    @saved="onSaved"
-  >
-    <template #kopf>
-      <NewEntryKindPicker
-        ref="pickerRef"
-        :model-value="inputs.kind"
-        :disabled="saving"
-        @select="switchTo"
-      />
-    </template>
-  </ShipmentDialog>
+    <!--
+      `tabindex="-1"`: Ein Klick auf eine nicht fokussierbare Stelle setzt den
+      Fokus aufs Fenster statt auf `body`.
+    -->
+    <div
+      ref="panel"
+      class="flex w-full max-w-2xl flex-col overflow-hidden rounded-xl border bg-card shadow-lg focus:outline-none"
+      :class="tall ? 'h-[min(44rem,85dvh)]' : 'max-h-[85dvh]'"
+      :style="panelStyle"
+      role="dialog"
+      aria-modal="true"
+      :aria-labelledby="headingId"
+      tabindex="-1"
+      data-testid="new-entry-dialog"
+    >
+      <EntrySurface
+        ref="surface"
+        surface="dialog"
+        :initial-kind="request.kind"
+        :context="request.context"
+        @close="close"
+        @done="emit('close')"
+      >
+        <template #vorne>
+          <div class="flex items-center justify-between gap-2 py-1 pl-4 pr-2">
+            <h2
+              :id="headingId"
+              ref="heading"
+              tabindex="-1"
+              class="text-lg font-semibold tracking-tight focus:outline-none"
+            >
+              Neu erfassen
+            </h2>
+            <button
+              type="button"
+              class="flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label="Schliessen"
+              @click="close"
+            >
+              <X class="size-5" aria-hidden="true" />
+            </button>
+          </div>
+        </template>
+      </EntrySurface>
+    </div>
+  </div>
 </template>

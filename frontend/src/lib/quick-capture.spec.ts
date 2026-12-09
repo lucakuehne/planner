@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { dictationTabVisible, focusTarget, isSubmitKey } from './quick-capture'
+import {
+  dictationTabVisible,
+  focusTarget,
+  isSubmitKey,
+  itemExpansion,
+  itemRequestFrom,
+  shipmentExpansion,
+} from './quick-capture'
+import { parseItemShorthand } from '@planner/shared'
 
 /**
  * Node kennt kein DOM. Der nachgebaute Knoten beantwortet `querySelector`
@@ -128,5 +136,118 @@ describe('dictationTabVisible (Review Lens 2, Nr. 4)', () => {
 
   it('ausdrücklich nicht eingerichtet und nichts gespeichert: nicht sichtbar', () => {
     expect(dictationTabVisible({ ...base, enabled: false, lastMode: 'dictation' })).toBe(false)
+  })
+})
+
+describe('Kurzschrift aufklappen («Mehr Felder»)', () => {
+  const today = '2026-12-09' // ein Mittwoch
+  const now = new Date('2026-12-09T10:00:00Z')
+  const shops = [
+    { id: 'coop', name: 'Coop' },
+    { id: 'post', name: 'Post' },
+    { id: 'coiffeur', name: 'Coiffeur Müller' },
+    { id: 'conrad', name: 'Conrad' },
+    { id: 'zalando', name: 'Zalando' },
+  ]
+
+  describe('itemExpansion', () => {
+    it('übernimmt Name, Menge, «bis» und einen bekannten Laden', () => {
+      expect(itemExpansion('Milch 2l @coop bis fr', today, shops)).toEqual({
+        draft: {
+          name: 'Milch',
+          quantity: '2l',
+          neededBy: '2026-12-11',
+          shops: [{ shopId: 'coop' }],
+        },
+        notes: [],
+      })
+    })
+
+    it('legt einen unbekannten Laden nicht an, sondern nennt ihn', () => {
+      const result = itemExpansion('Brot @migrolino', today, shops)
+      expect(result.draft).toEqual({ name: 'Brot' })
+      expect(result.notes).toEqual([
+        'Laden ‹Migrolino› gibt es noch nicht – im Formular unter ‹Laden› als neuen Laden anlegen.',
+      ])
+    })
+
+    it('lässt einen mehrdeutigen Laden weg und nennt ihn', () => {
+      const result = itemExpansion('Kabel @co @post', today, shops)
+      expect(result.draft.shops).toEqual([{ shopId: 'post' }])
+      expect(result.notes).toEqual(['‹@co› passt auf mehrere Läden – im Formular wählen.'])
+    })
+
+    it('blockiert nicht bei Fehlern der Kurzschrift, nennt sie aber', () => {
+      const result = itemExpansion('@coop bis fr', today, shops)
+      expect(result.draft).toMatchObject({ name: '', neededBy: '2026-12-11' })
+      expect(result.notes).toEqual(['Der Name fehlt.'])
+    })
+
+    it('gibt bei leerem Text ein leeres Formular ohne Hinweise', () => {
+      expect(itemExpansion('   ', today, shops)).toEqual({ draft: { name: '' }, notes: [] })
+    })
+  })
+
+  describe('itemRequestFrom', () => {
+    it('lässt `shops` bei leerer Liste weg', () => {
+      expect(itemRequestFrom(parseItemShorthand('Milch', today), [])).toEqual({ name: 'Milch' })
+    })
+  })
+
+  describe('shipmentExpansion', () => {
+    it('erwartet: Händler und Datum', () => {
+      expect(shipmentExpansion('Paket @zalando bis fr', today, shops, now)).toEqual({
+        draft: {
+          kind: 'EXPECTED',
+          direction: 'IN',
+          shopId: 'zalando',
+          expectedOn: '2026-12-11',
+        },
+        notes: [],
+      })
+    })
+
+    it('liegt bereit: Ort, Frist, `readyAt` aus der Zeit, Gang einplanen', () => {
+      expect(shipmentExpansion('abholen @post bis 12.12.', today, shops, now).draft).toEqual({
+        kind: 'READY',
+        direction: 'IN',
+        readyAt: now.toISOString(),
+        pickupShopId: 'post',
+        pickupUntil: '2026-12-12',
+        planTask: true,
+      })
+    })
+
+    it('Rücksendung: Händler aus dem ersten Wort, Ersatz, mit Ort eingeplant', () => {
+      expect(
+        shipmentExpansion('retour zalando @post bis fr ersatz', today, shops, now).draft,
+      ).toEqual({
+        kind: 'RETURN',
+        direction: 'OUT',
+        shopId: 'zalando',
+        outKind: 'RETURN',
+        pickupShopId: 'post',
+        sendBy: '2026-12-11',
+        replaceNeeded: true,
+        planTask: true,
+      })
+    })
+
+    it('Verschicken ohne bekannten Ort: nicht eingeplant, Ort als Hinweis', () => {
+      const result = shipmentExpansion('schicken Geschenk @dhl', today, shops, now)
+      expect(result.draft).toEqual({
+        kind: 'SEND',
+        direction: 'OUT',
+        title: 'Geschenk',
+        outKind: 'SEND',
+      })
+      expect(result.notes).toEqual([
+        'Laden ‹Dhl› gibt es noch nicht – im Formular unter ‹Laden› als neuen Laden anlegen.',
+      ])
+    })
+
+    it('gibt bei leerem Text einen leeren Entwurf', () => {
+      expect(shipmentExpansion('', today, shops, now)).toEqual({ draft: {}, notes: [] })
+    })
   })
 })

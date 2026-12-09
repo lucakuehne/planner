@@ -13,7 +13,7 @@ import { computed } from 'vue'
 import { formatDayMonth, formatWeekday } from '@/composables/useFormat'
 
 /**
- * Zeigt, was die Schnellerfassung aus der Kurzschrift liest — als Marken
+ * Zeigt, was die Kurzschrift-Zeile aus der Kurzschrift liest — als Marken
  * unter dem Eingabefeld, noch bevor man absendet.
  *
  * Wer «Milch 2l @coop bis fr» tippt, soll sehen, dass «fr» der Freitag ist

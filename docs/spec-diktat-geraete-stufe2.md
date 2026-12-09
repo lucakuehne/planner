@@ -1,5 +1,10 @@
 # Spezifikation: Diktat auf allen Geräten und Stufe 2 (Nachtrag)
 
+> **Hinweis:** Blatt der Schnellerfassung (`QuickCapture`), Diktat-Dialog und Seitenleisten-Eintrag
+> «Diktat» sind seit 09.12.2026 durch das gemeinsame Erfassen ersetzt (`docs/spec-erfassen.md`):
+> Fenster ab `md`, Seite `/erfassen` darunter. Überholt: 5.4 (Stufe 1), A.1 und die Oberflächen in
+> B.8 (Stufe 2); Prüfliste, Warteschlange und Meldungen gelten weiter.
+
 Grundlage: `docs/spec-diktat.md` (Stufe 1, gebaut und geprüft) und `docs/entwurf-diktat.md`. Auftrag
 von Luca am 02.12.2026, wörtlich: «Ja, lass das Diktieren nicht nur auf iPhones zu, sondern auf
 allen Geräten, also Android, Tablets wie iPads und so weiter oder auch Windows oder macOS und so

@@ -243,3 +243,19 @@ describe('Sprachprobe', () => {
     expect(router.resolve('/einstellungen/sprachprobe').name).not.toBe('sprachprobe')
   })
 })
+
+describe('Neu erfassen', () => {
+  it('hat eine eigene Seite ohne Bodenleiste', () => {
+    const ziel = router.resolve('/erfassen?art=diktat')
+    expect(ziel.name).toBe('erfassen')
+    expect(ziel.meta.title).toBe('Neu erfassen')
+    expect(ziel.meta.vollseite).toBe(true)
+    expect(ziel.meta.public).toBeFalsy()
+    expect(ziel.query.art).toBe('diktat')
+  })
+
+  it('markiert keine andere Seite als Vollseite', () => {
+    const andere = router.getRoutes().filter((route) => route.meta.vollseite)
+    expect(andere.map((route) => route.name)).toEqual(['erfassen'])
+  })
+})

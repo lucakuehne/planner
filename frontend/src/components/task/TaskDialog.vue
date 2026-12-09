@@ -34,6 +34,7 @@ import { timeSummary as summarise } from '@/composables/useCompletion'
 import { applyTaskTemplate } from '@/composables/useTemplates'
 import { deadlineToIso, isoToDayInput, PRIORITY_LABELS } from '@/composables/useFormat'
 import { useModalFocus } from '@/composables/useModalFocus'
+import { useViewportFit } from '@/composables/useViewportFit'
 import { openShipment } from '@/composables/useProcurementDialogs'
 import { taskDraftToForm, taskFormToDraft } from '@/lib/dictation-forms'
 
@@ -53,8 +54,8 @@ const props = defineProps<{
    */
   defaultTagId?: string | null
   /**
-   * Vorgabe für den Titel einer neuen Aufgabe («Details …» der
-   * Schnellerfassung): angelegt wird erst beim Speichern.
+   * Vorgabe für den Titel einer neuen Aufgabe («Mehr Felder» in «Neu
+   * erfassen»): angelegt wird erst beim Speichern.
    */
   defaultTitle?: string | null
   open: boolean
@@ -66,11 +67,13 @@ const props = defineProps<{
    * (`docs/spec-diktat.md`, 5.7).
    */
   dictationDraft?: DictationTaskDraft | null
+
   /**
-   * Überschrift statt «Neue Aufgabe» — im Fenster «Neu erfassen», das
-   * darunter im Slot `kopf` den Art-Umschalter zeigt.
+   * Eingebettet in «Neu erfassen» (`docs/spec-erfassen.md`, 7.1): ohne
+   * Hülle, Überschrift, Schliessen-X, eigene Fokusfalle und eigenes
+   * Scrollen; das hat das Fenster bzw. die Seite.
    */
-  heading?: string
+  embedded?: boolean
 }>()
 const emit = defineEmits<{
   close: []
@@ -79,10 +82,17 @@ const emit = defineEmits<{
   adopt: [DictationTaskDraft]
 }>()
 
-/** Fokus hinein beim Öffnen, Tab im Kreis, zurück beim Schliessen. */
+/** Fokus hinein beim Öffnen, Tab im Kreis, zurück beim Schliessen (nicht eingebettet). */
 const dialogRoot = ref<HTMLElement | null>(null)
-useModalFocus(dialogRoot)
+useModalFocus(dialogRoot, { open: () => !props.embedded })
 const headingId = useId()
+/** Auf dem Telefon bei offener Tastatur: die Hülle auf den sichtbaren Ausschnitt. */
+const viewportFit = useViewportFit()
+const fitted = computed(() => (props.embedded ? undefined : viewportFit.value))
+
+function onBackdropClick(): void {
+  if (!props.embedded) emit('close')
+}
 
 const createTask = useCreateTask()
 const updateTask = useUpdateTask()
@@ -188,6 +198,18 @@ const suggestedStart = computed(() => {
   return isoToDayInput(new Date(end.getTime() - minutes * 60_000).toISOString())
 })
 
+/**
+ * Der Stand direkt nach dem Befüllen, für `isDirty()` («Weniger Felder» im
+ * Erfassen fragt nur nach, wenn sich etwas geändert hat).
+ */
+let cleanSnapshot = ''
+function snapshot(): string {
+  return JSON.stringify([form.value, afterCompletion.value, templateExtras.value])
+}
+function markClean(): void {
+  cleanSnapshot = snapshot()
+}
+
 // Bewusst nur `open` und die **Id**, nicht das Aufgabenobjekt: Unteraufgaben
 // und Kommentare wirken sofort und entwerten die Abfrage, die Aufgabe kommt
 // also als neues Objekt zurueck. Auf das Objekt zu horchen hiesse, das
@@ -214,6 +236,7 @@ watch(
       shopTouched.value = false
       rhythmEnded.value = false
       afterCompletion.value = null
+      markClean()
       return
     }
     const task = props.task
@@ -243,6 +266,7 @@ watch(
     afterCompletion.value = task?.afterCompletion
       ? { offset: task.afterCompletion, dueOffsetDays: task.afterCompletionDueOffsetDays }
       : null
+    markClean()
   },
   { immediate: true },
 )
@@ -287,6 +311,7 @@ function adoptDraft(): void {
 defineExpose({
   entryTitle: (): string => form.value.title,
   isSaving: (): boolean => createTask.isPending.value,
+  isDirty: (): boolean => snapshot() !== cleanSnapshot,
 })
 
 async function submit(): Promise<void> {
@@ -348,37 +373,45 @@ async function submit(): Promise<void> {
   <div
     v-if="open"
     ref="dialogRoot"
-    class="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 focus:outline-none sm:items-center sm:p-4"
-    role="dialog"
-    aria-modal="true"
-    :aria-labelledby="headingId"
-    tabindex="-1"
-    @click.self="emit('close')"
+    :class="
+      embedded
+        ? undefined
+        : 'fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 focus:outline-none sm:items-center sm:p-4'
+    "
+    :style="fitted"
+    :role="embedded ? undefined : 'dialog'"
+    :aria-modal="embedded ? undefined : 'true'"
+    :aria-labelledby="embedded ? undefined : headingId"
+    :tabindex="embedded ? undefined : -1"
+    @click.self="onBackdropClick"
   >
-    <!-- Im Fenster «Neu erfassen» (`heading`) so breit wie die anderen drei Arten
-         und mit Schliessen auch auf dem Desktop: beim Wechsel springt nichts. -->
+    <!-- Eingebettet ohne Karte: Rahmen, Höhe und Scrollen hat das Fenster bzw. die Seite. -->
     <div
-      class="max-h-dvh w-full overflow-y-auto rounded-t-xl border bg-card p-6 shadow-lg sm:rounded-xl max-sm:h-dvh max-sm:max-w-none max-sm:rounded-none max-sm:border-0 max-sm:p-4 max-sm:pb-[calc(1rem+env(safe-area-inset-bottom))]"
-      :class="heading ? 'max-w-xl' : 'max-w-2xl'"
+      :class="
+        embedded
+          ? 'w-full'
+          : 'max-h-dvh w-full max-w-2xl overflow-y-auto rounded-t-xl border bg-card p-6 shadow-lg sm:rounded-xl max-sm:h-dvh max-sm:max-w-none max-sm:rounded-none max-sm:border-0 max-sm:p-4 max-sm:pb-[calc(1rem+env(safe-area-inset-bottom))]'
+      "
+      :style="fitted ? { height: '100%', maxHeight: '100%' } : undefined"
     >
       <!-- Auf dem Telefon füllt der Dialog den Bildschirm: Schliessen oben, wo man es sucht. -->
       <button
+        v-if="!embedded"
         type="button"
-        class="float-right -mr-2 -mt-2 flex size-11 items-center justify-center rounded-md text-muted-foreground sm:size-9"
-        :class="heading ? 'hover:bg-accent' : 'sm:hidden'"
+        class="float-right -mr-2 -mt-2 flex size-11 items-center justify-center rounded-md text-muted-foreground sm:hidden sm:size-9"
         aria-label="Schliessen"
         @click="emit('close')"
       >
         <X class="size-5" aria-hidden="true" />
       </button>
-      <div class="mb-5 flex flex-wrap items-center justify-between gap-2">
-        <h2 :id="headingId" class="text-lg font-semibold">
+      <!-- Eingebettet: keine Überschrift, «Aus Vorlage …» rechts über dem Formular. -->
+      <div
+        class="mb-5 flex flex-wrap items-center gap-2"
+        :class="embedded ? 'justify-end' : 'justify-between'"
+      >
+        <h2 v-if="!embedded" :id="headingId" class="text-lg font-semibold">
           {{
-            draftMode
-              ? 'Aufgabe aus dem Diktat'
-              : isEdit
-                ? 'Aufgabe bearbeiten'
-                : heading || 'Neue Aufgabe'
+            draftMode ? 'Aufgabe aus dem Diktat' : isEdit ? 'Aufgabe bearbeiten' : 'Neue Aufgabe'
           }}
         </h2>
         <p
@@ -395,11 +428,6 @@ async function submit(): Promise<void> {
           :suggested-name="task.title"
         />
         <TemplatePicker v-else-if="!draftMode" entity-type="TASK" @apply="applyTemplate" />
-      </div>
-
-      <!-- Der Art-Umschalter des Fensters «Neu erfassen». -->
-      <div v-if="$slots.kopf" class="mb-5">
-        <slot name="kopf" />
       </div>
 
       <form class="space-y-5" novalidate @submit.prevent="submit">

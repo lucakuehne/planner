@@ -201,10 +201,10 @@ export interface DialogLike {
 }
 
 /**
- * Ist dieser `role="dialog"` offen und zu sehen? Das Blatt der
- * Schnellerfassung und der Diktat-Dialog bleiben geschlossen gerendert
- * (`inert`, `aria-hidden`, ab `md` bzw. darunter verborgen); sie zählen dann
- * nicht.
+ * Ist dieser `role="dialog"` offen und zu sehen? Geschlossen gerenderte
+ * Fenster (`inert`, `aria-hidden`, verborgen) zählen nicht. (Das Blatt der
+ * Schnellerfassung und der Diktat-Dialog, die so gerendert blieben, gibt es
+ * seit `docs/spec-erfassen.md` nicht mehr; die Prüfung bleibt als Schutz.)
  */
 export function isOpenDialog(element: DialogLike): boolean {
   if (element.closest('[inert]') || element.closest('[aria-hidden="true"]')) return false

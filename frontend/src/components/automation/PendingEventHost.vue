@@ -2,6 +2,7 @@
 import type { EventPrefill, PendingConfirmationDto } from '@planner/shared'
 import { useQueryClient } from '@tanstack/vue-query'
 import { ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { fetchPending, useReleasePending } from '@/api/queries'
 import { qk } from '@/api/queryKeys'
 import EventDialog from '@/components/event/EventDialog.vue'
@@ -22,6 +23,7 @@ import { isOpenDialog } from '@/lib/focus-trap'
 const offers = usePendingOffers()
 const release = useReleasePending()
 const queryClient = useQueryClient()
+const route = useRoute()
 
 const current = ref<PendingConfirmationDto | null>(null)
 /**
@@ -48,10 +50,12 @@ watch(
 )
 
 /**
- * Nur ein offener Dialog zählt: Das Blatt der Schnellerfassung und der
- * Diktat-Dialog bleiben geschlossen gerendert (`inert`, verborgen).
+ * Belegt: ein offener Dialog (geschlossen gerenderte, `inert` oder
+ * verborgen, zählen nicht) oder die Seite «Neu erfassen» (`/erfassen`), die
+ * kein Dialog ist, auf der man aber genauso mitten in einer Eingabe steckt.
  */
 function anyDialogOpen(): boolean {
+  if (route.name === 'erfassen') return true
   return Array.from(document.querySelectorAll('[role="dialog"]')).some(isOpenDialog)
 }
 
