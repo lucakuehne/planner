@@ -4,6 +4,7 @@ import { createApp } from 'vue'
 import App from './App.vue'
 import { setSessionLostHandler } from './api/client'
 import './assets/main.css'
+import { registerAppUpdate } from './composables/useAppUpdate'
 import { router } from './router'
 import { useSessionStore } from './stores/session'
 
@@ -51,3 +52,4 @@ setSessionLostHandler(() => {
 
 app.use(router)
 app.mount('#app')
+registerAppUpdate()
