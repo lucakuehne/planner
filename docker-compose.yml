@@ -4,7 +4,7 @@
 # Image-Tag des jeweiligen Builds zwei Dateien im Branch «deploy»:
 #   docker-compose.yml             veröffentlicht einen Host-Port (Proxy auf dem Host)
 #   docker-compose.proxy-netz.yml  hängt die App ins Netz eines Proxy-Containers
-# Portainer zieht nur diesen Branch; «ghcr.io/lucakuehne/planner:sha-2ba7145» unten ist ein
+# Portainer zieht nur diesen Branch; «ghcr.io/lucakuehne/planner:sha-f220390» unten ist ein
 # Platzhalter.
 #
 # Der Stack macht kein TLS; das übernimmt der vorhandene Reverse Proxy.
@@ -21,7 +21,7 @@ x-logging: &logging
 
 services:
   app:
-    image: ghcr.io/lucakuehne/planner:sha-2ba7145
+    image: ghcr.io/lucakuehne/planner:sha-f220390
     restart: unless-stopped
     depends_on:
       postgres:
@@ -42,6 +42,10 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       DICTATION_MODEL: ${DICTATION_MODEL:-claude-sonnet-5-5}
       DICTATION_DAILY_LIMIT: ${DICTATION_DAILY_LIMIT:-50}
+      # Leer = kein Mikrofon-Knopf im Diktat (Deepgram). Schlüssel mit Rolle Member.
+      DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
+      DICTATION_VOICE_MAX_SECONDS: ${DICTATION_VOICE_MAX_SECONDS:-300}
+      DICTATION_VOICE_DAILY_MINUTES: ${DICTATION_VOICE_DAILY_MINUTES:-60}
       MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-26214400}
       TRASH_RETENTION_DAYS: ${TRASH_RETENTION_DAYS:-30}
       JOBS_ENABLED: ${JOBS_ENABLED:-true}
