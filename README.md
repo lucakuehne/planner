@@ -2,9 +2,9 @@
 
 Automatisch geschrieben von `.github/workflows/release.yml`. Nicht von Hand ändern.
 
-- Image: `ghcr.io/lucakuehne/planner:sha-bc9b5f6`
-- Digest: `sha256:67fb409106fe2a4b4115ea85704b8d5783da579db08583d2c9195822d9155c01`
-- Quelle: https://github.com/lucakuehne/planner/commit/bc9b5f6bb1395a5ae19f37c7eb1e52924b849918
+- Image: `ghcr.io/lucakuehne/planner:sha-ba9d987`
+- Digest: `sha256:fc3c3e581901a8b50b604571e8bb28a5644c9c9d8be8fab693fb6bb06d4a26ea`
+- Quelle: https://github.com/lucakuehne/planner/commit/ba9d987b80cb6fec039ff97893a9aea47f7067cc
 
 Portainer zieht eine der beiden Dateien aus diesem Branch:
 
