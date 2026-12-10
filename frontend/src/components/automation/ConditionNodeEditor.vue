@@ -15,6 +15,7 @@ import {
 import { Plus, X } from 'lucide-vue-next'
 import { computed } from 'vue'
 import ConditionValueInput from '@/components/automation/ConditionValueInput.vue'
+import { offeredFields } from '@/lib/features'
 import {
   addChild,
   canAdd,
@@ -45,7 +46,14 @@ const emit = defineEmits<{ 'update:tree': [ConditionNode | null] }>()
 const node = computed(() => nodeAt(props.tree, props.path))
 const group = computed(() => (node.value.kind === 'GROUP' ? (node.value as ConditionGroup) : null))
 const leaf = computed(() => (node.value.kind === 'LEAF' ? (node.value as ConditionLeaf) : null))
-const fields = computed(() => conditionFieldsFor(props.entityType))
+// Ohne sichtbare Tags kein «Tags» zur Auswahl — ausser die Bedingung nutzt es schon.
+const fields = computed(() =>
+  offeredFields(
+    conditionFieldsFor(props.entityType),
+    (field) => field.key,
+    leaf.value ? [leaf.value.field] : [],
+  ),
+)
 const operators = computed(() => {
   const field = leaf.value ? findConditionField(props.entityType, leaf.value.field) : null
   return field ? operatorsFor(field.type) : []

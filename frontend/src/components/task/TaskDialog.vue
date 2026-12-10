@@ -21,6 +21,7 @@ import ChainingPanel from '@/components/automation/ChainingPanel.vue'
 import CommentsPanel from '@/components/CommentsPanel.vue'
 import FormField from '@/components/FormField.vue'
 import TagPicker from '@/components/TagPicker.vue'
+import { TAGS_ENABLED } from '@/lib/features'
 import ReminderPicker from '@/components/notifications/ReminderPicker.vue'
 import AfterCompletionEditor from '@/components/task/AfterCompletionEditor.vue'
 import DependencyPanel from '@/components/task/DependencyPanel.vue'
@@ -653,7 +654,7 @@ async function submit(): Promise<void> {
           </ul>
         </div>
 
-        <FormField id="tags" label="Tags">
+        <FormField v-if="TAGS_ENABLED" id="tags" label="Tags">
           <TagPicker v-model="form.tagIds" :allow-create="!draftMode" />
         </FormField>
 

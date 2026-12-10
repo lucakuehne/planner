@@ -1,7 +1,7 @@
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-router'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { routes } from './table'
-import { storedViewOf, VIEWS_BY_AREA } from './routes'
+import { defaultViewOf, storedViewOf, VIEWS_BY_AREA } from './routes'
 
 /**
  * Die Routentabelle.
@@ -56,22 +56,48 @@ describe('Bereichsrouten', () => {
     }
   })
 
-  it('gibt Aufgaben drei Ansichten und Terminen nur den Kalender', () => {
+  it('gibt Aufgaben drei Ansichten und Terminen Liste und Kalender', () => {
     expect(VIEWS_BY_AREA.aufgaben).toEqual(['liste', 'kanban', 'kalender'])
-    expect(VIEWS_BY_AREA.termine).toEqual(['kalender'])
+    expect(VIEWS_BY_AREA.termine).toEqual(['liste', 'kalender'])
+  })
+
+  it('zeigt die Terminliste mit eigener Komponente, nicht mit der Aufgabenliste', () => {
+    const komponente = (name: string) => {
+      const shell = routes.find((record) => record.path === '/')!
+      return (shell.children!.find((record) => record.name === name) as { component: unknown })
+        .component
+    }
+    expect(komponente('termine-liste')).not.toBe(komponente('aufgaben-liste'))
+  })
+
+  it('waehlt die Vorgabe der Termine je Geraet: Liste am Handy, Kalender am Computer', () => {
+    expect(defaultViewOf('termine', true)).toBe('liste')
+    expect(defaultViewOf('termine', false)).toBe('kalender')
+    expect(defaultViewOf('aufgaben', true)).toBe('liste')
+    expect(defaultViewOf('aufgaben', false)).toBe('liste')
   })
 
   it('nennt die Ansicht im Titel — ausser wo es nur eine gibt', () => {
     expect(router.resolve('/aufgaben/liste').meta.title).toBe('Aufgaben · Liste')
     expect(router.resolve('/aufgaben/kanban').meta.title).toBe('Aufgaben · Kanban')
     expect(router.resolve('/aufgaben/kalender').meta.title).toBe('Aufgaben · Kalender')
-    // Termine haben nur den Kalender; ein Zusatz unterschiede dort nichts.
-    expect(router.resolve('/termine/kalender').meta.title).toBe('Termine')
+    expect(router.resolve('/termine/kalender').meta.title).toBe('Termine · Kalender')
+    expect(router.resolve('/termine/liste').meta.title).toBe('Termine · Liste')
   })
 
   it('fuehrt die Bereichswurzel in die Vorgabeansicht', async () => {
     expect((await landet('/aufgaben')).name).toBe('aufgaben-liste')
+    // In Node gibt es kein Fenster: das gilt als breiter Bildschirm.
     expect((await landet('/termine')).name).toBe('termine-kalender')
+  })
+
+  it('fuehrt die Terminwurzel am Handy in die Liste', async () => {
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
+    try {
+      expect((await landet('/termine?datum=2026-12-01')).name).toBe('termine-liste')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('nimmt den Filter in die Bereichswurzel mit', async () => {
@@ -93,15 +119,19 @@ describe('Bereichsrouten', () => {
 })
 
 describe('abgeschaffte Ansichten', () => {
-  // Termine hatten kurzzeitig eine Liste. Solche Adressen stecken in
-  // Lesezeichen und im `?weiter=` offener Anmeldevorgaenge.
+  // Solche Adressen stecken in Lesezeichen und im `?weiter=` offener
+  // Anmeldevorgaenge.
   it('fuehrt eine Ansicht, die es im Bereich nicht gibt, auf dessen Vorgabe', async () => {
-    const liste = await landet('/termine/liste?tag=abc')
-    expect(liste.name).toBe('termine-kalender')
-    expect(liste.query).toEqual({ tag: 'abc' })
+    const kanban = await landet('/termine/kanban?datum=2026-12-01')
+    expect(kanban.name).toBe('termine-kalender')
+    expect(kanban.query).toEqual({ datum: '2026-12-01' })
 
-    expect((await landet('/termine/kanban')).name).toBe('termine-kalender')
     expect((await landet('/termine/planen')).name).toBe('termine-kalender')
+  })
+
+  it('fuehrt /termine/liste wieder in die Terminliste', async () => {
+    // Bis 12.2026 eine Umleitung in den Kalender; jetzt gibt es die Liste wieder.
+    expect((await landet('/termine/liste')).name).toBe('termine-liste')
   })
 
   it('laesst keine davon auf der Nicht-gefunden-Seite landen', async () => {
@@ -136,7 +166,8 @@ describe('Planen im Kalender', () => {
     // Termine hatten nie „Planen"; dort bleibt es bei der Vorgabe.
     expect(storedViewOf('termine', 'planen')).toBe('kalender')
     expect(storedViewOf('aufgaben', 'kanban')).toBe('kanban')
-    expect(storedViewOf('termine', 'liste')).toBeNull()
+    expect(storedViewOf('termine', 'liste')).toBe('liste')
+    expect(storedViewOf('termine', 'kanban')).toBeNull()
     expect(storedViewOf('aufgaben', 'gibtesnicht')).toBeNull()
     expect(storedViewOf('aufgaben', 42)).toBeNull()
   })
@@ -145,7 +176,7 @@ describe('Planen im Kalender', () => {
 describe('alte Adressen', () => {
   it('uebersetzt /liste samt ?art= in den passenden Bereich', async () => {
     const termine = await landet('/liste?art=termine&zeit=alle')
-    // Termine haben keine Liste mehr — die Vorgabe ist der Kalender.
+    // Am Computer (in Node: kein Fenster) ist der Kalender die Vorgabe.
     expect(termine.name).toBe('termine-kalender')
     // `art` hat ausgedient und darf nicht als toter Parameter zurueckbleiben.
     expect(termine.query).toEqual({ zeit: 'alle' })

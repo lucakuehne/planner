@@ -38,6 +38,8 @@ const SHIPMENT_TYPE_LABELS: Record<DictationShipmentKind, string> = {
   SEND: 'Verschicken',
 }
 
+// `min-w-0` an den Zellen und `min-width: 0` an Datumsfeldern (`main.css`):
+// sonst ragt ein Datum auf 375 px über seine Spalte ins Nachbarfeld.
 const INPUT =
   'block h-11 w-full rounded-md border border-input bg-background px-3 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
@@ -172,7 +174,7 @@ const shipmentDateField = computed(() => {
   <div class="space-y-3 border-t pt-3">
     <p v-if="draft.fragment" class="text-sm text-muted-foreground">‹{{ draft.fragment }}›</p>
 
-    <div class="space-y-1">
+    <div class="min-w-0 space-y-1">
       <label :for="fieldId('title')" class="text-xs text-muted-foreground">
         {{ draft.kind === 'ITEM' ? 'Name' : 'Titel' }}
       </label>
@@ -188,7 +190,7 @@ const shipmentDateField = computed(() => {
 
     <!-- Aufgabe -->
     <div v-if="draft.kind === 'TASK'" class="grid grid-cols-2 gap-2">
-      <div class="space-y-1">
+      <div class="min-w-0 space-y-1">
         <label :for="fieldId('from')" class="text-xs text-muted-foreground">ab</label>
         <input
           :id="fieldId('from')"
@@ -198,7 +200,7 @@ const shipmentDateField = computed(() => {
           @change="editTask({ fromDate: dateOrNull($event) })"
         />
       </div>
-      <div class="space-y-1">
+      <div class="min-w-0 space-y-1">
         <label :for="fieldId('due')" class="text-xs text-muted-foreground">bis</label>
         <input
           :id="fieldId('due')"
@@ -217,7 +219,7 @@ const shipmentDateField = computed(() => {
         Ganztägig
       </label>
       <div class="grid grid-cols-2 gap-2">
-        <div class="space-y-1">
+        <div class="min-w-0 space-y-1">
           <label :for="fieldId('date')" class="text-xs text-muted-foreground">Tag</label>
           <input
             :id="fieldId('date')"
@@ -227,7 +229,7 @@ const shipmentDateField = computed(() => {
             @change="editEvent({ date: dateOrNull($event) })"
           />
         </div>
-        <div class="space-y-1">
+        <div class="min-w-0 space-y-1">
           <label :for="fieldId('end-date')" class="text-xs text-muted-foreground">
             {{ draft.allDay ? 'bis (Tag)' : 'Ende am' }}
           </label>
@@ -240,7 +242,7 @@ const shipmentDateField = computed(() => {
           />
         </div>
         <template v-if="!draft.allDay">
-          <div class="space-y-1">
+          <div class="min-w-0 space-y-1">
             <label :for="fieldId('start')" class="text-xs text-muted-foreground">Beginn</label>
             <input
               :id="fieldId('start')"
@@ -250,7 +252,7 @@ const shipmentDateField = computed(() => {
               @change="editEvent({ startTime: dateOrNull($event) })"
             />
           </div>
-          <div class="space-y-1">
+          <div class="min-w-0 space-y-1">
             <label :for="fieldId('end')" class="text-xs text-muted-foreground">Ende</label>
             <input
               :id="fieldId('end')"
@@ -262,7 +264,7 @@ const shipmentDateField = computed(() => {
           </div>
         </template>
       </div>
-      <div class="space-y-1">
+      <div class="min-w-0 space-y-1">
         <label :for="fieldId('location')" class="text-xs text-muted-foreground">Ort</label>
         <input
           :id="fieldId('location')"
@@ -277,7 +279,7 @@ const shipmentDateField = computed(() => {
     <!-- Besorgen -->
     <template v-else-if="draft.kind === 'ITEM'">
       <div class="grid grid-cols-2 gap-2">
-        <div class="space-y-1">
+        <div class="min-w-0 space-y-1">
           <label :for="fieldId('quantity')" class="text-xs text-muted-foreground">Menge</label>
           <input
             :id="fieldId('quantity')"
@@ -287,7 +289,7 @@ const shipmentDateField = computed(() => {
             @change="editItem({ quantity: textOrNull($event) })"
           />
         </div>
-        <div class="space-y-1">
+        <div class="min-w-0 space-y-1">
           <label :for="fieldId('needed')" class="text-xs text-muted-foreground">
             Benötigt bis
           </label>
@@ -300,7 +302,7 @@ const shipmentDateField = computed(() => {
           />
         </div>
       </div>
-      <div class="space-y-1">
+      <div class="min-w-0 space-y-1">
         <label :for="fieldId('shop')" class="text-xs text-muted-foreground">Laden</label>
         <select
           :id="fieldId('shop')"
@@ -325,7 +327,7 @@ const shipmentDateField = computed(() => {
 
     <!-- Sendung -->
     <template v-else-if="draft.kind === 'SHIPMENT'">
-      <div class="space-y-1">
+      <div class="min-w-0 space-y-1">
         <label :for="fieldId('type')" class="text-xs text-muted-foreground">Sendungsart</label>
         <select
           :id="fieldId('type')"
@@ -340,7 +342,7 @@ const shipmentDateField = computed(() => {
         </select>
       </div>
       <div class="grid grid-cols-2 gap-2">
-        <div class="space-y-1">
+        <div class="min-w-0 space-y-1">
           <label :for="fieldId('merchant')" class="text-xs text-muted-foreground">Händler</label>
           <select
             :id="fieldId('merchant')"
@@ -380,7 +382,7 @@ const shipmentDateField = computed(() => {
         </div>
       </div>
       <div class="grid grid-cols-2 gap-2">
-        <div v-if="shipmentDateField" class="space-y-1">
+        <div v-if="shipmentDateField" class="min-w-0 space-y-1">
           <label :for="fieldId('ship-date')" class="text-xs text-muted-foreground">
             {{ shipmentDateField.label }}
           </label>
@@ -392,7 +394,7 @@ const shipmentDateField = computed(() => {
             @change="editShipment({ [shipmentDateField.field]: dateOrNull($event) })"
           />
         </div>
-        <div class="space-y-1">
+        <div class="min-w-0 space-y-1">
           <label :for="fieldId('tracking')" class="text-xs text-muted-foreground">
             Sendungsnr.
           </label>

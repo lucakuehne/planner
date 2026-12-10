@@ -72,6 +72,7 @@ import {
   keepPreviousData,
   useInfiniteQuery,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
 } from '@tanstack/vue-query'
@@ -134,9 +135,15 @@ export function useStatusSet() {
   })
 }
 
-export function useTags() {
+/**
+ * `enabled = false`, wo die Tags nur angezeigt würden (`lib/features.ts`).
+ * Die Abfrage selbst läuft trotzdem: das Diktat braucht die Tag-Liste
+ * (`useDictation`), und der Cache-Schlüssel ist geteilt.
+ */
+export function useTags(enabled: boolean = true) {
   return useQuery({
     queryKey: qk.tags.all,
+    enabled,
     queryFn: async (): Promise<TagDto[]> => unwrap(await api.GET('/api/v1/tags')),
   })
 }
@@ -373,18 +380,55 @@ export function useCalendarWindow(
     // Beim Blaettern bleibt das alte Fenster stehen, bis das neue da ist —
     // sonst blinkt das ganze Raster bei jedem Klick auf „weiter".
     placeholderData: keepPreviousData,
-    queryFn: async (): Promise<CalendarWindowDto> =>
-      unwrap(
-        await api.GET('/api/v1/calendar/window', {
-          params: {
-            query: {
-              from: toValue(from),
-              to: toValue(to),
-              ...(toValue(tagIds)?.length ? { tagIds: toValue(tagIds)!.join(',') } : {}),
-            },
-          },
-        }),
-      ),
+    queryFn: () => fetchCalendarWindow(toValue(from), toValue(to), toValue(tagIds)),
+  })
+}
+
+async function fetchCalendarWindow(
+  from: string,
+  to: string,
+  tagIds: string[] | undefined,
+): Promise<CalendarWindowDto> {
+  return unwrap(
+    await api.GET('/api/v1/calendar/window', {
+      params: {
+        query: { from, to, ...(tagIds?.length ? { tagIds: tagIds.join(',') } : {}) },
+      },
+    }),
+  )
+}
+
+/**
+ * Mehrere aufeinanderfolgende Kalenderfenster — für die Terminliste.
+ *
+ * Der Server liefert höchstens 100 Tage am Stück; «Weitere laden» hängt
+ * deshalb ein weiteres Fenster an, statt eines immer weiter zu dehnen. Jedes
+ * Fenster ist derselbe Cache-Eintrag wie im Kalender (gleicher Schlüssel,
+ * gleiche Serien-Expansion auf dem Server), und die Live-Aktualisierung trifft
+ * alle zugleich, weil sie `['calendar']` als Ganzes ungültig macht.
+ */
+export function useCalendarWindows(
+  ranges: MaybeRefOrGetter<readonly { from: string; to: string }[]>,
+  tagIds: MaybeRefOrGetter<string[] | undefined> = undefined,
+) {
+  return useQueries({
+    queries: computed(() =>
+      toValue(ranges).map(({ from, to }) => {
+        const tags = toValue(tagIds)
+        return {
+          queryKey: [...qk.calendar.window(from, to), tags ?? null],
+          queryFn: () => fetchCalendarWindow(from, to, tags),
+        }
+      }),
+    ),
+    combine: (results) => ({
+      windows: results.map((result) => result.data as CalendarWindowDto | undefined),
+      isPending: results.some((result) => result.isPending),
+      isError: results.some((result) => result.isError),
+      isFetching: results.some((result) => result.isFetching),
+      /** «Erneut versuchen» nach einem Ladefehler. */
+      refetch: () => Promise.all(results.map((result) => result.refetch())),
+    }),
   })
 }
 

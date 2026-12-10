@@ -4,6 +4,9 @@
 > eigenen Rahmen und die Art Diktat, Aufgabe/Besorgung/Sendung beginnen mit der Kurzschrift-Zeile,
 > auf dem Handy gibt es kein «+ Neu» mehr (runder Knopf → Seite `/erfassen`); 3.1 (Dialoge im Slot
 > `kopf`), 3.5 (Escape-Griff) und 3.6 sind überholt.
+>
+> **Hinweis (10.12.2026):** Tags sind in der Oberfläche ausgeblendet; der Tag-Kontext ist damit
+> immer leer (`docs/spec-terminliste.md`). In der Terminliste wählt «+ Neu» «Termin» vor.
 
 Stand 08.12.2026. Nur Frontend; Backend, `shared/` und API-Vertrag bleiben unverändert.
 

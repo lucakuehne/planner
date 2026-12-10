@@ -3,6 +3,7 @@ import type { TaskDto } from '@planner/shared'
 import { GripVertical } from 'lucide-vue-next'
 import { computed } from 'vue'
 import TaskTags from '@/components/task/TaskTags.vue'
+import { TAGS_ENABLED } from '@/lib/features'
 import type { BoardColumn } from '@/composables/useBoardColumns'
 import { formatDeadline, PRIORITY_CLASSES, PRIORITY_LABELS } from '@/composables/useFormat'
 
@@ -91,7 +92,7 @@ function onSelect(event: Event): void {
             bis {{ formatDeadline(task.latestEndAt) }}
           </span>
 
-          <TaskTags :color="task.color" :tag-ids="task.tagIds" compact />
+          <TaskTags v-if="TAGS_ENABLED" :color="task.color" :tag-ids="task.tagIds" compact />
 
           <span v-if="task.subtaskCount > 0">
             {{ task.subtaskCount - task.openSubtaskCount }}/{{ task.subtaskCount }}

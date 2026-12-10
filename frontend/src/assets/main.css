@@ -136,6 +136,51 @@
     flex-shrink: 0;
   }
 
+  /*
+   * Datums- und Zeitfelder so breit und so hoch wie jedes andere Feld
+   * (12.2026, `docs/spec-terminliste.md`, Abschnitt 3).
+   *
+   * Breite: WebKit gibt diesen Feldern eine Mindestbreite aus dem Inhalt
+   * (Datumstext, Polster, auf dem Computer das Kalendersymbol). In einer
+   * Spalte von `grid-cols-2` auf 375 px ist die breiter als die Spalte — das
+   * Feld ragte über seine Spalte ins Nachbarfeld, statt zu schrumpfen.
+   * `min-width: 0` hebt die Untergrenze auf; `w-full` füllt dann genau die
+   * Spalte.
+   */
+  input[type='date'],
+  input[type='time'],
+  input[type='datetime-local'] {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /*
+   * Höhe (nur iOS — `-webkit-touch-callout` kennt nur Safari auf iPhone und
+   * iPad): Safari zeichnet diese Felder als eigenes Bedienelement mit eigener
+   * Zeilenhöhe und eigenem Innenrand um den Wert. Mit Tailwinds Höhe und
+   * Polster darüber wurde das Feld rund dreimal so hoch wie seine Schrift.
+   * Ohne das Systemaussehen gilt die Höhe der Klasse (`h-10`/`h-11`) wie bei
+   * jedem Textfeld; der Wert steht links statt in der Mitte, und ein leeres
+   * Feld fällt nicht auf eine Linie zusammen.
+   */
+  @supports (-webkit-touch-callout: none) {
+    input[type='date'],
+    input[type='time'],
+    input[type='datetime-local'] {
+      -webkit-appearance: none;
+      appearance: none;
+    }
+
+    input[type='date']::-webkit-date-and-time-value,
+    input[type='time']::-webkit-date-and-time-value,
+    input[type='datetime-local']::-webkit-date-and-time-value {
+      margin: 0;
+      min-height: 1.25em;
+      line-height: 1.25;
+      text-align: left;
+    }
+  }
+
   body {
     @apply bg-background text-foreground antialiased;
     font-family:

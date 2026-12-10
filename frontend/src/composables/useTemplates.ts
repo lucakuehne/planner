@@ -1,5 +1,6 @@
 import type { TemplateDto } from '@planner/shared'
 import { formatDuration, PRIORITY_LABELS } from '@/composables/useFormat'
+import { TAGS_ENABLED } from '@/lib/features'
 
 /**
  * Vorlagen im Frontend: reine Umrechnungen, ohne Vue.
@@ -232,7 +233,7 @@ export function describeTemplate(template: Pick<TemplateDto, 'entityType' | 'ite
     if (travel > 0) parts.push(`${formatDuration(travel)} Reisezeit`)
     if (payload.status === 'PROVISIONAL') parts.push('provisorisch')
   }
-  if (Array.isArray(payload.tagIds) && payload.tagIds.length > 0) {
+  if (TAGS_ENABLED && Array.isArray(payload.tagIds) && payload.tagIds.length > 0) {
     parts.push(payload.tagIds.length === 1 ? '1 Tag' : `${payload.tagIds.length} Tags`)
   }
   return parts.length > 0 ? parts.join(' · ') : 'ohne Werte'

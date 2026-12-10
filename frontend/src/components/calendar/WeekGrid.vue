@@ -17,6 +17,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import LoadBar from '@/components/calendar/LoadBar.vue'
 import ShipmentChip from '@/components/calendar/ShipmentChip.vue'
 import { formatTime, formatWeekday } from '@/composables/useFormat'
+import { entryColor, TAGS_ENABLED } from '@/lib/features'
 import type { Area } from '@/router/routes'
 
 /**
@@ -180,7 +181,7 @@ function eventClasses(event: EventDto): string {
   return ''
 }
 function eventStyle(event: EventDto): Record<string, string> {
-  const base: Record<string, string> = { backgroundColor: event.color ?? NEUTRAL_COLOR }
+  const base: Record<string, string> = { backgroundColor: entryColor(event.color) }
   // «Belegt keine Zeit» (etwa ein Lieferfenster): gestrichelt umrandet. Der
   // Termin steht im Raster, zählt aber nicht zur Auslastung — das soll man
   // ihm ansehen, sonst wirkt die Tagesanzeige daneben falsch.
@@ -396,6 +397,7 @@ function isoAt(date: PlainDate, minutes: number): string {
             @click="emit('selectTask', chip)"
           >
             <span
+              v-if="TAGS_ENABLED"
               class="size-1.5 shrink-0 rounded-full"
               :style="{ backgroundColor: chip.color ?? NEUTRAL_COLOR }"
               aria-hidden="true"
@@ -476,7 +478,7 @@ function isoAt(date: PlainDate, minutes: number): string {
                 width: `calc(${entry.width * 100}% - 4px)`,
                 ...(entry.item.event
                   ? eventStyle(entry.item.event)
-                  : { borderLeftColor: entry.item.block?.color ?? NEUTRAL_COLOR }),
+                  : { borderLeftColor: entryColor(entry.item.block?.color) }),
               }"
             >
               <button

@@ -7,13 +7,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
  * frisch geladen, nachdem ein Ersatz für `window.localStorage` gesetzt ist.
  * Die Tests laufen ohne Browser.
  */
-async function ladeMit(stored: Record<string, unknown>) {
+async function ladeMit(stored: Record<string, unknown>, schmal = false) {
   const values = new Map<string, string>([['planner.ansicht', JSON.stringify(stored)]])
   vi.stubGlobal('window', {
     localStorage: {
       getItem: (key: string) => values.get(key) ?? null,
       setItem: (key: string, value: string) => values.set(key, value),
     },
+    matchMedia: () => ({ matches: schmal }),
   })
   vi.resetModules()
   const { useViewPreference } = await import('./useViewPreference')
@@ -39,7 +40,7 @@ describe('useViewPreference', () => {
   })
 
   it('verwirft, was es nicht mehr gibt, zugunsten der Vorgabe', async () => {
-    const preference = await ladeMit({ aufgaben: 'gibtesnicht', termine: 'liste' })
+    const preference = await ladeMit({ version: 2, aufgaben: 'gibtesnicht', termine: 'kanban' })
     expect(preference.viewOf('aufgaben')).toBe('liste')
     expect(preference.viewOf('termine')).toBe('kalender')
   })
@@ -48,5 +49,34 @@ describe('useViewPreference', () => {
     const preference = await ladeMit({})
     preference.remember('aufgaben', 'planen' as never)
     expect(preference.viewOf('aufgaben')).toBe('liste')
+  })
+})
+
+describe('Terminliste (12.2026)', () => {
+  it('beginnt am Handy mit der Liste, am Computer mit dem Kalender', async () => {
+    expect((await ladeMit({}, true)).viewOf('termine')).toBe('liste')
+    expect((await ladeMit({}, false)).viewOf('termine')).toBe('kalender')
+  })
+
+  it('uebergeht ein altes „kalender" der Termine — damals gab es nichts zu waehlen', async () => {
+    // Fassung 1 schrieb bei jedem Besuch `termine: "kalender"`; das ist keine
+    // Wahl und darf die Liste am Handy nicht verdraengen.
+    const handy = await ladeMit({ aufgaben: 'kanban', termine: 'kalender' }, true)
+    expect(handy.viewOf('termine')).toBe('liste')
+    // Die Wahl bei den Aufgaben bleibt.
+    expect(handy.viewOf('aufgaben')).toBe('kanban')
+  })
+
+  it('behaelt eine Wahl aus Fassung 2 — auch den Kalender am Handy', async () => {
+    const handy = await ladeMit({ version: 2, termine: 'kalender' }, true)
+    expect(handy.viewOf('termine')).toBe('kalender')
+    const computer = await ladeMit({ version: 2, termine: 'liste' }, false)
+    expect(computer.viewOf('termine')).toBe('liste')
+  })
+
+  it('merkt sich die Wahl', async () => {
+    const preference = await ladeMit({}, true)
+    preference.remember('termine', 'kalender')
+    expect(preference.routeNameFor('termine')).toBe('termine-kalender')
   })
 })

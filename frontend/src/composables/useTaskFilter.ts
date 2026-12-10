@@ -1,6 +1,7 @@
 import type { TagDto, TaskFilter } from '@planner/shared'
 import { computed, type ComputedRef, type WritableComputedRef } from 'vue'
 import { useTags } from '@/api/queries'
+import { TAGS_ENABLED } from '@/lib/features'
 import { useQueryState } from './useQueryState'
 
 /**
@@ -37,7 +38,7 @@ export interface TaskFilterState {
 
 export function useTaskFilter(): TaskFilterState {
   const { param, flag, patch, current } = useQueryState()
-  const tagsQuery = useTags()
+  const tagsQuery = useTags(TAGS_ENABLED)
 
   const query = param('q', '')
   const tagId = param('tag', '')

@@ -25,6 +25,7 @@ import Button from '@/components/ui/Button.vue'
 import Card from '@/components/ui/Card.vue'
 import { formatFullDate, formatMonthYear } from '@/composables/useFormat'
 import { useQueryState } from '@/composables/useQueryState'
+import { TAGS_ENABLED } from '@/lib/features'
 import type { Area } from '@/router/routes'
 
 /**
@@ -132,7 +133,7 @@ const calendar = useCalendarWindow(
   () => (tagId.value ? [tagId.value] : undefined),
 )
 
-const tags = useTags()
+const tags = useTags(TAGS_ENABLED)
 const activeTag = computed(() => (tags.data.value ?? []).find((tag) => tag.id === tagId.value))
 
 const heading = computed(() => {

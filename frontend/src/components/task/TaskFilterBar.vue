@@ -2,6 +2,7 @@
 import { NEUTRAL_COLOR } from '@planner/shared'
 import Input from '@/components/ui/Input.vue'
 import type { TaskFilterState } from '@/composables/useTaskFilter'
+import { TAGS_ENABLED } from '@/lib/features'
 
 /**
  * Die Filterleiste der Aufgaben — dieselbe über Liste und Board.
@@ -36,7 +37,10 @@ const { tags, activeTag } = props.state
     <div class="flex flex-wrap items-center gap-2 text-sm">
       <!-- Ein natives `select` kann keine farbigen Einträge; der Punkt davor
            zeigt deshalb die Farbe des gewählten Tags. -->
-      <div class="flex h-9 items-center gap-2 rounded-md border border-input bg-background pl-2">
+      <div
+        v-if="TAGS_ENABLED"
+        class="flex h-9 items-center gap-2 rounded-md border border-input bg-background pl-2"
+      >
         <span
           class="size-2.5 shrink-0 rounded-full"
           :style="{ backgroundColor: activeTag?.color ?? NEUTRAL_COLOR }"
@@ -66,7 +70,7 @@ const { tags, activeTag } = props.state
         Erledigte zeigen
       </label>
 
-      <label v-if="showGrouping" class="flex items-center gap-1.5">
+      <label v-if="showGrouping && TAGS_ENABLED" class="flex items-center gap-1.5">
         <input v-model="groupByTag" type="checkbox" class="size-4" />
         nach Tag gruppieren
       </label>

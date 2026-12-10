@@ -11,6 +11,7 @@ import { Plus, X } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { useStatusSet, useTags } from '@/api/queries'
 import { EVENT_STATUS_LABELS, FIELD_LABELS, PRIORITY_LABELS } from '@/composables/useFormat'
+import { offeredFields } from '@/lib/features'
 
 /**
  * Die Felder, die eine Aktion setzt — je Feld ein Wert oder ein Ausdruck.
@@ -29,7 +30,9 @@ const tags = useTags()
 const writable = computed(() => automationWritableFields(props.target))
 const dateFields = computed(() => expressionFieldsFor(props.target))
 const used = computed(() => Object.keys(props.modelValue))
-const available = computed(() => writable.value.filter((field) => !used.value.includes(field)))
+const available = computed(() =>
+  offeredFields(writable.value, (field) => field).filter((field) => !used.value.includes(field)),
+)
 const adding = ref('')
 
 const NUMBER_FIELDS = new Set([

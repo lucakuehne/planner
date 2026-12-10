@@ -7,6 +7,7 @@ import { useEvents, useProcurementItems, useShipments, useTasks } from '@/api/qu
 import EventDialog from '@/components/event/EventDialog.vue'
 import TaskDialog from '@/components/task/TaskDialog.vue'
 import TaskTags from '@/components/task/TaskTags.vue'
+import { TAGS_ENABLED } from '@/lib/features'
 import Card from '@/components/ui/Card.vue'
 import {
   formatDate,
@@ -136,7 +137,7 @@ onMounted(() => input.value?.focus())
                 {{ task.title }}
               </span>
               <span class="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-                <TaskTags :color="task.color" :tag-ids="task.tagIds" />
+                <TaskTags v-if="TAGS_ENABLED" :color="task.color" :tag-ids="task.tagIds" />
                 <span v-if="task.latestEndAt" class="shrink-0">
                   bis {{ formatDeadline(task.latestEndAt) }}
                 </span>

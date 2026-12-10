@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { ApiError } from '@/api/client'
 import {
   useActivity,
@@ -17,6 +17,7 @@ import {
   formatChangeValue,
   formatRelative,
 } from '@/composables/useFormat'
+import { withoutTagChanges } from '@/lib/features'
 
 /**
  * Kommentare und Verlauf zu einer Aufgabe oder einem Termin.
@@ -35,6 +36,8 @@ const activity = useActivity(
   () => props.entityType,
   () => props.entityId,
 )
+// Ohne sichtbare Tags auch keine Tag-Änderungen im Verlauf (`lib/features.ts`).
+const activityEntries = computed(() => withoutTagChanges(activity.data.value ?? []))
 const createComment = useCreateComment()
 const updateComment = useUpdateComment()
 const deleteComment = useDeleteComment()
@@ -200,7 +203,7 @@ async function remove(id: string): Promise<void> {
 
     <template v-else>
       <ol class="space-y-2 text-sm">
-        <li v-for="entry in activity.data.value ?? []" :key="entry.id">
+        <li v-for="entry in activityEntries" :key="entry.id">
           <div class="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
             <span class="text-foreground">
               {{ entry.actorDisplayName ?? 'System' }}
@@ -225,9 +228,7 @@ async function remove(id: string): Promise<void> {
           </ul>
         </li>
       </ol>
-      <p v-if="!(activity.data.value ?? []).length" class="text-sm text-muted-foreground">
-        Noch kein Verlauf.
-      </p>
+      <p v-if="!activityEntries.length" class="text-sm text-muted-foreground">Noch kein Verlauf.</p>
     </template>
   </div>
 </template>

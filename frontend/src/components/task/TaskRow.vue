@@ -7,6 +7,7 @@ import { ApiError } from '@/api/client'
 import { useCompleteTask, useReopenTask } from '@/api/queries'
 import Alert from '@/components/ui/Alert.vue'
 import TaskTags from '@/components/task/TaskTags.vue'
+import { TAGS_ENABLED } from '@/lib/features'
 import Button from '@/components/ui/Button.vue'
 import { suggestedActualMinutes } from '@/composables/useCompletion'
 import { completionFactsOf, useCompletionNotices } from '@/composables/useCompletionNotices'
@@ -129,7 +130,7 @@ async function send(extra: Record<string, unknown>): Promise<void> {
         </div>
 
         <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <TaskTags :color="task.color" :tag-ids="task.tagIds" />
+          <TaskTags v-if="TAGS_ENABLED" :color="task.color" :tag-ids="task.tagIds" />
 
           <!-- Überfällige werden nur farblich markiert, nicht umsortiert. -->
           <span

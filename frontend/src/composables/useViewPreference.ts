@@ -1,7 +1,9 @@
 import { reactive, watch } from 'vue'
 import {
+  AREAS,
   defaultViewOf,
   isArea,
+  isNarrowScreen,
   isViewOf,
   storedViewOf,
   type Area,
@@ -19,37 +21,64 @@ import {
  *
  * Ohne dieses Gedächtnis führte der Weg „im Terminkalender arbeiten → kurz zu
  * Heute → zurück zu Terminen" jedes Mal in die Liste.
+ *
+ * Gespeichert wird im Browser, also **je Gerät**: am Handy die Terminliste,
+ * am Computer der Kalender, ohne dass das eine das andere überschreibt.
  */
 const STORAGE_KEY = 'planner.ansicht'
 
-const preference = reactive<Record<Area, View>>({
-  aufgaben: defaultViewOf('aufgaben'),
-  termine: defaultViewOf('termine'),
-})
+/**
+ * Fassung des gespeicherten Werts.
+ *
+ * Fassung 2 (12.2026) kam mit der Terminliste. Davor gab es für Termine nur
+ * den Kalender, und weil der ganze Eintrag bei jedem Besuch neu geschrieben
+ * wurde, steht dort fast überall `termine: "kalender"` — ohne dass je jemand
+ * gewählt hätte. Diesen Wert zu übernehmen, hiesse die neue Vorgabe (am Handy
+ * die Liste) für alle bisherigen Nutzer still aufzuheben.
+ */
+const STORAGE_VERSION = 2
 
-// Zugriff auf den Speicher kann werfen — privates Fenster, blockierte
-// Website-Daten. Die Anwendung muss auch dann vollständig funktionieren.
-try {
-  const stored: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}')
-  if (stored && typeof stored === 'object') {
-    for (const [area, value] of Object.entries(stored as Record<string, unknown>)) {
-      if (!isArea(area)) continue
-      // Ein gespeicherter Wert kann veraltet sein, wenn ein Bereich eine
-      // Ansicht verliert. „termine-liste" gibt es nicht mehr, und ein Link
-      // dorthin führte ins Leere; „planen" ist im Kalender aufgegangen.
-      const view = storedViewOf(area, value)
-      if (view) preference[area] = view
-    }
+/** Der gespeicherte Wert, auf den heutigen Stand gebracht. Rein, ohne Speicherzugriff. */
+export function preferenceFromStorage(stored: unknown, narrow: boolean): Record<Area, View> {
+  const result = Object.fromEntries(
+    AREAS.map((area) => [area, defaultViewOf(area, narrow)]),
+  ) as Record<Area, View>
+  if (!stored || typeof stored !== 'object') return result
+  const entries = stored as Record<string, unknown>
+  const current = entries.version === STORAGE_VERSION
+  for (const [area, value] of Object.entries(entries)) {
+    if (!isArea(area)) continue
+    if (area === 'termine' && !current) continue
+    // Ein gespeicherter Wert kann veraltet sein, wenn ein Bereich eine
+    // Ansicht verliert; „planen" ist im Kalender aufgegangen.
+    const view = storedViewOf(area, value)
+    if (view) result[area] = view
   }
-} catch {
-  // Vorgabewerte bleiben stehen.
+  return result
 }
+
+function readStored(): unknown {
+  // Zugriff auf den Speicher kann werfen — privates Fenster, blockierte
+  // Website-Daten. Die Anwendung muss auch dann vollständig funktionieren.
+  try {
+    return JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}')
+  } catch {
+    return null
+  }
+}
+
+const preference = reactive<Record<Area, View>>(
+  preferenceFromStorage(readStored(), isNarrowScreen()),
+)
 
 watch(
   preference,
   (next) => {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ version: STORAGE_VERSION, ...next }),
+      )
     } catch {
       // Nicht schreibbar: die Vorliebe gilt dann nur für diese Sitzung.
     }

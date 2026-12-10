@@ -10,6 +10,7 @@ import { NEUTRAL_COLOR, eachLocalDate, localDateOf } from '@planner/shared'
 import { computed } from 'vue'
 import ShipmentChip from '@/components/calendar/ShipmentChip.vue'
 import { formatTime } from '@/composables/useFormat'
+import { entryColor, TAGS_ENABLED } from '@/lib/features'
 import type { Area } from '@/router/routes'
 
 /**
@@ -111,7 +112,7 @@ function ownEntriesFor(date: PlainDate): DayEntry[] {
       kind: 'event',
       id: event.id,
       title: `${event.seriesId ? '↻ ' : ''}${event.title}`,
-      color: event.color ?? NEUTRAL_COLOR,
+      color: entryColor(event.color),
       time: event.isAllDay ? null : formatTime(event.startsAt),
       event,
       status: event.status,
@@ -195,6 +196,7 @@ const inMonth = (date: PlainDate): boolean => Number(date.slice(5, 7)) === props
               @click="emit('selectTask', entry.chip!)"
             >
               <span
+                v-if="TAGS_ENABLED"
                 class="size-1.5 shrink-0 rounded-full"
                 :style="{ backgroundColor: entry.color }"
                 aria-hidden="true"

@@ -17,6 +17,7 @@ import { injectDictation } from '@/composables/useDictation'
 import { formatDuration, PRIORITY_LABELS } from '@/composables/useFormat'
 import type { DictationCard } from '@/lib/dictation-drafts'
 import { DICTATION_KIND_LABELS, isRed } from '@/lib/dictation-review'
+import { TAGS_ENABLED } from '@/lib/features'
 import DictationCardEditor from './DictationCardEditor.vue'
 import DictationKindPicker, { KIND_ICONS } from './DictationKindPicker.vue'
 
@@ -117,7 +118,9 @@ function shopLabel(ref: DictationShopRef): { label: string; tone?: 'new' } {
   }
 }
 
+/** Ohne sichtbare Tags (`lib/features.ts`) keine Tag-Marken und keine Gründe dazu. */
 function tagNames(tagIds: readonly string[]): string[] {
+  if (!TAGS_ENABLED) return []
   return tagIds
     .map((tagId) => props.tags.find((tag) => tag.id === tagId)?.name)
     .filter((name): name is string => Boolean(name))
@@ -261,7 +264,7 @@ const chips = computed<Chip[]>(() => {
   if (d.kind === 'CHANGE_NOTICE') return []
   const list = valueChips()
   const extra = new Map<DictationFlagField, Chip>()
-  for (const flag of d.flags) {
+  for (const flag of visibleFlags(d.flags)) {
     const target = list.find((chip) => chip.fields.includes(flag.field))
     if (target) {
       target.flags.push(flag)
@@ -278,6 +281,10 @@ const chips = computed<Chip[]>(() => {
   }
   return [...extra.values(), ...list]
 })
+
+function visibleFlags(flags: readonly DictationFlag[]): DictationFlag[] {
+  return TAGS_ENABLED ? [...flags] : flags.filter((flag) => flag.field !== 'tags')
+}
 
 function levelOf(chip: Chip): 'red' | 'yellow' | null {
   if (chip.flags.some((flag) => flag.level !== 'UNSURE')) return 'red'
@@ -296,7 +303,7 @@ const activeReasons = computed(() => {
 })
 
 const allReasons = computed(() =>
-  draft.value.kind === 'CHANGE_NOTICE' ? [] : draft.value.flags.map(reasonOf),
+  draft.value.kind === 'CHANGE_NOTICE' ? [] : visibleFlags(draft.value.flags).map(reasonOf),
 )
 
 const red = computed(() => isRed(draft.value))

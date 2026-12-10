@@ -7,7 +7,7 @@ Der vollständige Plan über alle sechs Ausbaustufen liegt unter
 
 **Stand: Stufe 1 (Fundament) abgeschlossen.**
 
-Nutzbar sind: Projekte (mit Archivierung und projektweiser Freigabe), Status-Sets mit Pflicht-Kategorien, Tags über Aufgaben und Termine, Aufgaben mit allen **vier** Datumsfeldern samt Unteraufgaben, Abhängigkeiten und Statussperre, Termine mit dem vierstufigen Lebenszyklus und Reisezeit-Puffer, Kommentare und Verlauf, Volltextsuche, Papierkorb — und die Ansichten Aktuell, Liste und Kalender (Tag/Woche/Monat). «Aktuell» (bis Dezember 2026 «Heute», Startseite `/`) zeigt zwei Abschnitte: **Heute** mit Terminen, Fälligem, Überfälligem, Nachtragen und Besorgen, **Morgen** mit Terminen und Fälligem; beide kommen aus einer Antwort von `GET /calendar/today` (Feld `tomorrow`, Folgetag nach Zürcher Kalender).
+Nutzbar sind: Projekte (mit Archivierung und projektweiser Freigabe), Status-Sets mit Pflicht-Kategorien, Tags über Aufgaben und Termine (in der Oberfläche seit Dezember 2026 ausgeblendet, siehe unten), Aufgaben mit allen **vier** Datumsfeldern samt Unteraufgaben, Abhängigkeiten und Statussperre, Termine mit dem vierstufigen Lebenszyklus und Reisezeit-Puffer, Kommentare und Verlauf, Volltextsuche, Papierkorb — und die Ansichten Aktuell, Liste und Kalender (Tag/Woche/Monat). «Aktuell» (bis Dezember 2026 «Heute», Startseite `/`) zeigt zwei Abschnitte: **Heute** mit Terminen, Fälligem, Überfälligem, Nachtragen und Besorgen, **Morgen** mit Terminen und Fälligem; beide kommen aus einer Antwort von `GET /calendar/today` (Feld `tomorrow`, Folgetag nach Zürcher Kalender).
 
 Als Nächstes kommt Stufe 2: Zeitblöcke per Drag&Drop, Split-Ansicht, Kapazitätsmodell mit Überlastungswarnung, Ist-Dauer.
 
@@ -17,14 +17,14 @@ Als Nächstes kommt Stufe 2: Zeitblöcke per Drag&Drop, Split-Ansicht, Kapazitä
 
 Die beiden Bereiche sind gleichwertig, aber nicht gleichartig — deshalb haben sie **nicht dieselben Ansichten**:
 
-| Bereich      | Ansichten                      |
-| ------------ | ------------------------------ |
-| **Aufgaben** | Liste · Kanban · Kalender      |
-| **Termine**  | Kalender (Tag / Woche / Monat) |
+| Bereich      | Ansichten                              |
+| ------------ | -------------------------------------- |
+| **Aufgaben** | Liste · Kanban · Kalender              |
+| **Termine**  | Liste · Kalender (Tag / Woche / Monat) |
 
-Eine Aufgabe hat einen Status und wandert durch ihn hindurch; ein Termin hat einen Zeitpunkt. Ein Board für Termine hätte keine Spalten, die etwas bedeuten, und eine Terminliste wäre nur ein schlechterer Kalender. Welche Ansichten ein Bereich hat, steht an genau einer Stelle: `VIEWS_BY_AREA` in `frontend/src/router/routes.ts`. Daraus entstehen die Routen **und** der Umschalter; eine vierte Ansicht kostet dort einen Eintrag.
+Eine Aufgabe hat einen Status und wandert durch ihn hindurch; ein Termin hat einen Zeitpunkt. Ein Board für Termine hätte keine Spalten, die etwas bedeuten. Die **Terminliste** (seit Dezember 2026) zeigt die Termine ab heute nach Tagen gruppiert, in Abschnitten zu vier Wochen («Weitere 4 Wochen laden», Vergangenes über «Vergangene Termine zeigen»); sie liest dieselben Kalenderfenster wie der Kalender, Serien sind dort schon expandiert. **Vorgabe je Gerät:** auf dem Handy (unter `md`) die Liste, am Computer der Kalender; die Wahl merkt sich jedes Gerät selbst (`docs/spec-terminliste.md`). Welche Ansichten ein Bereich hat, steht an genau einer Stelle: `VIEWS_BY_AREA` in `frontend/src/router/routes.ts`. Daraus entstehen die Routen **und** der Umschalter; eine vierte Ansicht kostet dort einen Eintrag.
 
-Neues entsteht an einem Ort, «Neu erfassen», mit einem Umschalter Diktat · Termin · Aufgabe · Besorgung · Sendung. Am Computer und Tablet öffnet der Knopf **«+ Neu»** in den Kopfzeilen der Hauptansichten (Aktuell, Aufgaben, Termine, Besorgen) das Fenster «Neu erfassen», auf dem Handy führt der runde Knopf auf die Seite «Neu erfassen». Aufgabe, Besorgung und Sendung beginnen mit einer Zeile Kurzschrift, «Mehr Felder» zeigt das volle Formular; vorgewählt ist die Art der Ansicht, auf Aktuell die zuletzt genutzte. Tag-Filter und Kalendertag gehen mit (`docs/spec-erfassen.md`). Daneben bleiben das Erfassungsfeld der Einkaufsliste und der Klick in einen Zeitslot des Kalenders.
+Neues entsteht an einem Ort, «Neu erfassen», mit einem Umschalter Diktat · Termin · Aufgabe · Besorgung · Sendung. Am Computer und Tablet öffnet der Knopf **«+ Neu»** in den Kopfzeilen der Hauptansichten (Aktuell, Aufgaben, Termine, Besorgen) das Fenster «Neu erfassen», auf dem Handy führt der runde Knopf auf die Seite «Neu erfassen». Aufgabe, Besorgung und Sendung beginnen mit einer Zeile Kurzschrift, «Mehr Felder» zeigt das volle Formular; vorgewählt ist die Art der Ansicht, auf Aktuell die zuletzt genutzte. Der Kalendertag geht mit, der Tag-Filter nur, solange Tags sichtbar sind (`docs/spec-erfassen.md`). Daneben bleiben das Erfassungsfeld der Einkaufsliste und der Klick in einen Zeitslot des Kalenders.
 
 Das **Board** kennt zwei Betriebsarten. Ist ein Projekt gefiltert, sind die Spalten die Status seines Status-Sets. Ohne Projektfilter sind es die **Kategorien** — jedes Projekt darf ein eigenes Set haben, und „In Arbeit" und „Läuft" wären sonst zwei Spalten für dasselbe. Genau dafür ist die Kategorie Pflicht.
 
@@ -35,15 +35,17 @@ Das schlägt sich in den Adressen nieder. Was die Anwendung **strukturiert**, st
 /aufgaben/kanban?projekt=…&q=…&tag=…
 /aufgaben/kalender?projekt=…&raster=monat&datum=2026-03-01
 /termine/kalender?projekt=…&raster=woche&datum=2026-03-01
+/termine/liste
 ```
 
 Das **Projekt bleibt bewusst ein Filter** und wandert nicht in den Pfad. Es ist in dieser Anwendung kein Ort: „Alles" ist ein gleichwertiger Zustand, es gibt projektübergreifende Gruppierung, und auf dem Telefon — wo die Projektliste ausgeblendet ist — ist das Auswahlfeld in der Filterleiste der einzige Zugang zu Projekten.
 
-Drei Regeln, die sich daraus ergeben und die man kennen sollte:
+Regeln, die sich daraus ergeben und die man kennen sollte:
 
 - **Die Ansicht umschalten behält den Filter, den Bereich wechseln setzt ihn zurück.** Der Umschalter reicht die vollständige Abfrage durch.
 - Der Kalender zeigt im Terminbereich **nur Termine**, im Aufgabenbereich **nur Fälligkeiten** — und dort nur Aufgaben, die eine Deadline haben. Stünde in der Seitenleiste „Aufgaben" und man sähe dieselben Termine wie nebenan, wäre der Eintrag eine Beschriftung ohne Deckung.
-- Eine Adresse, die es nicht mehr gibt, läuft nicht ins Leere: `/termine/liste` und `/liste?art=termine` führen in den Terminkalender. Solche Pfade stecken in Lesezeichen — und im `?weiter=` jedes offenen Anmeldevorgangs.
+- Eine Adresse, die es nicht mehr gibt, läuft nicht ins Leere: `/liste?art=termine` und `/termine` führen in die Vorgabeansicht der Termine (Handy: Liste, Computer: Kalender), `/termine/kanban` ebenso. `/termine/liste` ist seit Dezember 2026 wieder die Terminliste und keine Umleitung mehr. Solche Pfade stecken in Lesezeichen — und im `?weiter=` jedes offenen Anmeldevorgangs.
+- **Tags sind in der Oberfläche ausgeblendet** (Dezember 2026): keine Seitenleiste, kein Auswahlfeld, keine Punkte, keine Tag-Farbe an Terminen im Kalender, kein Filter, kein Abschnitt in den Einstellungen, keine Tag-Änderungen im Verlauf, keine Tag-Felder in neuen Regeln. Ein Schalter, `TAGS_ENABLED` in `frontend/src/lib/features.ts`, holt alles zurück. Daten, Server und Diktat (Tag-Namen als Stichwörter) bleiben unverändert; vorhandene Tags an Einträgen überstehen jedes Bearbeiten. Alte Adressen mit `?tag=…` oder `?gruppe=tag` verlieren diese Angabe beim Öffnen, statt unsichtbar zu filtern.
 
 ## Aufbau
 

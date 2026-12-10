@@ -33,6 +33,7 @@ import { useServerEvents } from '@/composables/useServerEvents'
 import { clearBaskets } from '@/composables/shopBaskets'
 import { resetTickSession } from '@/composables/useItemTicks'
 import { useViewPreference } from '@/composables/useViewPreference'
+import { TAGS_ENABLED } from '@/lib/features'
 import { clearTicks } from '@/lib/offline-ticks'
 import { AREAS, AREA_LABELS, type Area } from '@/router/routes'
 import { useSessionStore } from '@/stores/session'
@@ -148,7 +149,9 @@ useModalFocus(moreSheet, {
  */
 const AREA_ICONS = { aufgaben: CircleCheck, termine: CalendarDays }
 
-const tags = useTags()
+// Ohne sichtbare Tags fragt die Seitenleiste nicht selbst nach; die Liste lädt
+// trotzdem, weil das Diktat sie braucht (`useDictation`).
+const tags = useTags(TAGS_ENABLED)
 const tagList = computed(() => tags.data.value ?? [])
 
 /** Der Bereich, in dem man sich gerade befindet — oder der zuletzt benutzte. */
@@ -336,8 +339,9 @@ async function logout(): Promise<void> {
         </button>
       </nav>
 
-      <!-- Tags nur auf breiten Bildschirmen: mobil filtert man in der Liste -->
-      <div class="hidden md:mt-6 md:block md:px-2">
+      <!-- Tags nur auf breiten Bildschirmen: mobil filtert man in der Liste.
+           Zurzeit ganz ausgeblendet (`lib/features.ts`). -->
+      <div v-if="TAGS_ENABLED" class="hidden md:mt-6 md:block md:px-2">
         <div class="flex items-center justify-between px-3 pb-1">
           <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Tags</h2>
           <!-- Stift statt Zahnrad: das Zahnrad steht weiter unten für die

@@ -1,5 +1,9 @@
 # Spezifikation: Erfassen – ein Ort für Diktat und «+ Neu»
 
+> **Hinweis (10.12.2026, `docs/spec-terminliste.md`):** Tags sind in der Oberfläche ausgeblendet
+> (`TAGS_ENABLED`); ein Tag-Filter geht nicht mehr mit, das Feld «Tags» fehlt in den Formularen.
+> Datums- und Zeitfelder sind auf 375 px neu gesetzt (Termin: Datum, darunter «Von | Bis»).
+
 Stand 09.12.2026. Nur Frontend; Backend, `shared/` und API-Vertrag bleiben unverändert. Löst
 `QuickCapture.vue` (Blatt) und `DictationDialog.vue` ab und baut `NewEntryDialog.vue` um.
 Grundlagen: `docs/spec-plus-neu.md`, `docs/spec-diktat.md`, `docs/spec-diktat-geraete-stufe2.md`,

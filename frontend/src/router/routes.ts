@@ -21,14 +21,18 @@ export type View = (typeof VIEWS)[number]
  * Die beiden Bereiche sind gleichwertig, aber nicht gleichartig: eine Aufgabe
  * hat einen Status und wandert durch ihn hindurch, ein Termin hat einen
  * Zeitpunkt. Ein Kanban-Board für Termine hätte keine Spalten, die etwas
- * bedeuten, und eine Terminliste ist nur ein schlechterer Kalender. Deshalb
- * trägt der Umschalter nicht überall dieselben drei Knöpfe.
+ * bedeuten. Deshalb trägt der Umschalter nicht überall dieselben drei Knöpfe.
  *
- * Das erste Element ist zugleich die Vorgabe des Bereichs.
+ * Termine haben seit 12.2026 wieder eine Liste (`docs/spec-terminliste.md`):
+ * auf dem Handy ist ein Tagesraster nur ein Schlüsselloch, die Liste zeigt
+ * die nächsten Wochen auf einen Blick.
+ *
+ * Das erste Element ist die Vorgabe des Bereichs auf schmalen Bildschirmen;
+ * auf breiten gilt `WIDE_DEFAULT_VIEW`, wo es davon abweicht.
  */
 export const VIEWS_BY_AREA: Record<Area, readonly View[]> = {
   aufgaben: ['liste', 'kanban', 'kalender'],
-  termine: ['kalender'],
+  termine: ['liste', 'kalender'],
 }
 
 export const AREA_LABELS: Record<Area, string> = {
@@ -42,9 +46,30 @@ export const VIEW_LABELS: Record<View, string> = {
   kalender: 'Kalender',
 }
 
-/** Die Vorgabeansicht eines Bereichs. */
-export function defaultViewOf(area: Area): View {
-  return VIEWS_BY_AREA[area][0]!
+/**
+ * Vorgabe auf breiten Bildschirmen, wo sie von der ersten Ansicht abweicht.
+ *
+ * Am Computer ist der Wochenkalender die bessere Übersicht über Termine, am
+ * Handy die Liste.
+ */
+export const WIDE_DEFAULT_VIEW: Partial<Record<Area, View>> = { termine: 'kalender' }
+
+/**
+ * Schmaler Bildschirm — unter `md` (768 px), wie überall in der Anwendung.
+ *
+ * Ohne Fenster (Tests in Node) gilt breit.
+ */
+export function isNarrowScreen(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(max-width: 767px)').matches
+  )
+}
+
+/** Die Vorgabeansicht eines Bereichs — auf dem Handy eine andere als am Computer. */
+export function defaultViewOf(area: Area, narrow: boolean = isNarrowScreen()): View {
+  return (narrow ? undefined : WIDE_DEFAULT_VIEW[area]) ?? VIEWS_BY_AREA[area][0]!
 }
 
 export function isArea(value: unknown): value is Area {

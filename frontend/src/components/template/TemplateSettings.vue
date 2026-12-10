@@ -10,6 +10,7 @@ import {
 } from '@/api/queries'
 import FormField from '@/components/FormField.vue'
 import TagPicker from '@/components/TagPicker.vue'
+import { TAGS_ENABLED } from '@/lib/features'
 import Alert from '@/components/ui/Alert.vue'
 import Button from '@/components/ui/Button.vue'
 import Card from '@/components/ui/Card.vue'
@@ -247,7 +248,7 @@ async function remove(id: string): Promise<void> {
                 />
               </FormField>
             </div>
-            <FormField id="templateTags" label="Tags">
+            <FormField v-if="TAGS_ENABLED" id="templateTags" label="Tags">
               <TagPicker v-model="draft.task.tagIds" />
             </FormField>
             <FormField id="templateDescription" label="Beschreibung">
@@ -312,7 +313,7 @@ async function remove(id: string): Promise<void> {
                 <option value="PROVISIONAL">{{ EVENT_STATUS_LABELS.PROVISIONAL }}</option>
               </select>
             </FormField>
-            <FormField id="templateEventTags" label="Tags">
+            <FormField v-if="TAGS_ENABLED" id="templateEventTags" label="Tags">
               <TagPicker v-model="draft.event.tagIds" />
             </FormField>
             <FormField id="templateEventDescription" label="Beschreibung">

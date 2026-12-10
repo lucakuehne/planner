@@ -31,6 +31,7 @@ import Card from '@/components/ui/Card.vue'
 import Input from '@/components/ui/Input.vue'
 import { STATUS_CATEGORY_LABELS } from '@/composables/useFormat'
 import { DEVICE_PLATFORM, DICTATION_PLATFORM_HINTS } from '@/lib/dictation-platform'
+import { TAGS_ENABLED } from '@/lib/features'
 import { formatClock, voiceUsageLine } from '@/lib/dictation-voice'
 
 /**
@@ -163,7 +164,7 @@ async function submitWorkspaceName(): Promise<void> {
 
 // ── Tags ─────────────────────────────────────────────────────────────────────
 
-const tags = useTags()
+const tags = useTags(TAGS_ENABLED)
 const createTag = useCreateTag()
 const updateTag = useUpdateTag()
 const deleteTag = useDeleteTag()
@@ -461,7 +462,8 @@ async function submitStatuses(): Promise<void> {
     </section>
 
     <!-- ── Tags ─────────────────────────────────────────────────────────── -->
-    <section id="tags" class="scroll-mt-4 space-y-3">
+    <!-- Zurzeit ausgeblendet (`lib/features.ts`); die Tags selbst bleiben. -->
+    <section v-if="TAGS_ENABLED" id="tags" class="scroll-mt-4 space-y-3">
       <div>
         <h2 class="text-lg font-medium">Tags</h2>
         <p class="text-sm text-muted-foreground">

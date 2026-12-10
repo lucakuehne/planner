@@ -12,6 +12,7 @@ import {
 import Button from '@/components/ui/Button.vue'
 import Card from '@/components/ui/Card.vue'
 import { formatDate, formatRelative } from '@/composables/useFormat'
+import { TAGS_ENABLED } from '@/lib/features'
 
 /**
  * Papierkorb über Aufgaben, Termine, Artikel, Sendungen und Läden.
@@ -102,6 +103,7 @@ async function run(action: () => Promise<unknown>): Promise<void> {
         class="flex flex-wrap items-center gap-3 border-b px-3 py-2.5 last:border-b-0"
       >
         <span
+          v-if="TAGS_ENABLED"
           class="size-2.5 shrink-0 rounded-full"
           :style="{ backgroundColor: entry.color ?? NEUTRAL_COLOR }"
           aria-hidden="true"

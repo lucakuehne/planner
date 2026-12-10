@@ -5,6 +5,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useTasks } from '@/api/queries'
 import Button from '@/components/ui/Button.vue'
 import { blockForSlot, DEFAULT_PLAN_MINUTES, useDragToPlan } from '@/composables/useDragToPlan'
+import { TAGS_ENABLED } from '@/lib/features'
 import {
   formatDeadline,
   formatDuration,
@@ -266,6 +267,7 @@ function showsPriority(task: TaskDto): boolean {
               <GripVertical class="size-4" />
             </span>
             <span
+              v-if="TAGS_ENABLED"
               class="mt-1.5 size-2 shrink-0 rounded-full"
               :style="{ backgroundColor: task.color ?? NEUTRAL_COLOR }"
               aria-hidden="true"

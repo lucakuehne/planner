@@ -13,6 +13,7 @@ import {
 import { computed, ref, watch } from 'vue'
 import { useStatusSet } from '@/api/queries'
 import { EVENT_STATUS_LABELS, STATUS_CATEGORY_LABELS } from '@/composables/useFormat'
+import { offeredFields } from '@/lib/features'
 
 /**
  * Wann die Regel prüft: der Auslöser und seine Angaben.
@@ -57,7 +58,13 @@ function setDirection(value: string): void {
 }
 
 // „Feld ändert sich" nur für Felder, deren Änderung auch gemeldet wird.
-const changeableFields = computed(() => changeableFieldsFor(props.entityType))
+const changeableFields = computed(() =>
+  offeredFields(
+    changeableFieldsFor(props.entityType),
+    (field) => field.key,
+    props.modelValue.type === 'FIELD_CHANGED' ? props.modelValue.fields : [],
+  ),
+)
 
 function defaults(type: AutomationTrigger): TriggerConfig {
   switch (type) {

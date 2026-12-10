@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import { ApiError } from '@/api/client'
 import { useAddDependency, useRemoveDependency, useTasks } from '@/api/queries'
 import Input from '@/components/ui/Input.vue'
+import { TAGS_ENABLED } from '@/lib/features'
 
 /**
  * Abhängigkeiten: „diese Aufgabe ist blockiert von …".
@@ -94,6 +95,7 @@ async function remove(blockedByTaskId: string): Promise<void> {
           @click="add(candidate.id)"
         >
           <span
+            v-if="TAGS_ENABLED"
             class="size-2 shrink-0 rounded-full"
             :style="{ backgroundColor: candidate.color ?? NEUTRAL_COLOR }"
             aria-hidden="true"

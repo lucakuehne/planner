@@ -2,6 +2,7 @@
 import { NEUTRAL_COLOR, type EventDto } from '@planner/shared'
 import Card from '@/components/ui/Card.vue'
 import { formatTime } from '@/composables/useFormat'
+import { TAGS_ENABLED } from '@/lib/features'
 
 /**
  * Die Termine eines Tages als Liste — in «Aktuell» für heute und für morgen.
@@ -28,7 +29,9 @@ const emit = defineEmits<{ open: [EventDto] }>()
       <span class="mt-0.5 w-14 shrink-0 text-xs tabular-nums text-muted-foreground">
         {{ event.isAllDay ? 'ganztags' : formatTime(event.startsAt) }}
       </span>
+      <!-- Die Farbe ist die des ersten Tags; ohne Tags ein grauer Strich ohne Aussage. -->
       <span
+        v-if="TAGS_ENABLED"
         class="mt-1 h-4 w-1 shrink-0 rounded-full"
         :style="{ backgroundColor: event.color ?? NEUTRAL_COLOR }"
         :class="event.status === 'PROVISIONAL' ? 'opacity-50' : ''"

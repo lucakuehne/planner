@@ -55,12 +55,21 @@ const VIEW_COMPONENTS: Record<View, () => Promise<unknown>> = {
   kalender: () => import('@/views/CalendarView.vue'),
 }
 
+/**
+ * Wo ein Bereich für eine Ansicht eine eigene Komponente hat. Die Terminliste
+ * gruppiert nach Tagen und hat mit der Aufgabenliste (Filter, Sortierung,
+ * Abhaken) nichts gemein.
+ */
+const AREA_VIEW_COMPONENTS: Partial<Record<`${Area}-${View}`, () => Promise<unknown>>> = {
+  'termine-liste': () => import('@/views/EventListView.vue'),
+}
+
 /** Eine Bereichsroute: ein Bereich, eine Ansicht. */
 function areaRoute(art: Area, ansicht: View): RouteRecordRaw {
   return {
     path: `${art}/${ansicht}`,
     name: `${art}-${ansicht}`,
-    component: VIEW_COMPONENTS[ansicht],
+    component: AREA_VIEW_COMPONENTS[`${art}-${ansicht}`] ?? VIEW_COMPONENTS[ansicht],
     meta: {
       art,
       ansicht,
@@ -81,9 +90,10 @@ const areaRoutes: RouteRecordRaw[] = AREAS.flatMap((art) =>
 /**
  * Ansichten, die es in einem Bereich **nicht mehr** gibt.
  *
- * Termine hatten kurzzeitig eine Liste. Solche Adressen stecken in Lesezeichen
- * und im `?weiter=` offener Anmeldevorgänge; sie stumm auf die
- * Nicht-gefunden-Seite laufen zu lassen, wäre die schlechteste Antwort.
+ * Zurzeit nur `/termine/kanban` (die Terminliste gibt es seit 12.2026 wieder).
+ * Solche Adressen stecken in Lesezeichen und im `?weiter=` offener
+ * Anmeldevorgänge; sie stumm auf die Nicht-gefunden-Seite laufen zu lassen,
+ * wäre die schlechteste Antwort. Die Vorgabe hängt am Gerät (`defaultViewOf`).
  */
 const retiredViewRoutes: RouteRecordRaw[] = AREAS.flatMap((art) =>
   VIEWS.filter((ansicht) => !VIEWS_BY_AREA[art].includes(ansicht)).map(

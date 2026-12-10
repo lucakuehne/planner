@@ -21,6 +21,7 @@ import TemplatePicker from '@/components/template/TemplatePicker.vue'
 import FormField from '@/components/FormField.vue'
 import ReminderPicker from '@/components/notifications/ReminderPicker.vue'
 import TagPicker from '@/components/TagPicker.vue'
+import { TAGS_ENABLED } from '@/lib/features'
 import Alert from '@/components/ui/Alert.vue'
 import Button from '@/components/ui/Button.vue'
 import Input from '@/components/ui/Input.vue'
@@ -560,8 +561,19 @@ async function save(scope: SeriesEditScope): Promise<void> {
           Ganztägig
         </label>
 
-        <div class="grid gap-4 sm:grid-cols-3">
-          <FormField id="day" :label="form.isAllDay ? 'Von' : 'Datum'" :error="fieldErrors.day">
+        <!-- Auf dem Handy zwei Spalten: Datum über die ganze Breite, darunter
+             Von und Bis nebeneinander (ganztägig: Von und Bis als Daten). Ab
+             `sm` alles in einer Zeile (ganztägig zwei Spalten, keine leere dritte). -->
+        <div
+          class="grid grid-cols-2 gap-x-3 gap-y-4 sm:gap-x-4"
+          :class="form.isAllDay ? '' : 'sm:grid-cols-3'"
+        >
+          <FormField
+            id="day"
+            :class="form.isAllDay ? '' : 'col-span-2 sm:col-span-1'"
+            :label="form.isAllDay ? 'Von' : 'Datum'"
+            :error="fieldErrors.day"
+          >
             <Input id="day" v-model="form.day" type="date" />
           </FormField>
 
@@ -669,7 +681,7 @@ async function save(scope: SeriesEditScope): Promise<void> {
           <ReminderPicker v-model="form.reminderOffsets" :kind="form.isAllDay ? 'DAY' : 'TIMED'" />
         </FormField>
 
-        <FormField id="eventTags" label="Tags">
+        <FormField v-if="TAGS_ENABLED" id="eventTags" label="Tags">
           <TagPicker v-model="form.tagIds" :allow-create="!draftMode" />
         </FormField>
 
