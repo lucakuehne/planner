@@ -19,7 +19,26 @@ const notices = ref<Notice[]>([])
 let counter = 0
 
 /** Wie lange ein Hinweis stehen bleibt, bevor er von selbst geht. */
-const LIFETIME_MS = 10_000
+export const LIFETIME_MS = 10_000
+/**
+ * Mit Knopf («Rückgängig») länger: wer erst lesen und dann entscheiden
+ * will, braucht Zeit — etwa nach «N übernehmen» auf dem Handy, das die
+ * Seite schliesst.
+ */
+export const ACTION_LIFETIME_MS = 30_000
+
+const timers = new Map<number, ReturnType<typeof setTimeout>>()
+const lifetimes = new Map<number, number>()
+
+function schedule(id: number): void {
+  const ms = lifetimes.get(id)
+  if (ms === undefined) return
+  clearTimeout(timers.get(id))
+  timers.set(
+    id,
+    setTimeout(() => dismissNotice(id), ms),
+  )
+}
 
 /**
  * Kurze Einblendungen — Erinnerungen, Briefing, Hinweise aus Regeln, aber
@@ -33,7 +52,22 @@ export function showNotice(title: string, body: string, action?: NoticeAction): 
   counter += 1
   const id = counter
   notices.value = [...notices.value, action ? { id, title, body, action } : { id, title, body }]
-  setTimeout(() => dismissNotice(id), LIFETIME_MS)
+  lifetimes.set(id, action ? ACTION_LIFETIME_MS : LIFETIME_MS)
+  schedule(id)
+}
+
+/**
+ * Solange Maus oder Fokus auf dem Hinweis liegen, geht er nicht von selbst
+ * (`holdNotice`); danach läuft die volle Zeit neu (`releaseNotice`).
+ */
+export function holdNotice(id: number): void {
+  clearTimeout(timers.get(id))
+  timers.delete(id)
+}
+
+export function releaseNotice(id: number): void {
+  if (!notices.value.some((notice) => notice.id === id)) return
+  schedule(id)
 }
 
 /**
@@ -65,9 +99,18 @@ export async function runNoticeAction(notice: Notice): Promise<void> {
 }
 
 export function dismissNotice(id: number): void {
+  clearTimeout(timers.get(id))
+  timers.delete(id)
+  lifetimes.delete(id)
   notices.value = notices.value.filter((notice) => notice.id !== id)
 }
 
 export function useNotices() {
-  return { notices, dismiss: dismissNotice, runAction: runNoticeAction }
+  return {
+    notices,
+    dismiss: dismissNotice,
+    runAction: runNoticeAction,
+    hold: holdNotice,
+    release: releaseNotice,
+  }
 }

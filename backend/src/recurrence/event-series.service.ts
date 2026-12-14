@@ -73,7 +73,7 @@ export class EventSeriesService {
       },
       new Date(),
     )
-    const occurrence =
+    let occurrence =
       expansion.occurrences.find(
         (o) => o.occurrenceStart.getTime() === occurrenceStart.getTime(),
       ) ?? null
@@ -81,6 +81,28 @@ export class EventSeriesService {
     const exception = exceptions.find(
       (e) => e.occurrenceStart.getTime() === occurrenceStart.getTime(),
     )
+    // Ein verschobenes Vorkommen liefert die Expansion nur an seiner *neuen*
+    // Zeit; der Schlüssel nennt aber den ursprünglichen Beginn. Deshalb dort
+    // nochmals nachsehen, wo die Ausweichzeile heute liegt.
+    if (
+      !occurrence &&
+      exception?.kind === 'OVERRIDDEN' &&
+      exception.overrideStartsAt &&
+      exception.overrideEndsAt
+    ) {
+      const moved = expandSeries(
+        toSeriesLike(series),
+        exceptions,
+        {
+          from: new Date(exception.overrideStartsAt.getTime() - 1),
+          to: new Date(exception.overrideEndsAt.getTime() + 1),
+        },
+        new Date(),
+      )
+      occurrence =
+        moved.occurrences.find((o) => o.occurrenceStart.getTime() === occurrenceStart.getTime()) ??
+        null
+    }
     if (!occurrence && exception?.kind === 'SKIPPED') {
       throw new NotFoundException('Dieser Termin der Serie wurde abgesagt.')
     }

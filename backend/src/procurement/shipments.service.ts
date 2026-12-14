@@ -355,7 +355,18 @@ export class ShipmentsService {
     shipmentId: string,
     request: UpdateShipmentRequest,
   ): Promise<ShipmentDto> {
-    await this.changeFeed.inTransaction(async (wc) => {
+    await this.changeFeed.inTransaction((wc) => this.updateWithin(ctx, wc, shipmentId, request))
+    return this.get(ctx, shipmentId)
+  }
+
+  /** Ändern in einer bestehenden Transaktion (Diktat) — Verhalten wie `update`. */
+  async updateWithin(
+    ctx: AuthContext,
+    wc: WriteContext,
+    shipmentId: string,
+    request: UpdateShipmentRequest,
+  ): Promise<void> {
+    {
       const db = wc.manager
       const { row } = await this.lockWritable(ctx, wc, shipmentId, {
         taskIds: request.taskId ? [request.taskId] : [],
@@ -502,8 +513,7 @@ export class ShipmentsService {
         ...linksChanged,
         ...reconciled,
       ])
-    })
-    return this.get(ctx, shipmentId)
+    }
   }
 
   /**
@@ -512,7 +522,12 @@ export class ShipmentsService {
    * Kalender, den man vielleicht trotzdem wahrnimmt).
    */
   async remove(ctx: AuthContext, shipmentId: string): Promise<void> {
-    await this.changeFeed.inTransaction(async (wc) => {
+    await this.changeFeed.inTransaction((wc) => this.removeWithin(ctx, wc, shipmentId))
+  }
+
+  /** In den Papierkorb in einer bestehenden Transaktion (Diktat). */
+  async removeWithin(ctx: AuthContext, wc: WriteContext, shipmentId: string): Promise<void> {
+    {
       const db = wc.manager
       const { row } = await this.lockWritable(ctx, wc, shipmentId)
       const ws = row.workspace_id
@@ -537,7 +552,7 @@ export class ShipmentsService {
       const sys = systemWriteContext(wc)
       await this.recordItems(ctx, sys, ws, reconciled, 'acquired')
       await this.announceChangedItems(ctx, wc, ws, before, itemIds, reconciled)
-    })
+    }
   }
 
   // ── Aufteilen und Zusammenführen ───────────────────────────────────────────
@@ -889,7 +904,20 @@ export class ShipmentsService {
     shipmentId: string,
     request: MarkShipmentReadyRequest,
   ): Promise<ShipmentActionResultDto> {
-    const outcome = await this.changeFeed.inTransaction(async (wc): Promise<Outcome> => {
+    const outcome = await this.changeFeed.inTransaction((wc) =>
+      this.markReadyWithin(ctx, wc, shipmentId, request),
+    )
+    return this.toResult(outcome)
+  }
+
+  /** «Liegt bereit» in einer bestehenden Transaktion (Diktat). */
+  async markReadyWithin(
+    ctx: AuthContext,
+    wc: WriteContext,
+    shipmentId: string,
+    request: MarkShipmentReadyRequest,
+  ): Promise<Outcome> {
+    {
       const db = wc.manager
       const { row } = await this.lockWritable(ctx, wc, shipmentId)
       const ws = row.workspace_id
@@ -954,8 +982,7 @@ export class ShipmentsService {
         taskId: task?.taskId ?? null,
         taskCreated: task?.created ?? false,
       }
-    })
-    return this.toResult(outcome)
+    }
   }
 
   /**
@@ -964,7 +991,15 @@ export class ShipmentsService {
    * bleiben stehen (meist stimmen sie beim nächsten «bereit» wieder).
    */
   async unready(ctx: AuthContext, shipmentId: string): Promise<ShipmentActionResultDto> {
-    const outcome = await this.changeFeed.inTransaction(async (wc): Promise<Outcome> => {
+    const outcome = await this.changeFeed.inTransaction((wc) =>
+      this.unreadyWithin(ctx, wc, shipmentId),
+    )
+    return this.toResult(outcome)
+  }
+
+  /** «Doch nicht bereit» in einer bestehenden Transaktion (Rückgängig des Diktats). */
+  async unreadyWithin(ctx: AuthContext, wc: WriteContext, shipmentId: string): Promise<Outcome> {
+    {
       const db = wc.manager
       const { row } = await this.lockWritable(ctx, wc, shipmentId)
       const ws = row.workspace_id
@@ -999,8 +1034,7 @@ export class ShipmentsService {
         taskId: null,
         taskCreated: false,
       }
-    })
-    return this.toResult(outcome)
+    }
   }
 
   // ── Erledigt ───────────────────────────────────────────────────────────────
@@ -1011,7 +1045,20 @@ export class ShipmentsService {
     shipmentId: string,
     request: SetShipmentDoneRequest,
   ): Promise<ShipmentActionResultDto> {
-    const outcome = await this.changeFeed.inTransaction(async (wc): Promise<Outcome> => {
+    const outcome = await this.changeFeed.inTransaction((wc) =>
+      this.setDoneWithin(ctx, wc, shipmentId, request),
+    )
+    return this.toResult(outcome)
+  }
+
+  /** Erledigt bzw. wieder offen in einer bestehenden Transaktion (Diktat). */
+  async setDoneWithin(
+    ctx: AuthContext,
+    wc: WriteContext,
+    shipmentId: string,
+    request: SetShipmentDoneRequest,
+  ): Promise<Outcome> {
+    {
       const db = wc.manager
       const { row } = await this.lockWritable(ctx, wc, shipmentId)
       const ws = row.workspace_id
@@ -1052,8 +1099,7 @@ export class ShipmentsService {
         taskId: null,
         taskCreated: false,
       }
-    })
-    return this.toResult(outcome)
+    }
   }
 
   /**

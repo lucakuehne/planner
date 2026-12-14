@@ -260,21 +260,20 @@ describe('Aufteilen', () => {
     ).toBe(true)
   })
 
-  it('Änderungswünsche kommen als Hinweiskarten (CHANGE_NOTICE) und werden gespeichert', async () => {
+  it('Änderungswünsche kommen als Änderungskarten (CHANGE) und werden gespeichert', async () => {
+    // Antwort der Messreihe vom 02.12.2026, vor der Erweiterung: ohne changeOp.
     anthropic.reply(messreiheReply('d32-neu-und-aenderung-gemischt'))
     const body = parseBody(messreiheCase('d32-neu-und-aenderung-gemischt').text)
     const result = await parseOk(luca, body)
-    expect(result.cards.map((card: any) => card.draft.kind)).toEqual([
-      'EVENT',
-      'CHANGE_NOTICE',
-      'ITEM',
-    ])
+    expect(result.cards.map((card: any) => card.draft.kind)).toEqual(['EVENT', 'CHANGE', 'ITEM'])
     expect(result.cards[1].draft).toMatchObject({
-      kind: 'CHANGE_NOTICE',
-      title: 'Bananen als erledigt abhaken',
+      kind: 'CHANGE',
+      op: null,
+      targetState: 'NONE',
+      query: { title: 'Bananen als erledigt abhaken' },
     })
     const again = await parseOk(luca, body)
-    expect(again.cards[1].draft.kind).toBe('CHANGE_NOTICE')
+    expect(again.cards[1].draft.kind).toBe('CHANGE')
     expect(anthropic.calls).toHaveLength(1)
   })
 

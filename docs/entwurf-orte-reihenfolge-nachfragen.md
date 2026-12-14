@@ -1,0 +1,840 @@
+# Orte, eigene Reihenfolge, fehlende Angaben — Entwurf
+
+Stand: Montag, 14.12.2026, zweite Fassung (nach zwei Kritiken zu Fachlichkeit und Technik). Zur
+Freigabe gedacht; es ist noch kein Code geschrieben. Grundlage ist der Code von Commit 0bba3e4
+**plus** der laufende, noch nicht committete Bau «Ändern per Diktat, Kurzschrift entfernt»
+(`docs/spec-diktat-aendern.md`). Wo dieser Bau Dateien ändert, beschreibt der Entwurf das Ziel,
+nicht die Zeile.
+
+**Harte Vorbedingung für alle Pakete:** Der Bau «Ändern per Diktat» ist abgeschlossen und
+committet. Er ändert nicht nur Diktat-Dateien, sondern auch `tasks.service.ts`, `events.service.ts`,
+`recurrence-write.service.ts`, `event-series.service.ts`, `items.service.ts`,
+`shipments.service.ts`, `trash.service.ts`, `TaskDialog.vue`, `EventDialog.vue`, `EntryForm.vue`,
+`ShoppingList.vue`, `ItemDialog.vue`, `ShipmentDialog.vue`, `queries.ts` und `router/table.ts`.
+Fast jedes Paket hier stiesse sonst auf Konflikte.
+
+Aufbau wie bei den anderen Entwürfen: Zuerst kommt, wie es sich für dich anfühlt. Danach folgen
+Entscheide und Begriffe. Das Technische steht gesammelt am Schluss, zuletzt die offenen Entscheide.
+
+Änderungen gegenüber der ersten Fassung (kurz): Einkaufsgänge bleiben ausdrücklich markiert (4, E3);
+der Ort eines Termins steht immer auch als Text da (E4); die Priorität verschwindet auch im Diktat
+gleich mit (R1a); Antworten bei Serienaufgaben gelten für die Serie (6.6); «Eintrag überspringen»
+und je Frage eigene Wörter fürs Ignorieren (2.3); Migrations-SQL für Vorlagen und Regeln
+korrigiert (8); Sperre, Index und Zweitschlüssel bei der Reihenfolge (5.5, 6.2); Aufwand realistisch
+(13); offene Entscheide neu gewichtet (15).
+
+---
+
+## 1. Auftrag und Entscheide (wörtlich)
+
+Wünsche (Luca, 14.12.2026; Schreibweise auf «ss» angepasst):
+
+> «Einerseits brauchen Aufgaben keine Priorität. Dies ergibt sich durch die Reihenfolge der
+> Aufgaben. Entsprechend müssen aber Aufgaben in einer Reihenfolge gebracht werden können. Dann
+> brauchen Aufgaben auch einen Ort. Das ist nicht zwingend, aber sie können einen Ort haben. Zum
+> Beispiel muss ich das Auto waschen und dann könnte ich dort einen möglichen Ort dafür eingeben.
+> Das ist aber ja kein Termin dann automatisch. Oder wenn ich irgendetwas holen muss und auch etwas
+> keinen festen Termin hat, aber einen festen Ort oder mögliche Orte. Theoretisch könnte eine
+> Aufgabe auch an mehreren Orten stattfinden. Zum Beispiel Autowaschen könnte ich bei 2
+> verschiedenen Waschstrassen, je nachdem wie es dann passt, mit den anderen To-Dos fahre ich dann zu
+> der einen oder zu der anderen. Ausserdem sollte es irgendwie eine Möglichkeit geben, dass mich die
+> App abfragt nach fehlenden Informationen zu zum Beispiel Aufgaben, also Ort, Dauer, den ganzen
+> zeitlichen Randbedingungen und so weiter.»
+
+> «Das Zusammenlegen von Orten und Läden finde ich nicht schlecht. Das Einzige, was ich mich gerade
+> frage, ist, wie zum Beispiel Online-Shops dort hineinpassen würden in das Ganze. Dann das
+> Nachfragen nach vielen Angaben finde ich auch gut. Es sollte aber unterschieden werden zwischen
+> Überspringen oder Ignorieren. Überspringen ist, es wird später nachgefragt, und Ignorieren ist, es
+> braucht es wirklich nicht. Das Nachfragen soll nicht extrem aufdringlich sein, aber es soll
+> helfen, daran zu denken und alles vollständig zu halten.»
+
+> «Ich glaube, das Nachfragen sollte nicht intervallmässig gemacht werden, sondern durch eine
+> Anzeige gelöst werden, dem durch diese angezeigt wird, dass noch Informationen fehlen. Und neue
+> Aufgaben kommen unten hinzu.»
+
+> «Dies passt für mich soweit alles, ausser bei Terminen. Dort sollte auch der Ort als fehlend
+> zählen.»
+
+Bestätigte Vorgaben (mit Luca abgestimmt, 14.12.2026):
+
+- **Orte = verallgemeinerte Läden.** Jeder Ort hat eine Art: **vor Ort** (Adresse optional) oder
+  **online** (Website). Vor-Ort-Orte erscheinen bei «Ich bin bei …», Online-Orte nicht; Besorgungen
+  bei Online-Orten stehen in einer Gruppe «Online bestellen» mit Link zur Website. Eine Besorgung
+  oder Aufgabe darf Orte beider Arten haben. Bestehende Läden werden Orte (PrepMyMeal → online,
+  sonst vor Ort; die Art ist später änderbar). Sendungen (Händler, Abhol- und Abgabeort) nutzen
+  dieselben Orte.
+- **Aufgaben** haben 0 bis n mögliche Orte; ein Ort macht keinen Termin. «Ich bin bei …» zeigt auch
+  Aufgaben, die dort erledigt werden können.
+- **Termine:** heute Ort als Freitext; der Entwurf klärt, ob Liste oder Freitext (siehe E4).
+- **Priorität bei Aufgaben entfällt überall.** Stattdessen eine **eigene Reihenfolge**; **neue
+  Aufgaben kommen unten dazu.**
+- **Fehlende Angaben:** kein Intervall, sondern eine **Anzeige**, die immer zeigt, was fehlt; keine
+  Push-Mitteilungen, keine Fenster, die von selbst aufgehen. Beim Öffnen eine Frage nach der anderen
+  mit schnellen Antworten, Antwort auch per Diktat. **Überspringen** = in diesem Durchgang nicht,
+  zählt weiter; **Ignorieren** = diese Angabe braucht dieser Eintrag nicht, dauerhaft aus der
+  Anzeige (rückgängig im Formular des Eintrags). Die Anzeige zählt **Einträge**, nicht Angaben.
+- **Als fehlend zählen:** Aufgabe → Dauer, Frist, Ort; Besorgung → Ort; Termin → Ort. **Nicht
+  fehlend:** frühestens/spätestens beginnen, Beschreibung, Erinnerung, Wiederholung, Menge,
+  Sendungen; erledigte, gelöschte und abgebrochene Einträge nie.
+
+---
+
+## 2. Wie es sich anfühlt
+
+### 2.1 Orte
+
+**Die Idee.** Was bisher «Laden» hiess, heisst jetzt **Ort**. Coop, Digitec und die Post Bahnhof
+sind Orte, aber auch «Waschstrasse Hinwil», «Gemeindehaus» oder «Werkhof». Jeder Ort ist entweder
+**vor Ort** (du gehst hin) oder **online** (du bestellst auf einer Website).
+
+- **Aufgaben** können mögliche Orte haben: «Auto waschen» bei «Waschstrasse Hinwil» oder
+  «Waschstrasse Wetzikon». Das ist kein Termin; die Aufgabe bleibt eine Aufgabe ohne Uhrzeit. Die
+  Orte einer Aufgabe stehen nach Namen geordnet.
+- **Einkaufsgänge** («Einkauf Coop», entstanden aus «Einkauf planen» oder dem Wocheneinkauf) bleiben,
+  was sie heute sind: Aufgaben mit **genau einem** Gang-Ort, an die sich Abholungen von Paketen
+  hängen. Im Formular steht dieser Ort fest als «Gang zu Coop». Eine gewöhnliche Aufgabe mit einem
+  Ort wird **nicht** zum Gang; «Pfand zurückbringen» bei Coop bekommt keine Pakete angehängt.
+- **Besorgungen** haben ihre Orte wie bisher ihre Läden (Hauptort zuerst).
+- **Termine** haben einen Ort: einen aus der Liste oder einen freien Text wie «bei Anna».
+- **Sendungen** nennen Händler und Abholort aus derselben Liste.
+
+**«Ich bin bei …»** zeigt nur Vor-Ort-Orte, an denen etwas zu tun ist, auch solche mit nur
+Aufgaben («Waschstrasse Hinwil · 1 Aufgabe»). Bist du dort, siehst du oben die Aufgabe «Auto
+waschen», darunter wie bisher Pakete und Artikel. Hakst du die Aufgabe ab, ist sie erledigt, egal an
+welchem ihrer Orte.
+
+**Online-Orte** stehen auf der Einkaufsliste in einer eigenen Gruppe **«Online bestellen»**, je Ort
+mit einem Knopf zur Website und dem bekannten «Bestellt bei …». Eine Besorgung mit Hauptort Coop und
+zweitem Ort Digitec steht in der Coop-Gruppe und erscheint trotzdem bei «Ich bin bei … Coop»; dass
+es sie auch bei Digitec gibt, zeigt die Zeile wie bisher. **Aufgaben** mit Online-Orten
+(«Steuererklärung bei ZHprivateTax») erscheinen nicht in «Online bestellen» (das ist eine
+Einkaufsliste), sondern nur in der Aufgabenliste: mit Weltkugel und einem Link zur Website.
+
+**Orte verwalten** geht in den Einstellungen unter «Orte» und weiterhin aus Besorgen («Orte
+verwalten»). Je Ort: Name, Art, Adresse (vor Ort, freiwillig, mit Knopf «In Karten öffnen»), Website
+(online, freiwillig auch vor Ort), übliche Dauer eines Einkaufs. Stellst du einen Ort auf «online»,
+der als Abholort einer offenen Sendung dient, warnt die App: «Coop ist Abholort von 2 Sendungen.
+Trotzdem online?»
+
+### 2.2 Eigene Reihenfolge statt Priorität
+
+**Die Idee.** Was oben steht, ist wichtiger. Die Liste der Aufgaben hat eine Reihenfolge, die nur
+du bestimmst. Das Feld «Priorität» gibt es nicht mehr, weder im Formular noch in der Liste, im
+Filter, im Kalender, in Vorlagen, Regeln oder im Diktat.
+
+- **Neue Aufgaben kommen unten dazu**, auch solche aus dem Diktat, aus Vorlagen und aus Regeln.
+- **Am Computer** ziehst du eine Aufgabe am Griff (sechs Punkte links, erscheint beim Darüberfahren)
+  an ihren Platz. Tastatur: Aufgabe fokussieren, **Alt + ↑ / ↓** verschiebt um eins.
+- **Auf dem Handy** hältst du die Zeile kurz gedrückt (eine Viertelsekunde, wie beim Board) und
+  ziehst sie. Wer lieber tippt, findet im Menü der Zeile (⋯) **«Ganz nach oben»**, **«Eins
+  hoch»**, **«Eins runter»**, **«Ganz nach unten»**.
+- Die Sortierung **«Eigene Reihenfolge»** ist neu der Standard in Liste und Board. «Nach Frist»,
+  «Nach Titel» und «Nach Erstellung» bleiben wählbar; dort ist Ziehen ausgeschaltet, und ein kleiner
+  Hinweis sagt «Zum Ordnen auf ‹Eigene Reihenfolge› wechseln».
+- **Eine Reihenfolge für alles.** Filterst oder suchst du, siehst du einen Ausschnitt derselben
+  Reihenfolge. «Eins hoch» springt dort über die **sichtbare** Nachbarin, nicht nur um einen
+  unsichtbaren Platz; Ziehen legt die Aufgabe direkt hinter die Aufgabe, die in der gefilterten
+  Ansicht über ihr steht.
+- **Board:** in jeder Statusspalte dieselbe Reihenfolge. Ziehen in eine andere Spalte ändert den
+  Status und legt die Karte an die Stelle, wo du sie loslässt.
+- **Unteraufgaben** haben ihre eigene Reihenfolge innerhalb der Aufgabe (wie heute).
+- **Erledigte** behalten ihren Platz; öffnest du eine wieder, steht sie wieder dort.
+- **Wiederkehrende Aufgaben:** Die nächste Aufgabe einer Serie übernimmt den Platz der erledigten,
+  statt jedes Mal ans Ende zu rutschen. Die erledigte rückt dafür ans Ende.
+- **Mehrere Personen im selben Mandanten** teilen die Reihenfolge: Ordnet jemand anderes um, ändert
+  sich auch deine Liste. Heute bist du allein; sonst siehe offener Entscheid 14.
+
+### 2.3 Fehlende Angaben: die Anzeige «Vervollständigen»
+
+**Die Idee.** Die App fragt nie von sich aus. Sie zeigt nur ruhig, **wie viele Einträge noch etwas
+brauchen**, und wenn du Zeit hast, gehst du sie durch.
+
+**Die Anzeige**
+
+- **Computer und Tablet:** In der Seitenleiste unter «Aktuell» steht **«Vervollständigen 7»**, die
+  Zahl grau, nicht rot. Bei 0 verschwindet der Eintrag.
+- **Handy:** Im Menü «Mehr» steht derselbe Eintrag mit Zahl. Dazu auf «Aktuell» zuoberst höchstens
+  **eine dezente Zeile**: «7 Einträge unvollständig · Vervollständigen ›» mit einem ×. Das × blendet
+  die Zeile auf diesem Gerät **bis morgen** aus, auch wenn inzwischen neue Einträge dazukommen
+  (fast jede frisch erfasste Aufgabe ist zuerst unvollständig; sonst käme die Zeile nach jedem
+  Erfassen zurück).
+- Keine Push-Mitteilung, kein Briefing-Eintrag, kein Punkt am runden Knopf, kein Fenster, das von
+  selbst aufgeht. Beim Erfassen erscheint nichts.
+
+**Der Durchgang.** Ein Tipp auf «Vervollständigen» öffnet am Computer ein Fenster in der Mitte, auf
+dem Handy eine eigene Seite (wie «Neu erfassen»). Oben steht «3 von 7». Es kommt **ein Eintrag nach
+dem anderen**, und je Eintrag **eine Frage nach der anderen**:
+
+```
+Aufgabe · Auto waschen                         Eintrag überspringen ›
+Wie lange dauert das etwa?
+[ 15 min ] [ 30 min ] [ 1 h ] [ 2 h ] [ Andere … ]
+Überspringen                                  Dauer egal · nicht mehr fragen
+```
+
+Schnelle Antworten je Frage, mit dem Wort fürs Ignorieren:
+
+| Frage                           | Schnelle Antworten                                                                         | Ignorieren heisst       |
+| ------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------- |
+| Dauer                           | 15 min, 30 min, 1 h, 2 h, «Andere …»                                                       | **Dauer egal**          |
+| Frist (spätestens abschliessen) | Heute, Morgen, Ende Woche, Ende nächster Woche, Ende Monat, «Datum wählen …»               | **Keine Frist**         |
+| Frist einer Serienaufgabe       | Am selben Tag, +1 Tag, +3 Tage, +1 Woche (nach Beginn des Vorkommens)                      | **Keine Frist**         |
+| Ort (Aufgabe)                   | zuletzt benutzte Orte als Knöpfe, Suche, «+ Neuer Ort»; **mehrere wählbar**, dann «Weiter» | **Kein bestimmter Ort** |
+| Ort (Besorgung)                 | wie bei Aufgaben; der erste gewählte wird Hauptort                                         | **Kein bestimmter Ort** |
+| Ort (Termin)                    | Orte aus der Liste oder freier Text («bei Anna»)                                           | **Kein Ort**            |
+
+Unter jedem Ignorieren-Knopf steht klein «nicht mehr fragen»; das ist die gemeinsame Bedeutung (dein
+Wort «Ignorieren»).
+
+**Überspringen und Ignorieren**
+
+- **Überspringen** (ein Tipp) lässt die Frage in diesem Durchgang aus. Der Eintrag zählt weiter; im
+  nächsten Durchgang kommt die Frage wieder, aber erst nach den noch nie übersprungenen.
+- **Eintrag überspringen ›** (oben rechts) lässt alle restlichen Fragen dieses Eintrags aus. So
+  braucht eine Aufgabe ohne Dauer, Frist und Ort nicht drei Tipps.
+- **Ignorieren** merkt sich beim Eintrag, dass diese Angabe nie nötig ist. Die Frage kommt nie
+  wieder, und hat der Eintrag sonst alles, fällt er aus der Zahl. Danach steht 10 Sekunden lang
+  «Rückgängig» da.
+- **Wert später doch gesetzt:** Setzt du die Angabe irgendwann im Formular, verschwindet die Marke
+  von selbst. Löschst du den Wert danach wieder, zählt die Angabe wieder als fehlend.
+- **Zurücknehmen** geht jederzeit im Formular des Eintrags: Unter den Feldern steht klein «Nicht
+  nötig: Ort · Frist», jedes mit ×.
+- **Serienaufgaben und Serientermine:** Eine Antwort gilt für **die ganze Serie** (auch für die
+  nächsten Vorkommen). Sonst fragte jede neue Aufgabe der Serie wieder dasselbe.
+- **Abbrechen und weitermachen:** «Fertig» schliesst jederzeit. Der nächste Durchgang beginnt beim
+  ersten Eintrag, den du noch nicht übersprungen hast; Beantwortetes ist ohnehin weg.
+- **Antwort per Diktat** (eigenes Paket V2, nach dem Diktat-Umbau): In jeder Frage gibt es das
+  Mikrofon-Feld «Antwort sagen». Du sprichst «eine halbe Stunde, bei der Waschstrasse Hinwil oder
+  in Wetzikon». Die App macht daraus eine Änderung **für genau diesen Eintrag** und zeigt «Dauer
+  30 min · Orte Waschstrasse Hinwil, Waschstrasse Wetzikon (neu)» mit «Übernehmen». Gesagtes, das
+  nicht zu diesem Eintrag passt («… und der Zahnarzt ist in der Praxis Meier»), wird nicht
+  übernommen; es erscheint «Der Rest bitte über Diktat».
+
+**Im Formular** des Eintrags zeigt eine graue Zeile «Fehlt noch: Dauer · Ort». In Listen, Board und
+Kalender gibt es **keine** Marke an einzelnen Einträgen; die Anzeige bleibt an einer Stelle.
+
+**Reihenfolge im Durchgang** (Vorschlag, offener Entscheid 10): zuerst Termine der nächsten 14 Tage
+(nach Datum), dann Aufgaben, die in den letzten 7 Tagen erfasst wurden (die weisst du noch am
+besten), dann die übrigen Aufgaben in deiner Reihenfolge, dann Besorgungen (neueste zuerst), dann
+spätere Termine.
+
+---
+
+## 3. Begriffe
+
+- **Ort:** ein Eintrag der Ortsliste (bisher «Laden»), Art **vor Ort** oder **online**.
+- **Mögliche Orte (Aufgabe):** die Orte, an denen eine Aufgabe erledigt werden kann; keiner, einer
+  oder mehrere. Angezeigt nach Namen; eine Rangfolge gibt es nicht (anders als bei Besorgungen, wo
+  der erste der Hauptort ist).
+- **Gang-Ort:** der eine Ort eines Einkaufsgangs. Nur Gänge haben ihn; er wird nur vom System gesetzt
+  (Einkauf planen, Wocheneinkauf, Abholung), nie von Hand.
+- **Freier Ort (Termin):** Ortstext ohne Eintrag in der Ortsliste.
+- **Eigene Reihenfolge:** die Reihenfolge der Aufgaben, die du durch Ziehen festlegst.
+- **Fehlende Angabe:** Dauer, Frist oder Ort, die ein Eintrag haben sollte und nicht hat.
+- **Unvollständig:** ein Eintrag mit mindestens einer fehlenden Angabe, die nicht ignoriert ist.
+- **Vervollständigen:** die Anzeige (Zahl) und der Durchgang durch die unvollständigen Einträge.
+- **Überspringen:** jetzt nicht; zählt weiter.
+- **Ignorieren** (Knöpfe «Dauer egal», «Keine Frist», «Kein bestimmter Ort», «Kein Ort»; darunter
+  «nicht mehr fragen»): diese Angabe braucht dieser Eintrag nie; zählt nicht mehr.
+- **Schlagwort (Tag):** nur erwähnt, wo es um die ausgeblendeten Tags geht; «Tag» meint sonst immer
+  den Kalendertag.
+
+---
+
+## 4. Entscheide dieses Entwurfs (begründet)
+
+Wo die Vorgaben etwas offenlassen, schlägt der Entwurf das Folgende vor. Was Luca entscheiden soll,
+steht knapp in Abschnitt 15.
+
+| Nr. | Entscheid                                                                                                                                                                                                             | Grund                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| E1  | **Datenbank und API-Pfade heissen weiter `shops`/`shop_id`; Verträge (zod, DTO) und Oberfläche sagen «place»/«Ort».** Neue Spalten und Tabellen: `task_places`, `events.place_id` (Spalten zeigen auf `shops`).       | Umbenennen der Tabelle träfe Migrationen, Fremdschlüssel, Papierkorb (`SHOP`), Echtzeit, Aktivität und Tests auf einen Schlag, ohne Nutzen für dich. Die Regel steht als Kommentar in `shop.entity.ts`, damit das Nebeneinander nicht wächst.                                                                                                                                                                                             |
+| E2  | **Die Spalte `shops.kind` (STORE/ONLINE) gibt es schon** und wird die Art «vor Ort/online». Neu kommen nur `address` und `website_url`.                                                                               | Die Migration `1788580000000-Procurement` hat die Art bereits angelegt; Online-Läden zeigen heute nur ein anderes Symbol.                                                                                                                                                                                                                                                                                                                 |
+| E3  | **`tasks.shop_id` bleibt als Gang-Ort; mögliche Orte kommen in eine neue Tabelle `task_places`.** Gang = `shop_id` gesetzt.                                                                                           | Heute ist jede Aufgabe mit `shop_id` ein Gang (`errand-task.service.ts` `findTrip`, Gang-Datum der Einkaufsliste in `procurement-read.service.ts`). Ginge `shop_id` in `task_places` auf, würde jede Aufgabe mit einem Ort ein Gang, und ein zweiter Ort löste einen Gang still auf. So bleiben die Gang-Abfragen, `shop-plan.service.ts`, `task-series.service.ts` (`usableShopId`) und alte Geräte, die `shopId` schicken, unverändert. |
+| E4  | **Termine: Ort aus der Liste oder freier Text, in einem Feld.** Neue Spalte `events.place_id` als reine Verknüpfung; `location` enthält **immer** den angezeigten Text, bei einem Listenort dessen Namen.             | Viele Termine sind einmalig («bei Anna», «Praxis Dr. Meier»); sie in die Ortsliste zu zwingen, füllte sie mit Einweg-Einträgen. Weil `location` immer gefüllt ist, bleiben alle Anzeigen (Agenda, Woche, Terminliste, Diktat-Karten, Vorlagen), die Suche (`search_tsv`) und der Diktat-Abgleich unverändert.                                                                                                                             |
+| E5  | **Priorität: Spalte bleibt vorerst**, wird nicht mehr gelesen noch geschrieben; Entfernen im Aufräumpaket A1. **Einmalig** werden bestehende Prioritäten in die Reihenfolge übertragen.                               | Ein Rückweg bleibt offen, und alte Aktivitätseinträge («Priorität: Hoch → Keine») bleiben lesbar. Die Übertragung verliert nichts: `sortAfterTaskId` nutzt heute kein Frontend, «Manuell» zeigt also nur die Erstellreihenfolge; eine von dir gesetzte Reihenfolge, die überschrieben würde, gibt es nicht. Die alten Werte werden trotzdem gesichert (11).                                                                               |
+| E6  | **Eine Reihenfolge je Mandant** (oberste Ebene), Unteraufgaben je Elternaufgabe. Keine eigene Reihenfolge je Ansicht oder Tag.                                                                                        | So bedeutet «oben» überall dasselbe; Liste, Board und «Ich bin bei …» widersprechen sich nicht. Das Datenmodell (`sort_order` je Geschwistergruppe) ist schon so gebaut.                                                                                                                                                                                                                                                                  |
+| E7  | **«Eigene Reihenfolge» ist Standard** in Liste und Board.                                                                                                                                                             | Ohne Priorität ist die Reihenfolge die einzige Aussage über Wichtigkeit; nach Frist sortiert sähe man sie nie.                                                                                                                                                                                                                                                                                                                            |
+| E8  | **Ignoriert-Marken als Spalte je Eintrag** (`not_needed text[]`), nicht als eigene Tabelle. Wer den Wert setzt, löscht die Marke dieser Angabe.                                                                       | Die Zählung wird eine einfache Bedingung je Tabelle; Löschen und Wiederherstellen nehmen die Marken von selbst mit. Ohne Löschen stünde im Formular gleichzeitig «Frist 18.12.» und «Nicht nötig: Frist».                                                                                                                                                                                                                                 |
+| E9  | **Überspringen wird nur auf dem Gerät gemerkt** (für die Reihenfolge im nächsten Durchgang), nicht auf dem Server.                                                                                                    | Überspringen ändert am Eintrag nichts; auf einem anderen Gerät kommt die Frage einfach wieder.                                                                                                                                                                                                                                                                                                                                            |
+| E10 | **Die Zahl rechnet der Server.**                                                                                                                                                                                      | Sie muss auf allen Geräten gleich sein und auch Einträge zählen, die gerade nicht geladen sind.                                                                                                                                                                                                                                                                                                                                           |
+| E11 | **Online-Orte sind nie Abholort.** Die Auswahl für Abhol- und Abgabeorte zeigt nur Vor-Ort-Orte; als Händler gehen beide. Wechsel der Art auf online warnt (2.1).                                                     | Abholen heisst hingehen. Kein Datenbank-Zwang, weil die Art später änderbar ist.                                                                                                                                                                                                                                                                                                                                                          |
+| E12 | **Ein Ort im Papierkorb zählt weiter als «Ort vorhanden»** (bei Aufgaben, Besorgungen, Terminen) und erscheint grau.                                                                                                  | Sonst stiege die Vervollständigen-Zahl, nur weil ein Ort versehentlich im Papierkorb liegt; nach dem Wiederherstellen ist alles wieder da.                                                                                                                                                                                                                                                                                                |
+| E13 | **Antworten bei Serien gelten für die Serie.** Bei Aufgaben mit `seriesId` schreibt ein PATCH von Dauer, Orten und Ignoriert-Marken auch in den Prototyp (wie heute schon `shopId`). Termine: Wirkungsbereich «alle». | Die nächste Aufgabe einer Serie entsteht aus dem Prototyp (`task-series.service.ts`); sonst fragte jedes Vorkommen wieder.                                                                                                                                                                                                                                                                                                                |
+| E14 | **Wieder geöffnete Aufgabe: alter Platz. Reihenfolge per Diktat («ganz nach oben»): später. Orte verwalten: in Einstellungen und aus Besorgen.**                                                                      | Wenig strittig; aus der Liste der offenen Entscheide hierher verschoben.                                                                                                                                                                                                                                                                                                                                                                  |
+
+---
+
+## 5. Datenmodell
+
+Alle neuen Spalten und Tabellen folgen den Regeln des Bestands: `workspace_id` mit
+zusammengesetzten Fremdschlüsseln `(id, workspace_id)`, Papierkorb über `deleted_at`, DATE-Spalten
+über den Typparser 1082. Eine Migration je Paket (Namen vorläufig).
+
+### 5.1 Orte (`shops`), Migration `…-Places`
+
+- NEU `address text NULL` (CHECK Länge ≤ 300).
+- NEU `website_url text NULL` (CHECK `^https?://`, Länge ≤ 2000, wie `procurement_item_shops.url`).
+- `kind` bleibt (`STORE` = vor Ort, `ONLINE` = online).
+- Datenübernahme: `UPDATE shops SET kind = 'ONLINE' WHERE regexp_replace(lower(name), '[^a-z]',
+'', 'g') LIKE 'prepmymeal%' AND deleted_at IS NULL;` (trifft auch «PrepMyMeal.ch» oder «Prep My
+  Meal»). Die Zahl der Treffer kommt ins Protokoll; bei 0 zeigt «Orte» in den Einstellungen einmal
+  den Hinweis «Online-Orte bitte selbst markieren». Kein Raten der Website aus Artikel-Links.
+- `ux_shops_name` (eindeutiger Name je Mandant) bleibt; damit gilt er auch für Orte.
+
+### 5.2 Mögliche Orte einer Aufgabe, Migration `…-TaskPlaces`
+
+NEU `task_places`:
+
+- `task_id uuid`, `shop_id uuid`, `workspace_id uuid`, `created_at`; PK `(task_id, shop_id)`; FKs
+  `(task_id, workspace_id) → tasks ON DELETE CASCADE`, `(shop_id, workspace_id) → shops ON DELETE
+CASCADE`; Index `(workspace_id, shop_id)`.
+- Höchstens 10 Orte je Aufgabe (Prüfung im Dienst).
+- Ein Ort im Papierkorb bleibt im DTO mit `deleted: true` (grau angezeigt, zählt als vorhanden,
+  E12); erst endgültiges Löschen entfernt die Zeile.
+- Anzeige-Reihenfolge: Gang-Ort zuerst, dann nach Name.
+
+`tasks.shop_id` (Gang-Ort) bleibt unverändert, **keine** Datenübernahme in `task_places`. Bestehende
+Aufgaben mit `shop_id` bleiben Gänge (offener Entscheid 3). Im Formular einer solchen Aufgabe gibt
+es «Kein Gang mehr»: verschiebt den Ort nach `task_places` und leert `shop_id`.
+
+Betroffener Code (zusätzlich zu den Gang-Abfragen, die unverändert bleiben):
+
+- Backend: `tasks.service.ts` (Filter `placeId` über `task_places` **oder** `shop_id`,
+  `withShopNames` → `withPlaces`, Aktivität mit Listen-Diff statt Einzelwert), `task-mapper.ts`,
+  `task-series.service.ts` (Prototyp), `shops.service.ts` (`openTaskCount`, Ladenmodus),
+  `procurement-read.service.ts` (Ladenmodus «Aufgaben hier»), `trash.service.ts` (Anzeige beim Ort).
+- Frontend: `TaskDialog.vue`, `EntryForm.vue`, `TaskRow.vue`, `TaskCard.vue`,
+  `TodayProcurementCard.vue`, `shopBaskets.ts`, `router/table.ts`, `ShopModeView.vue`.
+
+`TaskPrototype` (`shared/src/recurrence/prototype.ts`): `shopId?` bleibt (Gang-Ort einer
+Gang-Serie); NEU `placeIds?: string[]`, `notNeeded?: string[]`.
+
+### 5.3 Ort eines Termins, Migration `…-EventPlace`
+
+- NEU `events.place_id uuid NULL`, FK `(place_id, workspace_id) → shops ON DELETE SET NULL
+(place_id)` (Spaltenliste wie bei `tasks.shop_id`, nur in der Migration). Kein CHECK.
+- `location text` bleibt und enthält immer den angezeigten Text. Mit `place_id` ist das der Name des
+  Orts; der Dienst setzt ihn beim Speichern und führt ihn nach, wenn der Ort umbenannt wird (Termine
+  **und** Prototypen in `recurrence_series.prototype`, in derselben Transaktion wie das Umbenennen).
+- Ort im Papierkorb: `location` bleibt, der Termin hat weiter einen Ort (E12). Endgültiges Löschen:
+  Die FK setzt `place_id` auf `NULL`, `location` bleibt als freier Ort. Kein Zurückschreiben nötig.
+- `EventPrototype`: NEU `placeId?: string | null`, `notNeeded?: string[]`; `location` wie bisher.
+- Datenübernahme: Stimmt `location` bei einem Termin oder Serienprototyp genau (ohne Gross- und
+  Kleinschreibung, ohne Leerzeichen am Rand) mit einem Ortsnamen überein, wird `place_id` gesetzt
+  und `location` auf die genaue Schreibweise des Orts gebracht. Es entstehen **keine** neuen Orte aus
+  Terminen.
+
+### 5.4 Ignoriert-Marken, Migration `…-NotNeeded`
+
+- NEU `not_needed text[] NOT NULL DEFAULT '{}'` an `tasks`, `events` und `procurement_items`.
+- CHECK je Tabelle: `tasks`: `not_needed <@ ARRAY['DURATION','DEADLINE','PLACE']`; `events` und
+  `procurement_items`: `not_needed <@ ARRAY['PLACE']`.
+- Serien: `TaskPrototype` und `EventPrototype` bekommen `notNeeded?: string[]` (in jsonb gilt kein
+  CHECK; der Dienst prüft). Gerechnete Vorkommen von Terminen lesen die Marke aus dem Prototyp;
+  Ausweichzeilen erben sie beim Anlegen.
+- Regel im Dienst (Aufgaben, Termine, Besorgungen): Wird Dauer, Frist oder Ort gesetzt, fällt die
+  passende Marke weg. Test je Feld.
+- Konstanten in `shared/src/constants.ts`: `COMPLETENESS_FIELDS = ['DURATION','DEADLINE','PLACE']`.
+
+### 5.5 Reihenfolge (`tasks.sort_order`), Migration `…-OwnOrder`
+
+- Die Spalte gibt es (`numeric(20,10)`, Fractional Indexing in `backend/src/common/sort-order.ts`,
+  `sortAfterTaskId` im PATCH).
+- NEU Index `ix_tasks_order (workspace_id, parent_task_id, sort_order, id) WHERE deleted_at IS
+NULL`. Der frühere `ix_tasks_project` ist mit dem Entfernen von `project_id` weggefallen
+  (`1788570000000-RemoveProjects.ts`).
+- **Einmalige Neuverteilung** der obersten Ebene je Mandant: offene Aufgaben zuerst, geordnet nach
+  Priorität (dringend, hoch, mittel, niedrig, keine), dann Frist (leer zuletzt), dann Erstellung;
+  erledigte und abgebrochene dahinter. Abstände 1000. Unteraufgaben behalten ihre Reihenfolge.
+  Als rohes SQL: ohne `updated_at`, ohne Aktivität, ohne Regel-Signale. Die alten Werte werden
+  vorher in `_backup_task_order (task_id, sort_order, priority)` gesichert.
+- `priority` bleibt mit CHECK und Vorgabe `NONE`; nichts schreibt mehr etwas anderes.
+
+### 5.6 Was sich nicht ändert
+
+`procurement_item_shops` (Position, Preis, Link, Gangreihenfolge), `shipments.shop_id` und
+`pickup_shop_id`, `tasks.shop_id` als Gang-Ort, Zeitblöcke, Erinnerungen, Kapazität.
+
+---
+
+## 6. API
+
+### 6.1 Orte (`/api/v1/procurement/shops`, Pfad bleibt)
+
+- `shopSchema` (Vertrag neu auch als `placeSchema` exportiert) + `address`, `websiteUrl`,
+  `openTaskCount` (offene Aufgaben mit diesem Ort als möglichem Ort oder Gang-Ort).
+- `createShopSchema`/`updateShopSchema` + `address`, `websiteUrl`.
+- `GET …/shops/:id/mode` (Ladenmodus): + `tasks: TaskDto[]` (offen, oberste Ebene und
+  Unteraufgaben, mit diesem Ort, ohne den aktuellen Gang; in eigener Reihenfolge). Für einen
+  Online-Ort antwortet der Endpunkt weiter (alte Lesezeichen), die Oberfläche verlinkt ihn aber
+  nicht mehr.
+- `todaySchema.procurement.shopCards`: nur Vor-Ort-Orte; NEU `onlineCards[]` (Ort, Website, offene
+  Artikel) für die Gruppe «Online bestellen».
+
+### 6.2 Aufgaben (`/api/v1/tasks`)
+
+- `taskSchema`: `priority` **entfällt**; NEU `places: {id, name, kind, deleted}[]` (mögliche
+  Orte); `shopId`/`shopName` bleiben für den Gang-Ort; NEU `missing: ('DURATION'|'DEADLINE'|
+'PLACE')[]`, `notNeeded: …[]`.
+- `createTaskSchema`/`updateTaskSchema`: `priority` wird eine Freigabe lang angenommen und **still
+  verworfen** (nur noch für Altgeräte vor dem Neuladen und gespeicherte Diktat-Ergebnisse; das
+  aktuelle Diktat schickt sie ab R1a nicht mehr), danach entfernt. NEU `placeIds: string[]`
+  (ersetzt die Liste ganz), `notNeeded: …[]`. `shopId` behält seine Bedeutung (Gang-Ort); ein
+  altes Gerät kann damit keine möglichen Orte löschen.
+- Bei Aufgaben mit `seriesId` schreibt der PATCH von `estimatedDurationMinutes`, `placeIds`,
+  `notNeeded` und `dueOffsetDays` auch in den Prototyp (E13), wie heute `shopId`
+  (`tasks.service.ts`).
+- `placeIds` und `notNeeded` stehen wie `shopId` **nicht** in `taskWritableFields`
+  (Regelaktionen); Vorlagen bekommen sie gezielt (siehe 8).
+- Umsortieren: bestehendes `sortAfterTaskId` im PATCH (`null` = ganz nach oben). NEU
+  `sortBeforeTaskId` für «ganz nach unten» bzw. «vor diese Aufgabe» in gefilterten Ansichten. Der
+  Server rechnet immer gegen die **aktuellen** Nachbarn in der Datenbank, nicht gegen den Stand des
+  Geräts.
+- **Gemeinsamer Helfer** `placeTask(manager, workspaceId, parentId, after|before)` in
+  `backend/src/common/sort-order.ts`, genutzt von Anlegen, Umsortieren, Board-Verschieben und
+  Serien-Folgeaufgabe:
+  - nimmt zuerst `pg_advisory_xact_lock(hash(workspace_id, parent_task_id))`, damit zwei Geräte
+    nicht denselben Wert bekommen;
+  - liest nur die zwei Nachbarn (`LIMIT 1` je Richtung, über `ix_tasks_order`), nicht die ganze
+    Gruppe;
+  - wirft `orderBetween` `SortOrderExhaustedError` (heute ein 500), verteilt er die
+    Geschwistergruppe in derselben Transaktion neu (rohes SQL, Abstände 1000, ohne `updated_at`,
+    ohne Aktivität und Signale, eine einzige TASK-Echtzeitmeldung) und rechnet nochmals.
+- Überall `ORDER BY sort_order, id`: im Backend und in der optimistischen Sortierung im Frontend.
+  Ein Gleichstand ist damit eindeutig geordnet.
+- `taskFilterSchema`: `priorities` entfällt; `sort` wird `['manual','dueDate','title','createdAt',
+'updatedAt']`, `priority` wird als `manual` gelesen (alte Adressen). NEU `placeId` (findet
+  mögliche Orte und Gang-Ort; `shopId` bleibt eine Freigabe lang als alter Name).
+- Neue Aufgaben: hängen wie heute ans Ende (über den Helfer). Folgeaufgabe einer Serie
+  (`task-series.service.ts`, heute `MAX + 1000` über alle Aufgaben, auch Unteraufgaben und
+  gelöschte): NEU übernimmt sie den Wert der erledigten Vorgängerin, und die Vorgängerin bekommt
+  einen Platz am Ende ihrer Gruppe. Das halbiert keine Lücke und braucht keine Neuverteilung.
+
+### 6.3 Termine (`/api/v1/events`)
+
+- `eventSchema` + `placeId`, `placeDeleted`; `location` bleibt (immer der angezeigte Text). +
+  `missing`, `notNeeded`.
+- `create`/`update`: mit `placeId` setzt der Server `location` auf den Ortsnamen (ein mitgeschicktes
+  `location` wird überschrieben); `location` allein = freier Ort, `place_id` wird geleert. +
+  `notNeeded`. Serien: wie die übrigen Felder über den gewählten Wirkungsbereich.
+- Umbenennen eines Orts führt `location` aller verknüpften Termine und Prototypen nach (5.3).
+
+### 6.4 Besorgungen
+
+- `procurementItemSchema` + `missing`, `notNeeded`; `create`/`update` + `notNeeded`.
+
+### 6.5 Vervollständigen (neu, `/api/v1/completeness`)
+
+- `GET /completeness/summary` → `{ count, tasks, events, items }` (Einträge, nicht Angaben). Drei
+  Zählabfragen mit Joins (Status-Kategorie, `task_places`, Sendungszustand, Serienende). Ein
+  Teilindex hilft nur bei den festen Bedingungen (`deleted_at IS NULL`); für einen Mandanten mit
+  wenigen tausend Zeilen ist das schnell genug. Gemessen wird im Test mit 5'000 Aufgaben.
+- `GET /completeness/queue?limit=50&exclude=…` → Liste `{ entityType, id, title, kind, missing[],
+context }` in der Durchgangsreihenfolge (2.3). `exclude` sind die auf dem Gerät übersprungenen
+  Schlüssel; sie kommen am Ende der Liste, nicht innerhalb der ersten 50. Für Terminserien und
+  Aufgabenserien ein Eintrag je Serie (`seriesId`), nicht je Vorkommen.
+- Antworten gehen über die **bestehenden** PATCH-Endpunkte (Aufgabe, Termin mit Wirkungsbereich
+  «alle», Artikel); «Ignorieren» ist ein PATCH mit `notNeeded`. Kein eigener Schreibweg, damit
+  Regeln, Aktivität, Echtzeit und Rückgängig wie gewohnt wirken.
+- Neu laden der Zahl (gedrosselt, 2 s): bei Echtzeitmeldungen `TASK`, `EVENT`, `PROCUREMENT_ITEM`,
+  `SHOP` und `SHIPMENT`; beim Zurückkehren ins Fenster; alle 15 Minuten und kurz nach Mitternacht
+  (zeitabhängige Wechsel wie «Termin ist vorbei» lösen keine Meldung aus).
+
+### 6.6 Was als fehlend zählt (eine reine Funktion in `shared/src/completeness/`)
+
+`missingFields(entry, now)` rechnet die Regel für das DTO im Frontend (Formularzeile) und dient im
+Backend als Vorlage für die SQL-Bedingung; ein Vergleichstest prüft beide auf denselben Fällen,
+**ausdrücklich auch mit Serien, Ausweichzeilen und Orten im Papierkorb**.
+
+- **Aufgabe** (Status nicht DONE/CANCELLED, nicht gelöscht, **nur oberste Ebene**):
+  - DURATION wenn `estimatedDurationMinutes` leer;
+  - DEADLINE wenn `latestEndAt` leer (bei Serienaufgaben: wenn der Prototyp kein `dueOffsetDays`
+    hat);
+  - PLACE wenn weder Gang-Ort noch mögliche Orte (Orte im Papierkorb zählen als vorhanden);
+  - jeweils ausser in `not_needed`. Eine Serie zählt einmal (über ihr offenes Vorkommen).
+- **Termin** (nicht gelöscht, Ende in der Zukunft, `busy = true`, nicht ganztägig, kein
+  Lieferfenster einer Sendung): PLACE wenn `location` leer. Serien einmal über den Prototyp, nur
+  solange `recurrence_series.ends_at IS NULL OR ends_at > now()`. Ausweichzeilen zählen nicht
+  einzeln; sie erben den Ort ihrer Serie oder haben einen eigenen.
+- **Besorgung** (Zustand OPEN, also nicht besorgt, nicht unterwegs, nicht im Papierkorb): PLACE wenn
+  keine Orte.
+
+Hinweis zu Terminen: `busy = false` («Belegt keine Zeit») setzt man von Hand nur bewusst; ein von
+Hand erfasster «Geburtstag Nina» ist ganztägig, aber `busy = true`. Deshalb nimmt die Regel
+**ganztägige** Termine aus (offener Entscheid 7); sonst wären Geburtstage Lärm.
+
+---
+
+## 7. Oberfläche je Bereich und Gerät
+
+### 7.1 Aufgaben-Formular (`TaskDialog.vue`, `EntryForm.vue` in «Neu erfassen»)
+
+- Feld «Priorität» weg. An seine Stelle tritt **«Orte»**: Marken der gewählten Orte mit ×, daneben
+  «+ Ort» (Auswahl mit Suche, zuletzt benutzte zuerst, «+ Neuer Ort» mit Name und Art). Das
+  bisherige Feld «Laden» unten im Dialog entfällt.
+- Bei einem Gang steht stattdessen fest «Gang zu Coop» (ohne ×), daneben klein «Kein Gang mehr»
+  (5.2). Weitere mögliche Orte sind bei einem Gang gesperrt.
+- Unten, über «Beschreibung», die graue Zeile «Fehlt noch: Dauer · Frist» (nur bei bestehenden
+  Aufgaben) bzw. «Nicht nötig: Ort ×».
+- Handy: dieselben Felder untereinander; die Ortsauswahl als eigene Seite (Vollbild) mit grossen
+  Zeilen.
+
+### 7.2 Liste (`ListView.vue`, `TaskRow.vue`, `TaskFilterBar.vue`)
+
+- Sortierung: «Eigene Reihenfolge» (Standard, `?sort=manual` fällt aus der Adresse), «Nach Frist»,
+  «Nach Titel», «Nach Erstellung». «Nach Priorität» und «Manuell» entfallen.
+- Zeile: Prioritätsmarke weg; neu ein kleines Ortssymbol mit dem ersten Ortsnamen («Waschstrasse
+  Hinwil +1»), auf dem Handy nur das Symbol. Online-Orte mit Weltkugel; ein Tipp darauf öffnet die
+  Website.
+- Computer: Griff links beim Darüberfahren; Ziehen mit Zeigerereignissen über eine neue
+  Listenvariante von `useCardDrag` (Ziel ist eine Lücke zwischen Zeilen statt einer Spalte); eine
+  Linie zeigt die Einfügestelle. Alt + ↑/↓ auf der fokussierten Zeile.
+- Handy: Gedrückthalten 250 ms (wie `HOLD_MS` im Board) hebt die Zeile an; ein kurzes Rütteln
+  (Vibration, wo verfügbar) bestätigt. Am oberen und unteren Rand scrollt die Liste mit. Menü ⋯ mit
+  «Ganz nach oben / Eins hoch / Eins runter / Ganz nach unten»; «Eins hoch» meint die sichtbare
+  Nachbarin.
+- Nach Schlagwort gruppiert (nur wenn Tags eingeschaltet sind): Ziehen nur innerhalb einer Gruppe.
+- Das Verschieben wirkt sofort (optimistisch) und geht dann an den Server; scheitert es, springt die
+  Zeile zurück mit «Das Verschieben hat nicht geklappt».
+
+### 7.3 Board (`BoardView.vue`, `TaskCard.vue`)
+
+- Karten je Spalte in eigener Reihenfolge; Prioritätsmarke weg.
+- Ziehen innerhalb der Spalte ordnet um; in eine andere Spalte ändert Status **und** Platz (ein
+  PATCH mit `statusId` und `sortAfterTaskId`).
+
+### 7.4 Kalender und «Zu planen» (`PlanningPanel.vue`)
+
+- Prioritätsmarke weg (auch in `calendar.service.ts` und dem Vertrag `shared/src/contracts/
+events.ts`, Feld `priority` der Kalenderaufgaben). «Zu planen» bleibt nach Frist geordnet (dort
+  geht es ums Wann), bei gleicher Frist in eigener Reihenfolge.
+
+### 7.5 Aktuell (`TodayView.vue`)
+
+- Aufgaben bleiben nach Kalendertag geordnet, innerhalb eines Tages in eigener Reihenfolge.
+- Zuoberst höchstens die dezente Zeile «n Einträge unvollständig» (2.3), nie auf dem Computer
+  (dort steht die Zahl in der Seitenleiste).
+
+### 7.6 Besorgen (`ShoppingList.vue`, `ShopPicker.vue`, `ShopModeView.vue`, `ShopsDialog.vue`)
+
+- Wörter: «Laden» → «Ort» in allen Texten («Ich bin bei …» bleibt). Die Gruppenköpfe tragen den
+  Ortsnamen.
+- Gruppe **«Online bestellen»** nach den Vor-Ort-Gruppen: je Online-Ort eine Untergruppe mit Knopf
+  «Website» (Link des Artikels an diesem Ort, sonst Website des Orts) und «Bestellt bei …». Nur
+  Besorgungen, keine Aufgaben.
+- `ShopPicker` («Ich bin bei …»): nur Vor-Ort-Orte; gezählt werden Artikel, Pakete **und
+  Aufgaben** («Waschstrasse Hinwil · 1 Aufgabe»); auch Orte, die nur Aufgaben haben.
+- Ladenmodus: neuer Abschnitt **«Aufgaben hier»** über den Paketen, mit Haken. Der Haken schliesst
+  die Aufgabe ab (wie in der Liste, mit Rückfrage bei offenen Unteraufgaben); ohne Empfang
+  gesperrt, wie die Pakete.
+- `ShopsDialog` wird «Orte verwalten» mit Art, Adresse, Website, übliche Dauer; Adresse mit «In
+  Karten öffnen» (Link `https://maps.apple.com/?q=…` auf Apple-Geräten, sonst Google Maps).
+- `ShopSelect` (Händler, Abholort): Abholort und Abgabeort zeigen nur Vor-Ort-Orte (E11).
+
+### 7.7 Termin-Formular (`EventDialog.vue`)
+
+- Feld «Ort» als Kombination: Tippen schlägt Orte aus der Liste vor (Symbol Ort bzw. Weltkugel);
+  Wählen setzt `placeId`. Wer weitertippt, ohne zu wählen, hat einen freien Ort. Unter dem Feld bei
+  freiem Text klein «Als Ort speichern», das einen Vor-Ort-Ort anlegt und verknüpft.
+- «Nicht nötig: Ort ×» bzw. «Fehlt noch: Ort» wie bei Aufgaben.
+
+### 7.8 Vervollständigen (neu)
+
+- Route `/vervollstaendigen` (Handy: eigene Seite mit «‹ Zurück»); Computer und Tablet: Fenster in
+  der Mitte, wie «Neu erfassen». Eine Komponente `CompletenessFlow.vue` für beides.
+- Kopf: «Vervollständigen · 3 von 7», «Fertig» schliesst. Ist alles erledigt: «Alles vollständig»
+  und schliessen.
+- Karte: Art und Titel, oben rechts «Eintrag überspringen ›»; darunter, was der Eintrag schon hat
+  (Frist, Orte, Datum), dann die Frage und die Antwortknöpfe; unten links «Überspringen», unten
+  rechts der Ignorieren-Knopf mit dem Wort der Frage (2.3), weit auseinander. Bei Serien klein
+  «Gilt für die ganze Serie».
+- Ein Tipp auf den Titel öffnet das volle Formular des Eintrags; nach dem Speichern geht der
+  Durchgang weiter.
+- Übersprungenes merkt sich das Gerät in `localStorage` (`completeness-skipped`: Schlüssel
+  `Art:id:Angabe` bzw. `Art:id:*` für «Eintrag überspringen», mit Zeitpunkt, 30 Tage) und schickt es
+  als `exclude` an die Warteschlange.
+- Ab Paket V2: Feld «Antwort sagen» (10.4).
+
+### 7.9 Einstellungen
+
+- Neuer Abschnitt **«Orte»** (dieselbe Verwaltung wie 7.6).
+- Kein Schalter für Vervollständigen nötig: Wer die Zahl nie will, ignoriert sie; auf dem Handy
+  bleibt die Zeile mit × weggetippt bis morgen.
+
+---
+
+## 8. Vorlagen, Regeln und Automatisierung
+
+- **Vorlagen** (`templates.service.ts`, `TemplateSettings.vue`, `useTemplates.ts`): Feld
+  «Priorität» weg; `priority` in `withoutDefaults`/`taskToPayload` weg. Neu `placeIds` und
+  `notNeeded` für Aufgabenvorlagen («Auto waschen» mit beiden Waschstrassen; «Coiffeur anrufen» mit
+  «Nicht nötig: Ort»), `placeId` und `notNeeded` für Terminvorlagen. `TemplateSettings` zeigt «Nicht
+  nötig: Ort». Die Nutzlast liegt in `template_items.payload` (nicht in `templates`).
+  Datenübernahme:
+  `UPDATE template_items SET payload = payload - 'priority' WHERE entity_type = 'TASK' AND payload ?
+'priority'` (vorher in die Hilfstabelle gesichert, siehe 11).
+- **Regeln** (`shared/src/automation/fields.ts` Feld und `SIGNAL_FIELDS`, `ActionFieldsEditor.vue`,
+  `useConditionTree.ts`, `useRuleLabels.ts`): `priority` verschwindet aus Bedingungsfeldern,
+  Auslösern und Aktionen. Datenübernahme in der Migration, Fall für Fall:
+  - **Aktionen** (`automation_actions.config`): Den Schlüssel `priority` aus den Feldern von
+    `UPDATE_FIELDS` und `CREATE_TASK` entfernen. Ist eine `UPDATE_FIELDS`-Aktion danach leer, wird
+    sie gelöscht (Positionen nachrücken). Hat eine Regel danach keine Aktion mehr, wird sie
+    **ausgeschaltet**.
+  - **Bedingungen** (`automation_rules.condition_tree`): Regeln mit
+    `jsonb_path_exists(condition_tree, '$.** ? (@.field == "priority")')` werden ausgeschaltet.
+  - **Auslöser** (`trigger_config`, «Feld ändert sich» mit `priority`): ebenso ausgeschaltet.
+  - Ausgeschaltete Regeln tragen in `last_error` «Priorität gibt es nicht mehr; Regel bitte
+    anpassen». Die Migration zählt je Fall und schreibt die Zahlen ins Protokoll.
+  - Migrationstest mit je einer Regel pro Fall (Aktion mit Priorität und anderem Feld, Aktion nur
+    Priorität, einzige Aktion nur Priorität, Bedingung verschachtelt, Auslöser).
+- **Neue Regelfelder:** keine in diesem Entwurf. «Hat Ort», «Ort ist» und «Ort ändert sich» sind
+  später möglich, wenn du sie vermisst.
+- **Serienprototypen** (`recurrence_series.prototype`): `priority` wird nicht mehr gelesen;
+  Datenübernahme `prototype - 'priority'`. `shopId` bleibt (Gang-Ort).
+- **Aktivität:** Alte Einträge zu `priority` bleiben lesbar (`PRIORITY_LABELS` bleibt nur dafür in
+  `useFormat.ts`). Neu protokolliert: mögliche Orte als Listen-Diff («Orte: + Waschstrasse Wetzikon»)
+  und `notNeeded` («Ort: nicht nötig»).
+
+---
+
+## 9. Suche
+
+- Aufgaben werden auch über den Namen ihrer Orte gefunden: `buildFilter` bekommt neben Volltext und
+  Teilwort ein `EXISTS` über `task_places` und `shops.name` (Teilwort) sowie den Gang-Ort. Keine
+  Änderung an der generierten `search_tsv`, weil sie keine Verknüpfungen enthalten kann.
+- Termine: unverändert über `search_tsv`, weil `location` immer den Ortsnamen enthält (E4).
+- Orte selbst erscheinen in der Suche als eigener kleiner Abschnitt «Orte» (Treffer führt bei
+  Vor-Ort-Orten in den Ladenmodus, bei Online-Orten zur Gruppe «Online bestellen»). Klein, aber
+  nötig: sonst findet man einen Ort ohne offenen Artikel nirgends.
+
+---
+
+## 10. Diktat
+
+Grundlage ist der Stand nach `docs/spec-diktat-aendern.md` (Änderungskarten, keine Kurzschrift).
+Der laufende Bau macht die Priorität bei Aufgaben zu einem änderbaren Feld (`shared/src/dictation/
+change.ts`, `target-snapshot.ts`, `dictation-targets.service.ts`, Karte «Priorität: – → dringend»).
+Deshalb wird die Priorität im Diktat **nicht** später, sondern **im selben Paket R1a** entfernt wie
+überall sonst. Sonst gäbe es eine Zwischenzeit, in der die Karte eine Prioritätsänderung anbietet,
+«Übernehmen» Erfolg meldet und der Server den Wert verwirft. Ausserdem kompilierten `change.ts`,
+`convert.ts`, `model-entry.ts` und `contracts/dictation.ts` nicht mehr, sobald `TaskPriority`
+wegfällt.
+
+### 10.1 Priorität weg (Teil von R1a)
+
+- Wire-Schema (`dictation-model-schema.ts`): `priority` entfällt (5 Enum-Werte weniger).
+- Prompt (`dictation-prompt.ts`): Abschnitt «# Priorität» und alle Beispiele mit `priority` weg.
+  «wichtig» und «dringend» sind keine Felder mehr; sie bleiben im Titel nur, wenn sie zum Inhalt
+  gehören.
+- Ändern-Pfad: `priority` aus `change.ts` (Feldliste, Vergleich, Karte), `target-snapshot.ts`,
+  `dictation-targets.service.ts` (Vorher-Wert), Fake-Anthropic und Fixtures.
+- Karten (`DictationDraftCard.vue`, `DictationCardEditor.vue`, `dictation-forms.ts`): Marke
+  «Priorität» weg.
+- Altbestand: Gespeicherte Ergebnisse und Geräte-Entwürfe mit `priority` (bis 24 h bzw. 7 Tage)
+  werden beim Lesen ohne das Feld gelesen. Rückgängig-Daten in `dictation_changes.undo` mit
+  `priority` werden toleriert: Der Wert wird beim Rückgängig übersprungen.
+- Messreihe: Fälle mit Priorität umschreiben (Erwartung ohne Feld). Lauf gegen die API nur mit
+  Lucas Ja.
+
+### 10.2 Orte (Paket D1)
+
+- Wire-Schema: `shop` (Text) wird **`places`** (Liste von Texten) bei TASK, PURCHASE und CHANGE
+  («neuer Ort»). Die Obergrenze von 5 wirkt nur in der Nachprüfung, weil `maxItems` vor dem Senden
+  gestrichen wird. `targetShop` wird `targetPlace`. `location` bleibt für EVENT; bei TASK fällt die
+  bisherige Umleitung «Ort: … in die Beschreibung» weg. `merchant`, `pickupPlace` bleiben
+  (Sendungen), sie lösen gegen dieselbe Ortsliste auf.
+- Grammatik-Grenze: Sie ist **nicht** gegen die API gemessen (`spec-diktat-aendern.md`, Risiko 1).
+  Bekannt ist nur, dass rund 5'900 Zeichen und 13 Objekte gescheitert sind. Listen von Zeichenketten
+  gibt es schon (`tags`, `unsure`); das spricht für eine kleine Wirkung, beweist sie aber nicht.
+  Neu messen (mit Ja).
+- Prompt: «Ladenliste» wird **«Ortsliste»**; jeder Name mit Markierung `(online)` für Online-Orte.
+  Die Liste wächst mit Orten, die nur Aufgaben haben; sie wird auf die 60 zuletzt benutzten Orte
+  begrenzt (nach letzter Verwendung sortiert). Neu für Aufgaben: «Mögliche Orte in places, auch
+  mehrere: ‹bei der Waschstrasse Hinwil oder in Wetzikon› = zwei Orte. Ein Ort macht aus einer
+  Aufgabe keinen Termin.» Für Termine: «location ist der gesagte Ort. Steht er in der Ortsliste,
+  schreib ihn genau so.» Die App verknüpft dann `placeId` (genauer Namensvergleich); ein unbekannter
+  Termin-Ort legt **keinen** neuen Ort an.
+- Änderungen: «neuer Ort» bei Aufgaben **fügt hinzu** («das kann ich auch in Wetzikon machen»);
+  «nicht in Wetzikon» **entfernt** diesen Ort (neues Feld `removePlaces`). Bei Besorgungen setzt
+  «neuer Ort» wie heute den Hauptort.
+- Ändern-Pfad: Der Aufgaben-Snapshot (`target-snapshot.ts`) bekommt `places` als Vorher-Wert; die
+  Rückgängig-Daten bekommen die Orte einer Aufgabe analog zu `shopRows` in
+  `dictation-change.service.ts`. Neuprüfung beim Wiederöffnen (`recheck.ts`): «gibt es den Ort noch
+  / gibt es den neuen Ort inzwischen».
+- Karten: Marke «Ort» bei Aufgaben (mehrere); «neuer Ort» wie heute «neuer Laden». Die Art eines
+  neuen Orts ist vor Ort, ausser die KI hat ihn als online erkannt (Hinweis im Prompt: «Website,
+  Onlineshop, bestellen bei»), dann online, gelb markiert.
+- `DictationCommitService`: legt neue Orte vor den Einträgen an (eine Transaktion je Karte, wie heute
+  die Läden), setzt `placeIds` bei Aufgaben, `placeId` und `location` bei Terminen. Diktierte
+  Aufgaben werden nie Gänge.
+- Altbestand: `shop` in gespeicherten Ergebnissen wird als `places: [shop]` gelesen.
+- Reihenfolge («Auto waschen ganz nach oben») versteht das Diktat in diesem Paket **nicht**; die
+  Karte bekommt den Hinweis «Reihenfolge bitte in der Liste ändern». Später möglich.
+- Messreihe: neue Fälle «Aufgabe mit zwei Orten», «Online-Ort», «Termin an bekanntem Ort», «Termin
+  bei Anna (frei)», «Ort hinzufügen», «Ort entfernen». Lauf nur mit Ja.
+
+### 10.3 Antwort per Diktat im Durchgang (Paket V2)
+
+- «Antwort sagen» schickt den Text an den bestehenden Aufteilen-Endpunkt mit dem Zusatz `target:
+{entityType, id}` (neu, optional). Der Server baut daraus eine Änderungskarte **für genau diesen
+  Eintrag** (keine Kandidatensuche, Kandidat ist fest); der Prompt bekommt eine Zeile «Alles
+  Gesagte betrifft den bestehenden Eintrag ‹Auto waschen› (Aufgabe)», aber keine weiteren Daten des
+  Eintrags. So gehen weiterhin keine Eintragslisten an Claude.
+- Nur Angaben zum festen Eintrag werden übernommen. Erkennt die KI weitere Einträge oder Änderungen
+  an anderen, verwirft die App sie und zeigt «Der Rest bitte über Diktat».
+- Die Karte erscheint im Durchgang mit «vorher → nachher» und «Übernehmen»; Rückgängig wie bei jeder
+  Änderung per Diktat. Zählt zum Tageslimit wie ein Diktat.
+- Ohne Empfang: das Feld bleibt mit Text stehen, «Kein Empfang. Später nochmals versuchen.» Kein
+  Nachsenden (anders als beim Diktat), weil der Durchgang ohnehin offen sein muss.
+
+---
+
+## 11. Migration bestehender Daten (Übersicht)
+
+| Was                      | Wie                                                                                                                     | Rückweg                                                                        |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Läden → Orte             | keine Strukturänderung; `address`, `website_url` neu; PrepMyMeal (tolerant) → `ONLINE`, Zahl im Protokoll               | Spalten leer lassen                                                            |
+| Gang-Ort `tasks.shop_id` | bleibt unverändert                                                                                                      | —                                                                              |
+| Mögliche Orte            | Tabelle `task_places` neu, leer                                                                                         | —                                                                              |
+| Termin-Orte              | genauer Namensvergleich → `place_id`, `location` bleibt                                                                 | `place_id` leeren                                                              |
+| Priorität → Reihenfolge  | einmalige Neuverteilung der obersten Ebene (5.5), rohes SQL                                                             | `_backup_task_order` (alter `sort_order` und `priority`) bis A1                |
+| Vorlagen                 | `template_items.payload - 'priority'`                                                                                   | Sicherung in `_backup_priority_payloads` (Quelle, id, alter jsonb-Wert) bis A1 |
+| Serienprototypen         | `prototype - 'priority'`                                                                                                | dieselbe Hilfstabelle                                                          |
+| Regeln mit Priorität     | Schlüssel aus Aktionen, leere Aktionen löschen, Regeln ohne Aktion oder mit Bedingung/Auslöser ausschalten + Fehlertext | dieselbe Hilfstabelle (Regel, Aktion, Bedingung, Auslöser)                     |
+| Ignoriert-Marken         | Spalten neu, leer                                                                                                       | —                                                                              |
+
+Alle Migrationen werden nur in Testcontainern geprüft (Isolation bewiesen); vor dem Ausliefern auf
+dem Produktivserver eine Sicherung (siehe `docs/betrieb.md`).
+
+---
+
+## 12. Auswirkungen auf bestehende Dokumente
+
+Beim Umsetzen nachzuführen (jeweils mit «Hinweis (Datum)» oben, wie bisher):
+
+- `docs/entwurf-beschaffung-sendungen.md`, `docs/spec-besorgen-sendungen.md`: «Laden» heisst jetzt
+  «Ort»; Gang-Ort gegenüber möglichen Orten; Online-Gruppe; Ladenmodus mit Aufgaben.
+- `docs/entwurf-diktat.md`, `docs/spec-diktat.md`, `docs/spec-diktat-aendern.md`: Priorität weg
+  (auch als änderbares Feld), `shop` → `places`, Ort entfernen, Antwort im Durchgang; Feldliste
+  «Aufgabe» ohne Priorität, mit Orten.
+- `docs/spec-erfassen.md`, `docs/spec-plus-neu.md`: Formular Aufgabe ohne Priorität, mit Orten.
+- `docs/spec-terminliste.md`: Ortsanzeige (Name des Orts oder freier Text).
+- `README.md` (Funktionsübersicht).
+
+---
+
+## 13. Pakete, Reihenfolge, Aufwand
+
+Alle Pakete beginnen erst nach dem Commit des Baus «Ändern per Diktat». Jedes Paket kann allein
+ausgeliefert werden. Die Aufwände rechnen Tests mit ein: `priority` steht heute in 39 Testdateien
+(14 API-Specs), dazu `schema.d.ts` neu erzeugen, Fixtures der Messreihe, `entwurf.ts` und
+`messreihe.ts`.
+
+| Paket                                              | Inhalt                                                                                                                                                                                                                                                                                             | Aufwand  |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| **R0** Vorarbeit Reihenfolge                       | Index `ix_tasks_order`, Helfer mit Sperre und Neuverteilung, `ORDER BY sort_order, id`, `sortBeforeTaskId`, Serien-Folgeaufgabe auf Platz der Vorgängerin (Test auch mit Unteraufgaben und gelöschten); API-Tests                                                                                  | 1 Tag    |
+| **R1a** Priorität weg                              | Migration (Neuverteilung, Vorlagen, Regeln, Prototypen, Sicherungen), Verträge, Kalender-Vertrag und -Abfrage, Filter/Sortierung, Formulare, Zeile/Karte/Panel, **Diktat** (Schema, Prompt, Karten, `change.ts`, `target-snapshot.ts`, Ziele, Fake, Altbestand)                                    | 3.5 Tage |
+| **R1b** Ziehen und Menü                            | Ziehen in der Liste (Computer, Handy), Board-Umsortieren, Menü hoch/runter, Alt + ↑/↓; Prüfung auf dem iPhone                                                                                                                                                                                      | 3 Tage   |
+| **O1** Orte                                        | Spalten `address`, `website_url`, PrepMyMeal, Einstellungen «Orte», Texte «Ort», Gruppe «Online bestellen», «Ich bin bei …» nur vor Ort, Abholort-Filter, Warnung beim Wechsel auf online                                                                                                          | 3 Tage   |
+| **O2** Orte an Aufgaben                            | `task_places`, Verträge, Prototyp, Formular «Orte» und «Kein Gang mehr», Zeile, Ladenmodus «Aufgaben hier», «Ich bin bei …» mit Aufgaben, Filter, Aktivität mit Listen-Diff, Suche                                                                                                                 | 3.5 Tage |
+| **O3** Orte an Terminen                            | `place_id`, `location` nachführen (auch Prototypen), Kombi-Feld, Serien, Datenübernahme, Vorlagen                                                                                                                                                                                                  | 2 Tage   |
+| **V1** Vervollständigen                            | `not_needed` mit Löschregel, `missingFields` (shared) mit Vergleichstest, `summary`/`queue` mit `exclude`, Serien-Rückschreiben in den Prototyp, Seitenleiste/Mehr/Aktuell-Zeile, Durchgang mit schnellen Antworten und «Eintrag überspringen», Formularzeilen, Vorlagen mit `notNeeded`, Neuladen | 5.5 Tage |
+| **D1** Diktat Orte                                 | `places`/`removePlaces`, Prompt, Ortsliste begrenzt, Karten, Snapshot und Rückgängig der Orte, Commit, Neuprüfung, Altbestand, Messreihe (Lauf nur mit Ja)                                                                                                                                         | 3.5 Tage |
+| **V2** Antwort sagen                               | `target` im Aufteilen-Endpunkt, Prompt-Zeile, Verwerfen des Rests, Karte im Durchgang                                                                                                                                                                                                              | 2.5 Tage |
+| **A1** Aufräumen (frühestens eine Freigabe später) | Prüfliste per `grep -r priority` (auch Rückgängig-Daten und Fixtures), `tasks.priority`, Hilfstabellen, Alt-Felder im Vertrag entfernen                                                                                                                                                            | 1 Tag    |
+
+Summe etwa **28 Tage** (erste Fassung: 17.5; zu optimistisch). Reihenfolge: R0 → R1a → R1b → O1 →
+O2 → O3 → V1 → D1 → V2 → A1. V1 setzt O2 und O3 voraus (sonst fehlt der Ort, nach dem gefragt
+wird); V2 setzt D1 voraus. R1b und O1 sind voneinander unabhängig.
+
+---
+
+## 14. Risiken
+
+1. **Laufender Diktat-Bau.** Er ändert auch Aufgaben-, Termin-, Besorgen- und Papierkorb-Dienste und
+   viele Formulare. Deshalb beginnt **kein** Paket vor seinem Commit; danach ist R1a konfliktfrei.
+2. **Ziehen auf dem iPhone (PWA).** Gedrückthalten löst in Safari gern Textauswahl oder das
+   Kontextmenü aus. `useCardDrag` löst das für das Board (`touch-action: none`, Haltezeit); in einer
+   langen, scrollenden Liste ist es heikler (Scrollen gegen Ziehen). Deshalb das Menü
+   «hoch/runter» als sicherer Weg; im Browser auf dem Gerät prüfen.
+3. **Gefilterte Ansichten:** «hinter die sichtbare Vorgängerin» kann eine Aufgabe zwischen
+   ausgeblendete schieben. Gewollt und einfach erklärbar, kann aber überraschen.
+4. **Erschöpfte Lücken** sind heute ein 500. Sie entstehen durch wiederholtes Einfügen in dieselbe
+   Lücke (etwa abwechselndes «Eins hoch / Eins runter» desselben Paars), realistisch nach etwa
+   30 Mal; «Ganz nach oben» allein erschöpft nie. Dazu können zwei Geräte gleichzeitig denselben
+   Wert bekommen. R0 behebt beides (Neuverteilung, Sperre, Zweitschlüssel) vor allem anderen.
+5. **Regeln mit Priorität** werden angepasst oder ausgeschaltet. Bei dir vermutlich wenige; die
+   Migration nennt die Zahlen, und die Sicherung bleibt bis A1.
+6. **Gänge:** Bestehende Aufgaben, bei denen du von Hand einen Laden gesetzt hast, bleiben Gänge
+   (Pakete hängen sich an). Wer das nicht will, tippt «Kein Gang mehr». Tests für beide Richtungen.
+7. **Lärm der Anzeige.** Viele bestehende Aufgaben haben weder Dauer noch Frist noch Ort; am ersten
+   Tag kann die Zahl hoch sein (geschätzt: fast alle offenen Aufgaben). Abhilfe: Ignorieren und
+   «Eintrag überspringen» gehen schnell, und die Zahl ist grau und ruhig.
+8. **Kosten der Zählung.** Die Bedingungen brauchen Joins und Zeitvergleiche; zeitabhängige Wechsel
+   sieht die Zahl erst beim nächsten Neuladen (Fokus, 15 Minuten). Für einen Mandanten unkritisch,
+   im Test gemessen.
+9. **Grammatik-Grenze des Diktats:** ungemessen; `places` als Liste ist neu; erst ein Aufruf beweist
+   es (mit Ja).
+10. **Altgeräte:** Ein Frontend vor dem Neuladen schickt `priority` und `shopId`; der Server nimmt
+    beides an (`priority` verwerfen, `shopId` wie bisher als Gang-Ort). Der Hinweis «Neue Version
+    verfügbar» deckt den Rest.
+
+---
+
+## 15. Offene Entscheide (für Luca)
+
+Je eine Frage mit Empfehlung. Ohne Antwort gilt die Empfehlung.
+
+1. **Termin-Ort: Liste, Freitext oder beides?** — Empfehlung: **beides in einem Feld** (Vorschläge
+   aus der Liste, sonst freier Text; «Als Ort speichern» auf Wunsch).
+2. **Priorität im Diktat:** (a) gleichzeitig mit allem anderen entfernen, dafür erst nach dem
+   Diktat-Ändern-Bau beginnen; (b) im Diktat bis später stehen lassen (Karte zeigt Änderungen, die
+   nicht wirken). — Empfehlung: **(a)**.
+3. **Wird eine Aufgabe mit einem Ort zum Einkaufsgang, an den sich Pakete hängen?** (a) Nein, nur
+   Gänge aus «Einkauf planen»/Wocheneinkauf; bestehende Aufgaben mit Laden bleiben Gänge, lösbar per
+   «Kein Gang mehr»; (b) bestehende Aufgaben mit Laden werden alle zu möglichen Orten (auch echte
+   Gänge verlieren das Anhängen). — Empfehlung: **(a)**.
+4. **Antworten bei Serienaufgaben:** (a) gelten für die ganze Serie; (b) nur für dieses Vorkommen
+   (die nächste fragt wieder). Frist einer Serie als «x Tage nach Beginn». — Empfehlung: **(a)**.
+5. **Bisherige Prioritäten in die Reihenfolge übertragen?** (a) ja, einmalig (dringend und hoch nach
+   oben); (b) nein, Reihenfolge der Erstellung. — Empfehlung: **(a)**; es geht nichts verloren.
+6. **«Eigene Reihenfolge» als Standard in Liste und Board?** — Empfehlung: **ja**.
+7. **Welche Termine zählen beim fehlenden Ort?** Nicht: vergangene, «Belegt keine Zeit»,
+   Lieferfenster; Serien einmal und nur mit künftigem Vorkommen. Dazu: **ganztägige ausnehmen?**
+   (a) ja (Geburtstage wären sonst Lärm); (b) nein (Ferien mit Ort). — Empfehlung: **(a)**.
+8. **Beschriftung fürs Ignorieren:** (a) je Frage eigenes Wort («Dauer egal», «Keine Frist», «Kein
+   bestimmter Ort»), darunter «nicht mehr fragen»; (b) überall «Braucht es nicht». — Empfehlung:
+   **(a)**.
+9. **Zählt die Anzeige ab dem ersten Tag alle bestehenden Einträge?** (a) ja, grau und ruhig; (b)
+   nur ab Einführung angelegte oder geänderte. — Empfehlung: **(a)**; (b) widerspräche «alles
+   vollständig halten».
+10. **Reihenfolge im Durchgang bei Aufgaben:** (a) zuerst die der letzten 7 Tage, dann deine
+    Reihenfolge; (b) streng deine Reihenfolge (die neuesten kämen zuletzt). — Empfehlung: **(a)**.
+11. **Antwort per Diktat im Durchgang** (zählt zum Tageslimit): (a) ja, als eigenes Paket nach dem
+    Diktat-Umbau; (b) weglassen, nur Knöpfe. — Empfehlung: **(a)**.
+12. **Ort per Diktat-Änderung bei Aufgaben:** (a) «auch in Wetzikon» fügt hinzu, «nicht in Wetzikon»
+    entfernt; (b) jeder genannte Ort ersetzt die Liste. — Empfehlung: **(a)** (Besorgung: Hauptort
+    ersetzen wie heute).
+13. **Unteraufgaben in «Vervollständigen»?** — Empfehlung: **nein**, nur oberste Aufgaben zählen.
+14. **Reihenfolge bei mehreren Personen im Mandanten:** (a) eine gemeinsame; (b) je Person eine
+    eigene (deutlich mehr Aufwand). — Empfehlung: **(a)**, solange du allein bist.
+
+## 16. Festgelegt (14.12.2026)
+
+Luca hat die offenen Entscheide abgegeben: «Bei den offenen Entscheidungen kannst du das nehmen, was am sinnvollsten erscheint, ausser etwas ist doch eher unklar, dann stelle eine Rückfrage.» Festgelegt ist daher jeweils die Empfehlung aus Abschnitt 15:
+
+1. Ort bei Terminen: Liste und freier Text in einem Feld.
+2. Priorität verschwindet auch im Diktat, im selben Paket; alles beginnt erst nach dem Commit von «Ändern per Diktat».
+3. Eine Aufgabe mit Ort wird kein Einkaufsgang; bestehende Gänge bleiben Gänge («Kein Gang mehr» löst sie).
+4. Antworten bei Serienaufgaben gelten für die ganze Serie (Frist als «x Tage nach Beginn»).
+5. Bestehende Prioritäten werden einmalig in die Reihenfolge übertragen.
+6. «Eigene Reihenfolge» ist Standard.
+7. Ganztägige Termine zählen beim fehlenden Ort nicht.
+8. Je Frage eigene Wörter fürs Ignorieren, darunter «nicht mehr fragen».
+9. Die Anzeige zählt ab dem ersten Tag alle bestehenden Einträge.
+10. Durchgang: zuerst Einträge der letzten 7 Tage, dann die eigene Reihenfolge.
+11. «Antwort sagen» kommt als eigenes Paket (V2) und zählt zum Tageslimit.
+12. Ort per Diktat bei Aufgaben: hinzufügen bzw. entfernen.
+13. Unteraufgaben zählen in «Vervollständigen» nicht.
+14. Eine gemeinsame Reihenfolge je Mandant.

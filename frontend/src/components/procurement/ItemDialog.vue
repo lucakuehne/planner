@@ -102,25 +102,6 @@ const error = ref('')
 const fieldErrors = ref<Record<string, string>>({})
 const initialized = ref(false)
 
-/**
- * Der Stand direkt nach dem Befüllen, für `isDirty()` («Weniger Felder» im
- * Erfassen fragt nur nach, wenn sich etwas geändert hat). Ohne die Schlüssel
- * der Zeilen: die zählen nur fürs Rendern.
- */
-let cleanSnapshot = ''
-function snapshot(): string {
-  return JSON.stringify([
-    name.value,
-    quantity.value,
-    note.value,
-    neededBy.value,
-    rows.value.map(({ shopId, price, url }) => [shopId, price, url]),
-  ])
-}
-function markClean(): void {
-  cleanSnapshot = snapshot()
-}
-
 function row(input: Partial<Omit<ShopRow, 'key'>> = {}): ShopRow {
   rowKey += 1
   return { key: rowKey, shopId: null, price: '', url: '', ...input }
@@ -145,7 +126,6 @@ function fillFrom(source: {
     }),
   )
   initialized.value = true
-  markClean()
 }
 
 /** Entwurfsmodus: Läden als Werte der Auswahl (`new:<Name>` für neue). */
@@ -157,7 +137,6 @@ function fillFromDictation(draft: DictationItemDraft): void {
   neededBy.value = form.neededBy
   rows.value = form.shops.map((shopId) => row({ shopId }))
   initialized.value = true
-  markClean()
 }
 
 watch(
@@ -265,7 +244,6 @@ function adoptDraft(): void {
 defineExpose({
   entryTitle: (): string => name.value,
   isSaving: (): boolean => saving.value,
-  isDirty: (): boolean => initialized.value && snapshot() !== cleanSnapshot,
 })
 
 async function save(): Promise<void> {

@@ -8,8 +8,8 @@ import ShoppingList from '@/components/procurement/ShoppingList.vue'
  * Besorgen: die Einkaufsliste und die Sendungen.
  *
  * Eine Ansicht mit zwei Reitern unter **einer** Route (`besorgen`): die Shell
- * hängt sie beim Wechsel nicht neu ein, und was im Erfassungsfeld steht,
- * bleibt stehen. Die Liste bleibt dafür eingehängt (`v-show`), samt
+ * hängt sie beim Wechsel nicht neu ein. Die Liste bleibt dafür eingehängt
+ * (`v-show`), samt
  * aufgeklapptem «Besorgt» und Auswahl; die Sendungen laden erst, wenn man
  * hinschaut — ihr Zustand steht ohnehin in der Adresse (`?status=`).
  *

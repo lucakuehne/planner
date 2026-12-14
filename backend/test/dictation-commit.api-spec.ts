@@ -166,13 +166,14 @@ describe('Eintrag für Eintrag', () => {
       createdShopIds: [],
       error: { code: 'INVALID', path: 'endTime' },
     })
-    // Änderungswünsche legen nie etwas an (Entscheid 23: Rückmeldung statt neuer Eintrag).
+    // Alte Hinweiskarten (Entscheid 23, abgelöst) legen nie etwas an und ändern nichts.
     expect(results[2]).toMatchObject({
       id: null,
       error: {
         code: 'INVALID',
         path: 'kind',
-        message: 'Bestehende Einträge lassen sich per Diktat nicht verschieben oder ändern.',
+        message:
+          'Diese alte Hinweiskarte ändert nichts. Bitte das Diktat neu aufteilen oder im Planer ändern.',
       },
     })
     expect(results[3]).toMatchObject({ id: null, error: { code: 'INVALID', path: 'kind' } })
@@ -335,6 +336,8 @@ describe('Idempotenz', () => {
       kind: null,
       id: null,
       createdShopIds: [],
+      noop: false,
+      undoable: false,
       error: {
         code: 'ENTRY_TAKEN',
         message: 'Diese Karte lässt sich nicht speichern.',

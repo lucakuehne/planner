@@ -1,5 +1,9 @@
 # Besorgen & Sendungen — Entwurf
 
+> **Hinweis (14.12.2026):** Die Kurzschrift («Milch 2l @coop bis fr») ist entfallen, im Erfassen wie
+> auf der Besorgen-Seite (`docs/spec-diktat-aendern.md`, Paket K). Erfasst wird über das volle
+> Formular oder per Diktat.
+
 ## Besorgen & Sendungen: im Planer eingeplant, kein eigenes Modul
 
 **Die Idee.** Die Einkaufsliste bleibt so, wie sie entworfen war. Neu ist nur ein Begriff, die **Sendung**. Eingeplant wird alles mit dem, was der Planer schon kann. Dafür gilt eine Regel:

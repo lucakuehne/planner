@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common'
 import {
+  EMPTY_CHANGE_VALUES,
   draftToCreateRequest,
   type DictationCommittableDraft,
   type DictationCreateRequest,
@@ -14,6 +15,7 @@ import {
 import { QueryFailedError } from 'typeorm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Scope } from '../common/access-scope.service'
+import { DictationChangeFailure } from './dictation-change.service'
 import {
   DictationCommitFailure,
   DictationCommitService,
@@ -282,6 +284,10 @@ function setup(role: 'OWNER' | 'VIEWER' = 'OWNER') {
       })),
     },
     shipments: { createWithin: vi.fn(async () => ({ shipmentId: newId('4000') })) },
+    changes: {
+      write: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+      stored: vi.fn(async () => null),
+    },
     shops: {
       createWithin: vi.fn(async (_ctx: unknown, _wc: unknown, request: { name: string }) => {
         const shop = { id: newId('5000'), workspace_id: WS, name: request.name }
@@ -299,6 +305,7 @@ function setup(role: 'OWNER' | 'VIEWER' = 'OWNER') {
     deps.shops as never,
     deps.items as never,
     deps.shipments as never,
+    deps.changes as never,
     { now: () => NOW, sleep: async () => undefined },
   )
   return { db, deps, service }
@@ -428,7 +435,7 @@ describe('DictationCommitService.commit', () => {
       [ENTRY_B, 'FAILED', 'INVALID', 'kind'],
       [ENTRY_C, 'CREATED', undefined, undefined],
     ])
-    expect(response.results[0]!.error!.message).toContain('nicht verschieben oder ändern')
+    expect(response.results[0]!.error!.message).toContain('alte Hinweiskarte')
     expect(response.results[1]!.error!.message).toBe('Art wählen')
     expect(db.transactions).toBe(1)
     expect(deps.tasks.createWithin).toHaveBeenCalledTimes(1)
@@ -508,6 +515,8 @@ describe('DictationCommitService.commit', () => {
       kind: null,
       id: null,
       createdShopIds: [],
+      noop: false,
+      undoable: false,
       error: {
         code: 'ENTRY_TAKEN',
         message: 'Diese Karte lässt sich nicht speichern.',
@@ -619,5 +628,107 @@ describe('DictationCommitService.commit', () => {
     expect(line).toContain('TASK')
     expect(line).toContain('TypeError')
     expect(line).not.toContain('Steuer')
+  })
+})
+
+// ── Änderungskarten (`docs/spec-diktat-aendern.md`, 11) ──────────────────────
+
+describe('commitErrorOf: Änderungen', () => {
+  it('OPEN_SUBTASKS bekommt die handlungsleitende Meldung', () => {
+    const error = new ConflictException({
+      message: 'Diese Aufgabe hat 2 offene Unteraufgaben.',
+      code: 'OPEN_SUBTASKS',
+    })
+    expect(commitErrorOf(error)).toEqual({
+      code: 'OPEN_SUBTASKS',
+      message: 'Die Aufgabe hat noch offene Unteraufgaben. Bitte in der Aufgabe abschliessen.',
+      path: 'op',
+    })
+  })
+
+  it('DictationChangeFailure mit Code und Feld der Karte', () => {
+    expect(commitErrorOf(new DictationChangeFailure('TARGET_GONE', 'weg', 'target'))).toEqual({
+      code: 'TARGET_GONE',
+      message: 'weg',
+      path: 'target',
+    })
+  })
+})
+
+describe('DictationCommitService.commit: Vorprüfung der Änderungskarten', () => {
+  const before = {
+    kind: 'EVENT' as const,
+    title: 'Physio',
+    allDay: false,
+    date: '2026-12-03',
+    endDate: null,
+    startTime: '14:00',
+    endTime: '15:00',
+    location: null,
+    status: 'PLANNED' as const,
+    seriesId: null,
+    deliveryWindow: false,
+  }
+  const candidate = {
+    entityKind: 'EVENT' as const,
+    entityId: '44444444-4444-4444-8444-444444444444',
+    label: 'Termin Physio',
+    score: 1,
+    before,
+  }
+  const change = (partial: Record<string, unknown>) => ({
+    kind: 'CHANGE',
+    title: 'Physio',
+    fragment: 'erfunden',
+    flags: [],
+    hints: [],
+    duplicate: null,
+    op: 'UPDATE',
+    targetKind: 'EVENT',
+    query: { title: 'Physio', day: null, dayFlexible: false, time: null, shop: null },
+    candidates: [candidate],
+    targetState: 'FOUND',
+    targetId: candidate.entityId,
+    changes: { ...EMPTY_CHANGE_VALUES, date: '2026-12-07' },
+    ...partial,
+  })
+
+  it('ohne Wahl, ohne Operation, rote Marke → FAILED INVALID mit Feld, ohne Transaktion', async () => {
+    const { service, db, deps } = setup()
+    const response = await service.commit(
+      ctx,
+      body(
+        { entryId: ENTRY_A, draft: change({ targetId: null, targetState: 'AMBIGUOUS' }) },
+        { entryId: ENTRY_B, draft: change({ op: null }) },
+        {
+          entryId: ENTRY_C,
+          draft: change({ changes: { ...EMPTY_CHANGE_VALUES, date: '2026-12-03' } }),
+        },
+      ),
+    )
+    expect(response.results.map((r) => [r.status, r.error?.code, r.error?.path])).toEqual([
+      ['FAILED', 'INVALID', 'target'],
+      ['FAILED', 'INVALID', 'op'],
+      ['FAILED', 'INVALID', 'card'],
+    ])
+    expect(db.transactions).toBe(0)
+    expect(deps.changes.write).not.toHaveBeenCalled()
+  })
+
+  it('gültige Änderung geht an den Änderungsdienst', async () => {
+    const { service, deps } = setup()
+    deps.changes.write.mockResolvedValue({
+      entryId: ENTRY_A,
+      status: 'CHANGED',
+      kind: 'EVENT',
+      id: candidate.entityId,
+      createdShopIds: [],
+      noop: false,
+      undoable: true,
+      error: null,
+    })
+    const response = await service.commit(ctx, body({ entryId: ENTRY_A, draft: change({}) }))
+    expect(response.results[0]).toMatchObject({ status: 'CHANGED', undoable: true })
+    expect(deps.changes.write).toHaveBeenCalledTimes(1)
   })
 })

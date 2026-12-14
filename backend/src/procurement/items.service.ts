@@ -259,7 +259,20 @@ export class ItemsService {
     itemId: string,
     request: UpdateProcurementItemRequest,
   ): Promise<ProcurementItemDto> {
-    const workspaceId = await this.changeFeed.inTransaction(async (wc) => {
+    const workspaceId = await this.changeFeed.inTransaction((wc) =>
+      this.updateWithin(ctx, wc, itemId, request),
+    )
+    return this.dto(workspaceId, itemId)
+  }
+
+  /** Ändern in einer bestehenden Transaktion (Diktat) — Verhalten wie `update`. */
+  async updateWithin(
+    ctx: AuthContext,
+    wc: WriteContext,
+    itemId: string,
+    request: UpdateProcurementItemRequest,
+  ): Promise<string> {
+    {
       const manager = wc.manager
       const scope = await this.scopes.forUser(ctx, manager)
       const item = await this.loadItem(scope, itemId, manager, 'write', true)
@@ -304,13 +317,17 @@ export class ItemsService {
         })
       }
       return item.workspaceId
-    })
-    return this.dto(workspaceId, itemId)
+    }
   }
 
   /** In den Papierkorb — Läden und Sendungs-Verknüpfungen bleiben für ein Wiederherstellen. */
   async remove(ctx: AuthContext, itemId: string): Promise<void> {
-    await this.changeFeed.inTransaction(async (wc) => {
+    await this.changeFeed.inTransaction((wc) => this.removeWithin(ctx, wc, itemId))
+  }
+
+  /** In den Papierkorb in einer bestehenden Transaktion (Diktat). */
+  async removeWithin(ctx: AuthContext, wc: WriteContext, itemId: string): Promise<void> {
+    {
       const scope = await this.scopes.forUser(ctx, wc.manager)
       const item = await this.loadItem(scope, itemId, wc.manager, 'write', true)
       await wc.manager.getRepository(ProcurementItem).softDelete({ id: item.id })
@@ -320,7 +337,7 @@ export class ItemsService {
         action: 'deleted',
         workspaceId: item.workspaceId,
       })
-    })
+    }
   }
 
   /**
@@ -335,7 +352,20 @@ export class ItemsService {
     itemId: string,
     request: AcquireItemRequest,
   ): Promise<ProcurementItemDto> {
-    const workspaceId = await this.changeFeed.inTransaction(async (wc) => {
+    const workspaceId = await this.changeFeed.inTransaction((wc) =>
+      this.acquireWithin(ctx, wc, itemId, request),
+    )
+    return this.dto(workspaceId, itemId)
+  }
+
+  /** Abhaken bzw. zurücknehmen in einer bestehenden Transaktion (Diktat). */
+  async acquireWithin(
+    ctx: AuthContext,
+    wc: WriteContext,
+    itemId: string,
+    request: AcquireItemRequest,
+  ): Promise<string> {
+    {
       const manager = wc.manager
       const scope = await this.scopes.forUser(ctx, manager)
       const item = await this.loadItem(scope, itemId, manager, 'write', true)
@@ -353,8 +383,7 @@ export class ItemsService {
         await this.recordSimple(ctx, wc, item, 'unacquired')
       }
       return item.workspaceId
-    })
-    return this.dto(workspaceId, itemId)
+    }
   }
 
   /**

@@ -26,7 +26,11 @@ import { TASK_PRIORITIES } from '../constants.js'
 
 /**
  * `CHANGE`: ein Änderungswunsch an etwas Bestehendem («verschieb den Zahnarzt
- * auf Freitag»). Daraus entsteht kein Eintrag, nur ein Hinweis (Entscheid 23).
+ * auf Freitag»). Die KI beschreibt nur, welcher Eintrag gemeint ist
+ * (`targetKind`, `targetTitle`, `targetDate`, `targetTime`, `targetShop`) und
+ * was sich ändert (`changeOp`, neue Werte in den gewohnten Feldern); den
+ * Eintrag sucht der Server (`docs/spec-diktat-aendern.md`, löst Entscheid 23
+ * ab).
  */
 export const DICTATION_ENTRY_KINDS = [
   'TASK',
@@ -97,7 +101,25 @@ export type DictationTimeBasis = (typeof DICTATION_TIME_BASES)[number]
 export const DICTATION_SHIPMENT_TYPES = ['EXPECTED', 'READY', 'RETURN', 'SEND', 'NONE'] as const
 export type DictationShipmentType = (typeof DICTATION_SHIPMENT_TYPES)[number]
 
-/** Alle Datumsfelder eines Eintrags. */
+/** Nur bei `kind` CHANGE: ändern/verschieben, erledigt, löschen; sonst `NONE`. */
+export const DICTATION_CHANGE_OPS_MODEL = ['UPDATE', 'DONE', 'DELETE', 'NONE'] as const
+export type DictationChangeOpModel = (typeof DICTATION_CHANGE_OPS_MODEL)[number]
+
+/** Art des **bestehenden** Eintrags bei CHANGE; `NONE` = unklar (Suche über alle Arten). */
+export const DICTATION_TARGET_KINDS_MODEL = [
+  'TASK',
+  'EVENT',
+  'PURCHASE',
+  'SHIPMENT',
+  'NONE',
+] as const
+export type DictationTargetKindModel = (typeof DICTATION_TARGET_KINDS_MODEL)[number]
+
+/**
+ * Alle Datumsfelder eines Eintrags. `targetDate` ist das **bisherige** Datum
+ * eines bestehenden Eintrags (nur bei CHANGE, «die Physio am Donnerstag»);
+ * wer über alle Felder läuft, übergeht es bei neuen Einträgen.
+ */
 export const DICTATION_DATE_FIELDS = [
   'dueDate',
   'onDate',
@@ -108,10 +130,12 @@ export const DICTATION_DATE_FIELDS = [
   'expectedOn',
   'pickupUntil',
   'sendBy',
+  'targetDate',
 ] as const
 export type DictationDateField = (typeof DICTATION_DATE_FIELDS)[number]
 
-export const DICTATION_TIME_FIELDS = ['startTime', 'endTime'] as const
+/** `targetTime`: die **bisherige** Uhrzeit eines bestehenden Eintrags (nur bei CHANGE). */
+export const DICTATION_TIME_FIELDS = ['startTime', 'endTime', 'targetTime'] as const
 export type DictationTimeField = (typeof DICTATION_TIME_FIELDS)[number]
 
 /** Felder, die die KI in `unsure` als unsicher melden darf. */
@@ -133,6 +157,8 @@ export const DICTATION_UNSURE_FIELDS = [
   'priority',
   'tags',
   'note',
+  'targetTitle',
+  'changeOp',
 ] as const
 export type DictationUnsureField = (typeof DICTATION_UNSURE_FIELDS)[number]
 
@@ -151,6 +177,10 @@ const timeField = z.strictObject({
   value: z.string(),
   basis: z.enum(DICTATION_TIME_BASES),
 })
+
+/** Platzhalter «nicht gesagt». */
+export const EMPTY_MODEL_DATE = { value: '', basis: 'NONE', weekday: 0, offset: 0 } as const
+export const EMPTY_MODEL_TIME = { value: '', basis: 'NONE' } as const
 
 export const dictationModelEntrySchema = z.strictObject({
   kind: z.enum(DICTATION_ENTRY_KINDS),
@@ -201,8 +231,28 @@ export const dictationModelEntrySchema = z.strictObject({
   expectedOn: dateField,
   pickupUntil: dateField,
   sendBy: dateField,
+
+  /*
+   * Änderungen an Bestehendem (nur bei `kind` CHANGE). Mit Vorgabewerten,
+   * damit gespeicherte Ergebnisse (24 h), Karten auf dem Gerät und Fixtures
+   * aus der Zeit davor weiter gelesen werden (`docs/spec-diktat-aendern.md`,
+   * 5.3).
+   */
+  changeOp: z.enum(DICTATION_CHANGE_OPS_MODEL).default('NONE'),
+  targetKind: z.enum(DICTATION_TARGET_KINDS_MODEL).default('NONE'),
+  /** Stichworte zum bestehenden Eintrag, in den Worten des Diktats. */
+  targetTitle: z.string().default(''),
+  /** Laden bzw. Händler, mit dem der bestehende Eintrag beschrieben wird. */
+  targetShop: z.string().default(''),
+  /** Relative Verschiebung in Minuten («eine Stunde später» 60), sonst 0. */
+  shiftMinutes: z.number().int().default(0),
+  targetDate: dateField.default({ ...EMPTY_MODEL_DATE }),
+  targetTime: timeField.default({ ...EMPTY_MODEL_TIME }),
 })
+/** Die gelesene flache Form (alle Felder gesetzt). */
 export type DictationModelEntry = z.infer<typeof dictationModelEntrySchema>
+/** Die flache Form, wie sie gespeichert sein kann (ältere ohne die Änderungsfelder). */
+export type DictationModelEntryInput = z.input<typeof dictationModelEntrySchema>
 
 export const dictationModelSchema = z.strictObject({
   /** Höchstens 30 setzt der Code durch; Structured Outputs erzwingt `maxItems` nicht. */

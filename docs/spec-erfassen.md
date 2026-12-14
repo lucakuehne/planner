@@ -1,5 +1,11 @@
 # Spezifikation: Erfassen – ein Ort für Diktat und «+ Neu»
 
+> **Hinweis (14.12.2026, `docs/spec-diktat-aendern.md`, Paket K):** Kurzschrift-Zeile und «Mehr
+> Felder»/«Weniger Felder» entfallen; Aufgabe, Besorgung und Sendung zeigen immer das volle
+> Formular. Das Erfassungsfeld der Einkaufsliste (`ItemCaptureField`) entfällt ebenfalls. Abschnitt
+> 6 und die Zeilen dazu in 3.3, 14 und 16 sind überholt; der Entscheid «Aufgabe, Besorgung, Sendung:
+> Kurzschrift + mehr» in Abschnitt 1 ist abgelöst.
+>
 > **Hinweis (10.12.2026, `docs/spec-terminliste.md`):** Tags sind in der Oberfläche ausgeblendet
 > (`TAGS_ENABLED`); ein Tag-Filter geht nicht mehr mit, das Feld «Tags» fehlt in den Formularen.
 > Datums- und Zeitfelder sind auf 375 px neu gesetzt (Termin: Datum, darunter «Von | Bis»).

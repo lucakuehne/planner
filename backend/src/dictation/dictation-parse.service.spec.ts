@@ -4,17 +4,19 @@ import { APIError } from '@anthropic-ai/sdk'
 import { ForbiddenException, HttpException, Logger } from '@nestjs/common'
 import {
   buildParsedCards,
+  draftFromModelEntry as realDraftFromModelEntry,
   probeOf,
   type DictationParsedCard,
   type DictationResultPayload,
   type DuplicateProbe,
+  type TargetCandidateInput,
   type WorkspaceRole,
 } from '@planner/shared'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Scope } from '../common/access-scope.service'
 import { loadConfig } from '../config/env'
 import { type DictationClock } from './dictation-clock'
-import { wireEntry } from './dictation-fake-anthropic'
+import { changeEntry, wireEntry } from './dictation-fake-anthropic'
 import { type DictationModelClient } from './dictation-model-client'
 import { toFlatEntry } from './dictation-model-schema'
 import { DictationParseService } from './dictation-parse.service'
@@ -178,6 +180,7 @@ function setup(
       return []
     }),
   }
+  const targets = { candidates: vi.fn(async () => [PHYSIO_TARGET]) }
   const scopes = {
     forUser: vi.fn(async () => new Scope(USER, WS, options.role ?? 'OWNER')),
   }
@@ -190,6 +193,7 @@ function setup(
     runsService as never,
     results as never,
     duplicates as never,
+    targets as never,
   )
   return {
     service,
@@ -200,6 +204,7 @@ function setup(
     runsService,
     results,
     duplicates,
+    targets,
     manager,
   }
 }
@@ -225,6 +230,56 @@ async function httpError(
   throw new Error('Erwartet war ein Fehler.')
 }
 
+/** Ein bestehender Termin, wie ihn die Suche liefert (erfunden). */
+const PHYSIO_TARGET: TargetCandidateInput = {
+  entityKind: 'EVENT',
+  entityId: '44444444-4444-4444-8444-444444444444',
+  label: 'Termin Physio, Do 03.12., 14:00',
+  snapshot: {
+    kind: 'EVENT',
+    title: 'Physio',
+    allDay: false,
+    date: '2026-12-03',
+    endDate: null,
+    startTime: '14:00',
+    endTime: '15:00',
+    location: null,
+    status: 'PLANNED',
+    seriesId: null,
+    deliveryWindow: false,
+  },
+  days: ['2026-12-03'],
+  startTime: '14:00',
+  shops: [],
+  seriesId: null,
+  startsAt: '2026-12-03T13:00:00.000Z',
+  createdAt: '2026-11-20T10:00:00.000Z',
+}
+
+/** Eine Änderungskarte vor der Suche (wie `buildParsedCards` sie im ersten Durchgang liefert). */
+function changeCard(): DictationParsedCard {
+  const modelEntry = toFlatEntry(
+    changeEntry({
+      changeOp: 'UPDATE',
+      targetKind: 'EVENT',
+      targetTitle: 'Physio',
+      fragment: 'Die Physio auf Montag',
+      dates: [{ field: 'date', value: '2026-12-07', basis: 'WEEKDAY', weekday: 1, offset: 0 }],
+    }),
+  )
+  return {
+    entryId: randomUUID(),
+    draft: realDraftFromModelEntry(modelEntry, {
+      today: '2026-12-02',
+      shops: [],
+      tags: [],
+      candidates: [],
+      acquiredItemNames: [],
+    }),
+    modelEntry,
+  }
+}
+
 const firstCards = [card('Steuererklärung abschicken')]
 const secondCards = [card('Steuererklärung abschicken')]
 const probe: DuplicateProbe = {
@@ -245,6 +300,47 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks()
+})
+
+describe('DictationParseService.parse: Änderungskarten', () => {
+  it('ohne Änderungskarte wird nicht nach Zielen gesucht', async () => {
+    const t = setup()
+    await t.service.parse(ctx, parseRequest())
+    expect(t.targets.candidates).not.toHaveBeenCalled()
+  })
+
+  it('mit Änderungskarte: Suche einmal, zweiter Durchgang bekommt die Ziele', async () => {
+    vi.mocked(buildParsedCards).mockReset()
+    const change = changeCard()
+    vi.mocked(buildParsedCards)
+      .mockReturnValueOnce({ cards: [change], truncated: false })
+      .mockReturnValueOnce({ cards: [change], truncated: false })
+    vi.mocked(probeOf).mockReturnValue(null)
+    const t = setup()
+    await t.service.parse(ctx, parseRequest())
+    expect(t.duplicates.candidates).not.toHaveBeenCalled()
+    expect(t.targets.candidates).toHaveBeenCalledTimes(1)
+    const searches = t.targets.candidates.mock.calls[0]! as unknown as [unknown, unknown[]]
+    expect(searches[1]).toEqual([
+      expect.objectContaining({ targetKind: 'EVENT', op: 'UPDATE', ready: false }),
+    ])
+    const secondCtx = vi.mocked(buildParsedCards).mock.calls[1]![1]
+    expect(secondCtx.targets).toEqual([PHYSIO_TARGET])
+    expect(secondCtx.todayStart).toBe('2026-12-01T23:00:00.000Z')
+  })
+
+  it('der Request an Claude enthält keinen Titel bestehender Einträge', async () => {
+    vi.mocked(buildParsedCards).mockReset()
+    const change = changeCard()
+    vi.mocked(buildParsedCards).mockReturnValue({ cards: [change], truncated: false })
+    vi.mocked(probeOf).mockReturnValue(null)
+    const t = setup()
+    t.targets.candidates.mockResolvedValue([
+      { ...PHYSIO_TARGET, snapshot: { ...PHYSIO_TARGET.snapshot, title: 'Geheimtermin Xylophon' } },
+    ])
+    await t.service.parse(ctx, parseRequest())
+    expect(JSON.stringify(t.createMessage.mock.calls)).not.toContain('Xylophon')
+  })
 })
 
 describe('DictationParseService.parse', () => {
@@ -608,6 +704,7 @@ describe('DictationParseService.parse', () => {
         t.runsService as never,
         t.results as never,
         t.duplicates as never,
+        t.targets as never,
       )
       expect(await httpError(failing.parse(ctx, parseRequest()))).toMatchObject({
         status: 503,

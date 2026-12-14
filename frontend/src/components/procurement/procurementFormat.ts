@@ -10,7 +10,7 @@ import {
   type PlainDate,
   type ProcurementItemDto,
   type ShipmentDto,
-  type ShipmentShorthandKind,
+  type ShipmentEntryKind,
   type ShipmentState,
 } from '@planner/shared'
 import { formatDayMonth, formatWeekday } from '@/composables/useFormat'
@@ -124,7 +124,7 @@ export const SHIPMENT_STATE_LABELS: Record<ShipmentState, string> = {
   DONE: 'Erledigt',
 }
 
-export const SHIPMENT_KIND_LABELS: Record<ShipmentShorthandKind, string> = {
+export const SHIPMENT_KIND_LABELS: Record<ShipmentEntryKind, string> = {
   EXPECTED: 'Erwartet',
   READY: 'Liegt bereit',
   RETURN: 'Rücksendung',

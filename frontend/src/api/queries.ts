@@ -9,6 +9,9 @@ import type {
   DictationCommitResponse,
   DictationDuplicatesRequest,
   DictationDuplicatesResponse,
+  DictationTargetsRequest,
+  DictationTargetsResponse,
+  DictationUndoResponse,
   DictationParseRequest,
   DictationParseResponse,
   DictationStatusDto,
@@ -1204,6 +1207,29 @@ export function useCheckDictationDuplicates() {
     networkMode: DICTATION_NETWORK_MODE,
     mutationFn: async (body: DictationDuplicatesRequest): Promise<DictationDuplicatesResponse> =>
       unwrap(await api.POST('/api/v1/capture/dictation/duplicates', { body: body as never })),
+  })
+}
+
+/**
+ * Änderungskarten neu prüfen (`docs/spec-diktat-aendern.md`, 9.2): frische
+ * Kandidaten samt «vorher»; ohne Claude und ohne Tageslimit.
+ */
+export function useCheckDictationTargets() {
+  return useMutation({
+    networkMode: DICTATION_NETWORK_MODE,
+    mutationFn: async (body: DictationTargetsRequest): Promise<DictationTargetsResponse> =>
+      unwrap(await api.POST('/api/v1/capture/dictation/targets', { body: body as never })),
+  })
+}
+
+/** Übernommene Änderungen zurücknehmen (nur Änderungen, 24 Stunden). */
+export function useUndoDictation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    networkMode: DICTATION_NETWORK_MODE,
+    mutationFn: async (body: { entryIds: string[] }): Promise<DictationUndoResponse> =>
+      unwrap(await api.POST('/api/v1/capture/dictation/undo', { body: body as never })),
+    onSuccess: () => invalidateEverything(queryClient),
   })
 }
 

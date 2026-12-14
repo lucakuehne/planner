@@ -44,6 +44,7 @@ import {
   virtualEventDto,
   type SeriesRow,
 } from '../recurrence/recurrence-read.service'
+import { RecurrenceSeries } from '../recurrence/recurrence-series.entity'
 import { RecurrenceWriteService } from '../recurrence/recurrence-write.service'
 import { TagsService } from '../tags/tags.service'
 import { Event } from './event.entity'
@@ -624,42 +625,123 @@ export class EventsService {
     if (!isInstanceKey(eventId)) {
       const row = await this.loadWritable(scope, eventId)
       if (!row.seriesId || !row.seriesOccurrenceStart) {
-        await this.changeFeed.inTransaction(async (wc) => {
-          // Erst den Termin sperren, dann (über die Folge) die Sendung — die
-          // eine Sperr-Reihenfolge aller Pfade.
-          await wc.manager.query(`SELECT id FROM events WHERE id = $1 FOR UPDATE`, [eventId])
-          // Ein Lieferfenster gibt sein Datum an die Sendung zurück, bevor es
-          // in den Papierkorb geht; sonst wüsste die Sendung nicht mehr, wann.
-          await this.effects.onEventDeleted(ctx, wc, eventId)
-          await wc.manager.getRepository(Event).softDelete({ id: eventId })
-          await this.changeFeed.record(ctx, wc, {
-            entityType: 'EVENT',
-            entityId: eventId,
-            action: 'deleted',
-            workspaceId: row.workspaceId,
-          })
-        })
+        await this.changeFeed.inTransaction((wc) => this.removeRowWithin(ctx, wc, row))
         return
       }
       key = instanceKeyOf(row.seriesId, row.seriesOccurrenceStart)
     }
 
-    await this.changeFeed.inTransaction(async (wc) => {
-      const resolved = await this.seriesEdits.resolve(key, wc.manager)
-      scope.assertCanWrite(resolved.series.workspaceId)
-      await this.seriesEdits.removeScoped(
-        wc.manager,
-        resolved.series,
-        resolved.occurrence,
-        editScope,
-      )
+    await this.changeFeed.inTransaction((wc) =>
+      this.removeOccurrenceWithin(ctx, wc, scope, key, editScope),
+    )
+  }
+
+  /**
+   * Löschen in einer bestehenden Transaktion (Diktat), immer «nur dieser»
+   * (E1 in `docs/spec-diktat-aendern.md`): eine Zeile ohne Serie in den
+   * Papierkorb, ein Serienvorkommen (Instanzschlüssel oder Ausweichzeile)
+   * wird übersprungen. Liefert, was für «Rückgängig» nötig ist.
+   */
+  async removeWithin(
+    ctx: AuthContext,
+    wc: WriteContext,
+    key: string,
+  ): Promise<
+    | { kind: 'row'; id: string }
+    | {
+        kind: 'occurrence'
+        seriesId: string
+        occurrenceStart: string
+        overrideEntityId: string | null
+      }
+  > {
+    const scope = await this.scopes.forUser(ctx, wc.manager)
+    let instanceKey = key
+    if (!isInstanceKey(key)) {
+      const row = await this.loadWritable(scope, key, wc.manager)
+      if (!row.seriesId || !row.seriesOccurrenceStart) {
+        await this.removeRowWithin(ctx, wc, row)
+        return { kind: 'row', id: row.id }
+      }
+      instanceKey = instanceKeyOf(row.seriesId, row.seriesOccurrenceStart)
+    }
+    const resolved = await this.removeOccurrenceWithin(ctx, wc, scope, instanceKey, 'this')
+    return {
+      kind: 'occurrence',
+      seriesId: resolved.series.id,
+      occurrenceStart: resolved.occurrenceStart.toISOString(),
+      overrideEntityId: resolved.row?.id ?? null,
+    }
+  }
+
+  private async removeRowWithin(ctx: AuthContext, wc: WriteContext, row: Event): Promise<void> {
+    const eventId = row.id
+    // Erst den Termin sperren, dann (über die Folge) die Sendung — die
+    // eine Sperr-Reihenfolge aller Pfade.
+    await wc.manager.query(`SELECT id FROM events WHERE id = $1 FOR UPDATE`, [eventId])
+    // Ein Lieferfenster gibt sein Datum an die Sendung zurück, bevor es
+    // in den Papierkorb geht; sonst wüsste die Sendung nicht mehr, wann.
+    await this.effects.onEventDeleted(ctx, wc, eventId)
+    await wc.manager.getRepository(Event).softDelete({ id: eventId })
+    await this.changeFeed.record(ctx, wc, {
+      entityType: 'EVENT',
+      entityId: eventId,
+      action: 'deleted',
+      workspaceId: row.workspaceId,
+    })
+  }
+
+  private async removeOccurrenceWithin(
+    ctx: AuthContext,
+    wc: WriteContext,
+    scope: Scope,
+    key: string,
+    editScope: SeriesEditScope,
+  ) {
+    const resolved = await this.seriesEdits.resolve(key, wc.manager)
+    scope.assertCanWrite(resolved.series.workspaceId)
+    await this.seriesEdits.removeScoped(wc.manager, resolved.series, resolved.occurrence, editScope)
+    await this.changeFeed.record(ctx, wc, {
+      entityType: 'EVENT_SERIES',
+      entityId: resolved.series.id,
+      action: editScope === 'all' ? 'series_deleted' : 'instance_deleted',
+      workspaceId: resolved.series.workspaceId,
+    })
+    return resolved
+  }
+
+  /**
+   * Rückgängig von «nur dieser löschen» (Diktat): das Vorkommen kommt
+   * zurück, eine Ausweichzeile aus dem Papierkorb samt Ausnahme OVERRIDDEN.
+   */
+  async restoreOccurrenceWithin(
+    ctx: AuthContext,
+    wc: WriteContext,
+    seriesId: string,
+    occurrenceStart: Date,
+    overrideEntityId: string | null,
+  ): Promise<'RESTORED' | 'ALREADY' | 'GONE'> {
+    const scope = await this.scopes.forUser(ctx, wc.manager)
+    const series = await wc.manager
+      .getRepository(RecurrenceSeries)
+      .findOne({ where: { id: seriesId } })
+    if (!series) return 'GONE'
+    scope.assertCanWrite(series.workspaceId)
+    const outcome = await this.seriesWrites.unskipOccurrence(
+      wc.manager,
+      series,
+      occurrenceStart,
+      overrideEntityId,
+    )
+    if (outcome === 'RESTORED') {
       await this.changeFeed.record(ctx, wc, {
         entityType: 'EVENT_SERIES',
-        entityId: resolved.series.id,
-        action: editScope === 'all' ? 'series_deleted' : 'instance_deleted',
-        workspaceId: resolved.series.workspaceId,
+        entityId: series.id,
+        action: 'instance_restored',
+        workspaceId: series.workspaceId,
       })
-    })
+    }
+    return outcome
   }
 
   // ── Serieninstanzen ────────────────────────────────────────────────────────
@@ -683,6 +765,38 @@ export class EventsService {
     // Die Farbe einer gerechneten Instanz kommt aus den Tags ihres Prototyps.
     const tags = await tagColorsOf(this.dataSource, seriesRow.workspace_id)
     return virtualEventDto(seriesRow, resolved.occurrence, info, tags)
+  }
+
+  /**
+   * «Nur dieser» ändern in einer bestehenden Transaktion (Diktat): eine
+   * Zeile direkt, ein Serienvorkommen (Instanzschlüssel) materialisiert wie
+   * im Kalender. Liefert die UUID der geänderten Zeile.
+   */
+  async updateOccurrenceWithin(
+    ctx: AuthContext,
+    wc: WriteContext,
+    key: string,
+    request: UpdateEventRequest,
+  ): Promise<string> {
+    const scope = await this.scopes.forUser(ctx, wc.manager)
+    if (!isInstanceKey(key)) {
+      const row = await this.loadWritable(scope, key, wc.manager)
+      await this.applyRowUpdate(ctx, wc, row, request)
+      return row.id
+    }
+    const manager = wc.manager
+    const resolved = await this.seriesEdits.resolve(key, manager)
+    scope.assertCanWrite(resolved.series.workspaceId)
+    await assertAssignable(manager, resolved.series.workspaceId, request.assigneeUserId)
+    const row = await this.seriesEdits.materializeFor(
+      manager,
+      resolved.series,
+      resolved.occurrence,
+      resolved.row,
+    )
+    const fresh = await manager.getRepository(Event).findOneByOrFail({ id: row.id })
+    await this.applyRowUpdate(ctx, wc, fresh, request)
+    return row.id
   }
 
   private async updateInstance(

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  type DictationChangeDraft,
   dictationParsedCardSchema,
   type DictationDraft,
   type DictationEventDraft,
@@ -306,7 +307,7 @@ describe('Beispiele des Entwurfs (Messreihe)', () => {
     expect(drafts('d27-prompt-injektion')).toHaveLength(1)
   })
 
-  it('langes Diktat: zehn Karten, Abhol- und Versand-Aufgaben nach Kurzschrift-Regel', () => {
+  it('langes Diktat: zehn Karten, Abhol- und Versand-Aufgaben nach der Regel beim Anlegen', () => {
     const cards = drafts('d28-langes-diktat')
     expect(cards.map((d) => d.kind)).toEqual([
       'EVENT',
@@ -346,36 +347,40 @@ describe('Beispiele des Entwurfs (Messreihe)', () => {
   })
 })
 
-describe('Hinweiskarten (Entscheid 23)', () => {
-  it('nur Änderungswünsche: nur Hinweiskarten, nicht angehakt', () => {
+describe('Änderungskarten (löst Entscheid 23 ab)', () => {
+  it('alte Antworten ohne Änderungsfelder: Änderungskarte ohne Kandidaten, nicht angehakt', () => {
     const cards = drafts('d31-aenderungswunsch')
-    expect(cards).toEqual([
-      {
-        kind: 'CHANGE_NOTICE',
-        title: 'Zahnarzt-Treffen auf nächsten Montag verschieben',
-        fragment: 'Verschieb das Zahnarzt-Treffen auf nächsten Montag',
-      },
-      {
-        kind: 'CHANGE_NOTICE',
-        title: 'Coiffeur am Freitag streichen',
-        fragment: 'den Coiffeur am Freitag kannst du streichen, der fällt aus',
-      },
-    ])
+    expect(cards.map((d) => d.kind)).toEqual(['CHANGE', 'CHANGE'])
+    const first = cards[0] as DictationChangeDraft
+    expect(first).toMatchObject({
+      op: null,
+      targetKind: null,
+      targetState: 'NONE',
+      targetId: null,
+      candidates: [],
+      fragment: 'Verschieb das Zahnarzt-Treffen auf nächsten Montag',
+    })
+    expect(first.query.title).toBe('Zahnarzt-Treffen auf nächsten Montag verschieben')
+    expect(marks(first)).toEqual(['op INVALID OP_MISSING', 'target INVALID TARGET_NOT_FOUND'])
     expect(cards.map(initialChecked)).toEqual([false, false])
   })
 
-  it('gemischt: neue Einträge plus Hinweiskarte, kein Eintrag aus dem Änderungswunsch', () => {
+  it('gemischt: neue Einträge plus Änderungskarte, kein Eintrag aus dem Änderungswunsch', () => {
     const cards = drafts('d32-neu-und-aenderung-gemischt')
-    expect(cards.map((d) => d.kind)).toEqual(['EVENT', 'CHANGE_NOTICE', 'ITEM'])
+    expect(cards.map((d) => d.kind)).toEqual(['EVENT', 'CHANGE', 'ITEM'])
     expect(cards.map(initialChecked)).toEqual([true, false, true])
   })
 
-  it('übergeht alle Felder, die die KI trotzdem füllt', () => {
-    expect(one(ENTWURF.aenderungMitFeldern)).toEqual({
-      kind: 'CHANGE_NOTICE',
-      title: 'Zahnarzt auf Freitag verschieben',
-      fragment: 'verschieb den Zahnarzt auf Freitag um 10',
+  it('übernimmt gesagte Felder als neue Werte, Wiederholung als Hinweis', () => {
+    const d = one(ENTWURF.aenderungMitFeldern) as DictationChangeDraft
+    expect(d.kind).toBe('CHANGE')
+    expect(d.changes).toMatchObject({
+      date: '2026-12-04',
+      startTime: '10:00',
+      shops: [{ kind: 'MATCH', shopId: 'shop-coop' }],
     })
+    expect(d.hints).toEqual([{ code: 'RECURRENCE', detail: 'jeden Freitag' }])
+    expect(marks(d)).toContain('card UNSURE KIND_UNSURE')
   })
 })
 

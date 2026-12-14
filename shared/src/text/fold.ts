@@ -20,7 +20,7 @@ export function foldGerman(text: string): string {
     .replace(SHARP_S, 'ss')
 }
 
-/** Ein Wort der Kurzschrift: `foldGerman`, dazu Komma bzw. Semikolon am Ende weg. */
+/** Ein einzelnes Wort: `foldGerman`, dazu Komma bzw. Semikolon am Ende weg. */
 export function normalizeWord(word: string): string {
   return foldGerman(word).replace(/[,;]+$/, '')
 }

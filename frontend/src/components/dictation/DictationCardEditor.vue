@@ -137,7 +137,7 @@ function editShipmentShop(field: 'merchant' | 'pickupPlace', event: Event): void
     editShipment({ merchant: next })
     return
   }
-  // Wie in der Kurzschrift: «liegt bereit» immer, zurückschicken bzw.
+  // Wie beim Anlegen von Hand: «liegt bereit» immer, zurückschicken bzw.
   // verschicken nur mit Ort planen das Abholen bzw. Abgeben gleich ein.
   const type = draft.value.shipmentType
   editShipment({

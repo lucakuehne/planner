@@ -1,0 +1,540 @@
+{
+  "quelle": "von Hand geschrieben, nicht gemessen (14.12.2026): so sollte die KI auf die Änderungsfälle d33, d37, d39 und d42 aus scripts/dictation-eval/dataset.json antworten. Erfundene Diktate; Kontext wie die Messreihe vom 02.12.2026.",
+  "context": {
+    "dictatedAt": "2026-12-02T09:15:00+01:00",
+    "timezone": "Europe/Zurich",
+    "today": "2026-12-02",
+    "todayWeekday": "WE",
+    "shops": [
+      "Coop",
+      "Migros",
+      "Coop City",
+      "Coop Bahnhof",
+      "Post Bahnhof",
+      "Galaxus",
+      "Zalando",
+      "Apotheke"
+    ],
+    "tags": ["Arbeit", "Familie", "Haus"]
+  },
+  "cases": [
+    {
+      "id": "d33-physio-verschieben",
+      "output": {
+        "entries": [
+          {
+            "kind": "CHANGE",
+            "title": "",
+            "fragment": "Die Physio am Donnerstag bitte auf Montag um 10 verschieben",
+            "unsure": [],
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-07",
+              "basis": "WEEKDAY",
+              "weekday": 1,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "10:00",
+              "basis": "BARE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "changeOp": "UPDATE",
+            "targetKind": "EVENT",
+            "targetTitle": "Physio",
+            "targetShop": "",
+            "shiftMinutes": 0,
+            "targetDate": {
+              "value": "2026-12-03",
+              "basis": "WEEKDAY",
+              "weekday": 4,
+              "offset": 0
+            },
+            "targetTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d37-olivenoel-gekauft",
+      "output": {
+        "entries": [
+          {
+            "kind": "CHANGE",
+            "title": "",
+            "fragment": "Das Olivenöl vom Coop habe ich schon",
+            "unsure": [],
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "changeOp": "DONE",
+            "targetKind": "PURCHASE",
+            "targetTitle": "Olivenöl",
+            "targetShop": "Coop",
+            "shiftMinutes": 0,
+            "targetDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "targetTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d39-nachtessen-faellt-aus",
+      "output": {
+        "entries": [
+          {
+            "kind": "CHANGE",
+            "title": "",
+            "fragment": "Das Nachtessen mit Marco am Samstag fällt aus",
+            "unsure": [],
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "changeOp": "DELETE",
+            "targetKind": "EVENT",
+            "targetTitle": "Nachtessen mit Marco",
+            "targetShop": "",
+            "shiftMinutes": 0,
+            "targetDate": {
+              "value": "2026-12-05",
+              "basis": "WEEKDAY",
+              "weekday": 6,
+              "offset": 0
+            },
+            "targetTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d42-coiffeur-korrektur",
+      "output": {
+        "entries": [
+          {
+            "kind": "CHANGE",
+            "title": "",
+            "fragment": "Verschieb den Coiffeur auf Dienstag, nein, nicht Dienstag, Mitt…",
+            "unsure": [],
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-09",
+              "basis": "WEEKDAY",
+              "weekday": 3,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "16:30",
+              "basis": "BARE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "changeOp": "UPDATE",
+            "targetKind": "EVENT",
+            "targetTitle": "Coiffeur",
+            "targetShop": "",
+            "shiftMinutes": 0,
+            "targetDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "targetTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          },
+          {
+            "kind": "EVENT",
+            "title": "Abendessen bei Tante Ruth",
+            "fragment": "Freitag um 19 Uhr Abendessen bei Tante Ruth",
+            "unsure": [],
+            "recognitionFixes": [],
+            "tags": [],
+            "priority": "NONE",
+            "note": "",
+            "recurrence": "",
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "2026-12-04",
+              "basis": "WEEKDAY",
+              "weekday": 5,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "19:00",
+              "basis": "EXACT"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "shop": "",
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "changeOp": "NONE",
+            "targetKind": "NONE",
+            "targetTitle": "",
+            "targetShop": "",
+            "shiftMinutes": 0,
+            "targetDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "targetTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

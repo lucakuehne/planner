@@ -1,17 +1,26 @@
 import {
   applyDraftEdit,
+  chooseTarget as chooseChangeTarget,
   DICTATION_DEFAULT_DAILY_LIMIT,
   DICTATION_MAX_TEXT_CHARS,
+  DICTATION_TARGETS_MAX_ENTRIES,
+  editChangeValues,
   localDateOf,
+  markSameTarget,
   reconcileReview,
+  restoreChangeCard,
   setShipmentType,
   switchCardKind,
+  validateChangeDraft,
   validateDraft,
+  type DictationChangeOp,
+  type DictationChangeValues,
   type DictationCommittableDraft,
   type DictationDuplicatesResponse,
   type DictationEntityKind,
   type DictationRecheckContext,
   type DictationShipmentKind,
+  type DictationTargetsResponse,
 } from '@planner/shared'
 import {
   computed,
@@ -28,12 +37,14 @@ import {
   fetchDictationVoiceToken,
   reportDictationVoiceUsage,
   useCheckDictationDuplicates,
+  useCheckDictationTargets,
   useCommitDictation,
   useDictationStatus,
   useDictationVoiceStatus,
   useParseDictation,
   useShops,
   useTags,
+  useUndoDictation,
 } from '@/api/queries'
 import { qk } from '@/api/queryKeys'
 import { dictationSurfaceOpen, openDictation } from '@/composables/useDictationSurface'
@@ -68,8 +79,10 @@ import {
   type SendSectionDeps,
 } from '@/lib/dictation-queue'
 import {
+  addTally,
   applyCommitResults,
   applyDuplicatesResponse,
+  applyTargetsResponse,
   clearPendingCommit,
   commitBatches,
   commitNotice,
@@ -78,15 +91,20 @@ import {
   committedMap,
   draftPatch,
   duplicatesRequestOf,
+  emptyTally,
   firstAttentionCard,
   isCommittableKind,
+  isSendableKind,
   markPendingCommit,
   pendingCommitCards,
   pruneSections,
   sectionDayOf,
   sendableCards,
   shouldCloseRecord,
+  targetsRequestOf,
   toggleCard,
+  undoNotice,
+  type CommitTally,
 } from '@/lib/dictation-review'
 import {
   appendVoiceFinal,
@@ -328,7 +346,10 @@ function updateSection(
 
 /** Wiederholungen im Diktat und Haken neu abgleichen (nach jeder Kartenänderung). */
 function reconciled(current: DictationRecord): DictationRecord {
-  return { ...current, cards: reconcileReview(current.cards, committedMap(current)) }
+  return {
+    ...current,
+    cards: markSameTarget(reconcileReview(current.cards, committedMap(current))),
+  }
 }
 
 function updateCard(
@@ -378,7 +399,9 @@ export function useDictation(options: { runner?: boolean } = {}) {
   const status = useDictationStatus()
   const parseMutation = useParseDictation()
   const duplicatesMutation = useCheckDictationDuplicates()
+  const targetsMutation = useCheckDictationTargets()
   const commitMutation = useCommitDictation()
+  const undoMutation = useUndoDictation()
   const shops = useShops()
   const tags = useTags()
 
@@ -850,6 +873,63 @@ export function useDictation(options: { runner?: boolean } = {}) {
     )
   }
 
+  // ── Änderungskarten (`docs/spec-diktat-aendern.md`, 10) ─────────────────
+
+  /** Einen Kandidaten wählen: «Eintrag wählen» fällt, «nachher» erscheint. */
+  function chooseTarget(entryId: string, entityId: string): void {
+    updateCard(
+      entryId,
+      (card) => {
+        if (card.draft.kind !== 'CHANGE') return card
+        const draft = chooseChangeTarget(card.draft, entityId, editContext())
+        return { ...card, draft, checked: true, lostCheck: false, lastError: null }
+      },
+      { reconcile: true },
+    )
+  }
+
+  /**
+   * Neue Werte einer Änderungskarte bearbeiten: explizite Werte, eine
+   * Verschiebung wird vorher konkret; ein Wert gleich «vorher» fällt weg.
+   */
+  function editChange(entryId: string, patch: Partial<DictationChangeValues>): void {
+    updateCard(
+      entryId,
+      (card) => {
+        if (card.draft.kind !== 'CHANGE') return card
+        const changes = editChangeValues(card.draft, patch)
+        const flags = card.draft.flags.filter(
+          (flag) =>
+            !(Object.keys(patch) as string[]).includes(flag.field) &&
+            flag.code !== 'TARGET_CHANGED',
+        )
+        const draft = validateChangeDraft({ ...card.draft, changes, flags }, editContext())
+        return { ...card, draft, lastError: null }
+      },
+      { reconcile: true },
+    )
+  }
+
+  /** Was die Änderungskarte tun soll: ändern, erledigt, löschen. */
+  function setChangeOp(entryId: string, op: DictationChangeOp): void {
+    updateCard(
+      entryId,
+      (card) => {
+        if (card.draft.kind !== 'CHANGE' || card.draft.op === op) return card
+        const flags = card.draft.flags.filter((flag) => flag.field !== 'op')
+        const draft = validateChangeDraft({ ...card.draft, op, flags }, editContext())
+        return { ...card, draft, lastError: null }
+      },
+      { reconcile: true },
+    )
+  }
+
+  /** «Zurück zur Änderung», nachdem die Karte «stattdessen neu angelegt» werden sollte. */
+  function restoreChange(entryId: string): void {
+    updateCard(entryId, (card) => restoreChangeCard(card), { reconcile: true })
+    void recheckTargets([entryId], false)
+  }
+
   function switchKind(entryId: string, toKind: DictationEntityKind): void {
     const before = visible()
     updateCard(
@@ -917,6 +997,42 @@ export function useDictation(options: { runner?: boolean } = {}) {
     }
     const latest = visible()
     if (latest) setRecord(applyDuplicatesResponse(latest, { results }, ctx))
+    return recheckTargets(entryIds, strict)
+  }
+
+  /**
+   * Fragt `targets` für die Änderungskarten (alle, wenn `null`) und arbeitet
+   * frische Kandidaten und «vorher» ein (`applyTargetsResponse`). Mit
+   * `strict` bricht ein Fehler ab (vor dem Übernehmen).
+   */
+  async function recheckTargets(
+    entryIds: readonly string[] | null,
+    strict: boolean,
+  ): Promise<{ ok: true } | { ok: false; message: string }> {
+    const subject = (visible()?.cards ?? []).filter(
+      (card) =>
+        card.draft.kind === 'CHANGE' && (entryIds === null || entryIds.includes(card.entryId)),
+    )
+    if (subject.length === 0) return { ok: true }
+    const results: DictationTargetsResponse['results'] = []
+    for (const batch of chunks(subject, DICTATION_TARGETS_MAX_ENTRIES)) {
+      const request = targetsRequestOf(batch)
+      if (!request) continue
+      try {
+        const response = await targetsMutation.mutateAsync(request)
+        results.push(...response.results)
+      } catch (error) {
+        if (strict) {
+          return {
+            ok: false,
+            message: error instanceof ApiError ? error.message : NO_SIGNAL_REVIEW,
+          }
+        }
+        break
+      }
+    }
+    const latest = visible()
+    if (latest) setRecord(applyTargetsResponse(latest, { results }, editContext()))
     return { ok: true }
   }
 
@@ -931,18 +1047,12 @@ export function useDictation(options: { runner?: boolean } = {}) {
     const current = visible()
     if (!current) return
     queue?.kick('OPEN')
-    if (current.cards.some((card) => isCommittableKind(card.draft.kind))) {
+    if (current.cards.some((card) => isSendableKind(card.draft.kind))) {
       await recheck(null, false)
     }
   }
 
   // ── Übernehmen und Verwerfen ────────────────────────────────────────────
-
-  interface CommitTally {
-    created: number
-    relisted: number
-    failed: number
-  }
 
   /**
    * Karten in Paketen (100 Karten, rund 90 kB) an `commit`. Vor jedem Paket
@@ -968,11 +1078,9 @@ export function useDictation(options: { runner?: boolean } = {}) {
         // bringt die Karten samt `pendingCommit` zurück.
         const now = visible()
         if (!now) return false
-        const applied = applyCommitResults(now, response.results)
-        setRecord(applied.record)
-        tally.created += applied.created
-        tally.relisted += applied.relisted
-        tally.failed += applied.failed
+        const { record: next, ...more } = applyCommitResults(now, response.results)
+        setRecord(next)
+        addTally(tally, more)
       } catch (error) {
         const now = visible()
         if (now && commitSurelyRejected(error)) setRecord(clearPendingCommit(now, [...ids]))
@@ -997,7 +1105,7 @@ export function useDictation(options: { runner?: boolean } = {}) {
     try {
       const start = visible()
       if (!start) return 'CLOSED'
-      const tally: CommitTally = { created: 0, relisted: 0, failed: 0 }
+      const tally: CommitTally = emptyTally()
 
       // 1. Ungewisse Karten aus einem früheren Versuch; abgehakte entscheidet die Person.
       const pending = pendingCommitCards(start).map((card) => card.entryId)
@@ -1029,11 +1137,23 @@ export function useDictation(options: { runner?: boolean } = {}) {
       const after = visible()
       if (!after) return 'CLOSED'
       setRecord(pruneSections(after))
-      if (tally.created + tally.relisted > 0) {
-        const notice = commitNotice(tally.created, tally.relisted)
+      const notice = commitNotice(tally)
+      if (notice) {
+        const undoIds = [...tally.undoEntryIds]
         showNotice(
           'Diktat übernommen',
-          tally.failed > 0 ? `${notice}, ${tally.failed} nicht gespeichert` : notice,
+          notice.text,
+          notice.undo
+            ? {
+                label: 'Rückgängig',
+                run: async () => {
+                  // Fehler (kein Netz) meldet `runNoticeAction` selbst.
+                  const response = await undoMutation.mutateAsync({ entryIds: undoIds })
+                  const message = undoNotice(response.results)
+                  showNotice(message.title, message.text)
+                },
+              }
+            : undefined,
         )
       }
       const final = visible()!
@@ -1105,6 +1225,10 @@ export function useDictation(options: { runner?: boolean } = {}) {
     editUntypedTitle,
     adopt,
     switchKind,
+    chooseTarget,
+    editChange,
+    setChangeOp,
+    restoreChange,
     changeShipmentType,
     reopen,
     commit,

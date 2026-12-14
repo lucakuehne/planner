@@ -445,7 +445,7 @@ export function shipmentDateFieldOf(type: DictationShipmentKind): ShipmentDateFi
 
 const isOut = (type: DictationShipmentKind | null): boolean => type === 'RETURN' || type === 'SEND'
 
-/** «Abholen/Abgeben einplanen» gibt es bei «liegt bereit» und bei OUT mit Ort (wie die Kurzschrift). */
+/** «Abholen/Abgeben einplanen» gibt es bei «liegt bereit» und bei OUT mit Ort (wie beim Anlegen von Hand). */
 export function shipmentCanPlanTask(
   form: Pick<ShipmentDraftForm, 'shipmentType' | 'pickupShopId'>,
 ): boolean {

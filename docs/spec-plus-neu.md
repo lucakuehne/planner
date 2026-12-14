@@ -1,5 +1,9 @@
 # Spezifikation: «+ Neu» – ein Fenster für alles Neue
 
+> **Hinweis (14.12.2026):** Die Kurzschrift («Milch 2l @coop bis fr») ist entfallen, im Erfassen wie
+> auf der Besorgen-Seite (`docs/spec-diktat-aendern.md`, Paket K). Erfasst wird über das volle
+> Formular oder per Diktat.
+
 > **Hinweis:** Abgelöst in Teilen durch `docs/spec-erfassen.md` (09.12.2026): Das Fenster hat einen
 > eigenen Rahmen und die Art Diktat, Aufgabe/Besorgung/Sendung beginnen mit der Kurzschrift-Zeile,
 > auf dem Handy gibt es kein «+ Neu» mehr (runder Knopf → Seite `/erfassen`); 3.1 (Dialoge im Slot

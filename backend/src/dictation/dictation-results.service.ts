@@ -57,11 +57,20 @@ export class DictationResultsService {
     return parsed.data
   }
 
-  /** `DELETE … WHERE expires_at < now()`; liefert die Anzahl. */
+  /**
+   * `DELETE … WHERE expires_at < now()`; liefert die Anzahl. Dazu die
+   * Rückgängig-Angaben von Änderungen nach 24 Stunden (`undo = NULL`,
+   * `docs/spec-diktat-aendern.md`, 12.4); die Zeilen bleiben für die
+   * Idempotenz.
+   */
   async purgeExpired(): Promise<number> {
     const rows = await this.dataSource.query<Array<{ n: number }>>(
       `WITH gone AS (DELETE FROM dictation_results WHERE expires_at < now() RETURNING 1)
        SELECT count(*)::int AS n FROM gone`,
+    )
+    await this.dataSource.query(
+      `UPDATE dictation_changes SET undo = NULL
+        WHERE undo IS NOT NULL AND undo_expires_at < now()`,
     )
     return rows[0]?.n ?? 0
   }

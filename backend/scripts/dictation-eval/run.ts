@@ -242,6 +242,42 @@ function placeholderEntryChars(): number {
   return JSON.stringify(placeholder(entry)).length
 }
 
+/**
+ * Grösse des Schemas an die KI (`docs/spec-diktat-aendern.md`, 17.3): Die
+ * Grammatik von Structured Outputs wächst mit wiederholten Objekten; das
+ * erste Schema scheiterte mit «The compiled grammar is too large».
+ */
+export function schemaSize(): {
+  chars: number
+  entryProperties: number
+  objects: number
+  enumValues: number
+} {
+  type SchemaNode = {
+    type?: string
+    enum?: unknown[]
+    properties?: Record<string, SchemaNode>
+    items?: SchemaNode
+  }
+  const root = dictationJsonSchema() as SchemaNode
+  let objects = 0
+  let enumValues = 0
+  const walk = (node: SchemaNode) => {
+    if (node.type === 'object') objects += 1
+    if (Array.isArray(node.enum)) enumValues += node.enum.length
+    for (const child of Object.values(node.properties ?? {})) walk(child)
+    if (node.items) walk(node.items)
+  }
+  walk(root)
+  const entry = root.properties?.entries?.items
+  return {
+    chars: JSON.stringify(root).length,
+    entryProperties: Object.keys(entry?.properties ?? {}).length,
+    objects,
+    enumValues,
+  }
+}
+
 // ── Trockenlauf ─────────────────────────────────────────────────────────────
 
 function installNetworkTrap(): void {
@@ -303,6 +339,10 @@ function dryRun(
   const schemaChars = JSON.stringify(dictationJsonSchema()).length
   console.log(
     `JSON-Schema: ${schemaChars} Zeichen, etwa ${Math.round(schemaChars / CHARS_PER_TOKEN)} Tokens (Zeichen / ${CHARS_PER_TOKEN})`,
+  )
+  const size = schemaSize()
+  console.log(
+    `Schemagrösse: ${size.chars} Zeichen, ${size.entryProperties} Eigenschaften je Eintrag, ${size.objects} Objekte, ${size.enumValues} Enum-Werte (Messreihe 02.12.2026: 2210/21/5/46; die erste, gescheiterte Fassung hatte rund 5900 Zeichen)`,
   )
   console.log(
     `Systemtext: ${DICTATION_SYSTEM_PROMPT.length} Zeichen, etwa ${Math.round(DICTATION_SYSTEM_PROMPT.length / CHARS_PER_TOKEN)} Tokens`,

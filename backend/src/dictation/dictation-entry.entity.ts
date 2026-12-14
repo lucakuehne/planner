@@ -18,13 +18,16 @@ import { Workspace } from '../workspaces/workspace.entity'
  *
  * Die Zeile entsteht als Erstes in der Transaktion des Eintrags und bekommt
  * `entityId` erst am Ende; eine gescheiterte Transaktion rollt sie mit
- * zurück. Jede festgeschriebene Zeile hat also eine `entityId`. Nur
+ * zurück. Jede festgeschriebene Zeile mit `op = 'CREATE'` hat also eine
+ * `entityId`; Änderungen (`docs/spec-diktat-aendern.md`) tragen die Zeile des
+ * geänderten Eintrags, bei einem übersprungenen Serienvorkommen keine. Nur
  * Kennungen, kein Inhalt; die Tabelle wird nie aufgeräumt.
  */
 @Entity('dictation_entries')
 @Index('ix_dictation_entries_workspace_id', ['workspaceId', 'createdAt'])
 @Check('ck_dictation_entries_kind', `kind IN ('TASK', 'EVENT', 'ITEM', 'SHIPMENT')`)
-@Check('ck_dictation_entries_relisted', `NOT relisted OR kind = 'ITEM'`)
+@Check('ck_dictation_entries_op', `op IN ('CREATE', 'UPDATE', 'DONE', 'DELETE')`)
+@Check('ck_dictation_entries_relisted', `NOT relisted OR (kind = 'ITEM' AND op = 'CREATE')`)
 export class DictationEntry {
   @PrimaryColumn('uuid')
   entryId: string
@@ -44,6 +47,10 @@ export class DictationEntry {
 
   @Column({ type: 'text', enum: DICTATION_ENTITY_KINDS })
   kind: DictationEntityKind
+
+  /** `CREATE` beim Anlegen, sonst die Änderung. */
+  @Column({ type: 'text', default: 'CREATE' })
+  op: 'CREATE' | 'UPDATE' | 'DONE' | 'DELETE'
 
   /** Angelegte bzw. wieder aufgelistete Kennung; bei Terminen die Zeilen-UUID. */
   @Column({ type: 'uuid', nullable: true })

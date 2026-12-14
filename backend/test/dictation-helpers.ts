@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import {
   DICTATION_DATE_FIELDS,
   DICTATION_TIME_FIELDS,
+  dictationModelEntrySchema,
   type DictationEventDraft,
   type DictationItemDraft,
   type DictationModelEntry,
@@ -74,9 +75,36 @@ interface DatasetFile {
 let run: RunFile | null = null
 let dataset: DatasetFile | null = null
 
+/** Liest gespeicherte Einträge über die flache Form (ältere ohne Änderungsfelder bekommen Platzhalter). */
+function readRunFile(file: string): RunFile {
+  const raw = JSON.parse(readFileSync(file, 'utf8')) as RunFile
+  return {
+    ...raw,
+    cases: raw.cases.map((c) => ({
+      ...c,
+      output: c.output
+        ? { entries: c.output.entries.map((e) => dictationModelEntrySchema.parse(e)) }
+        : null,
+    })),
+  }
+}
+
 function loadRun(): RunFile {
-  run ??= JSON.parse(readFileSync(RUN_FILE, 'utf8')) as RunFile
+  run ??= readRunFile(RUN_FILE)
   return run
+}
+
+// Von Hand geschriebene Antworten zu Änderungsfällen (nicht gemessen).
+const HAND_FILE = join(__dirname, 'fixtures', 'aenderungen-von-hand.json')
+let hand: RunFile | null = null
+
+/** Ein von Hand geschriebener Änderungsfall (d33, d37, d39, d42): Diktat und Antwort. */
+export function handCase(id: string): { text: string; entries: DictationWireEntry[] } {
+  hand ??= readRunFile(HAND_FILE)
+  const output = hand.cases.find((c) => c.id === id)?.output
+  const text = loadDataset().cases.find((c) => c.id === id)?.text
+  if (!output || !text) throw new Error(`Von Hand: Fall ${id} fehlt.`)
+  return { text, entries: output.entries.map(flatToWire) }
 }
 function loadDataset(): DatasetFile {
   dataset ??= JSON.parse(readFileSync(DATASET_FILE, 'utf8')) as DatasetFile
@@ -122,6 +150,11 @@ export function flatToWire(entry: DictationModelEntry): DictationWireEntry {
     merchant: entry.merchant,
     pickupPlace: entry.pickupPlace,
     tracking: entry.tracking,
+    changeOp: entry.changeOp,
+    targetKind: entry.targetKind,
+    targetTitle: entry.targetTitle,
+    targetShop: entry.targetShop,
+    shiftMinutes: entry.shiftMinutes,
   }
 }
 

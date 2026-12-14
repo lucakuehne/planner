@@ -16,7 +16,7 @@ import { useNotices } from '@/composables/useNotices'
  * Dazu, ohne Ablauf, «Neue Version verfügbar» (`useAppUpdate`): bleibt
  * stehen, bis «Neu laden» oder «Später» gewählt wird.
  */
-const { notices, dismiss, runAction } = useNotices()
+const { notices, dismiss, runAction, hold, release } = useNotices()
 const { updateReady, reload, later } = useAppUpdate()
 const reloading = ref(false)
 const route = useRoute()
@@ -75,6 +75,10 @@ async function reloadApp(): Promise<void> {
       class="pointer-events-auto flex gap-3 rounded-lg border bg-card p-3 shadow-lg"
       role="status"
       data-testid="notice"
+      @mouseenter="hold(notice.id)"
+      @mouseleave="release(notice.id)"
+      @focusin="hold(notice.id)"
+      @focusout="release(notice.id)"
     >
       <Bell class="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
       <div class="min-w-0 flex-1">

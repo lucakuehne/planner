@@ -1,7 +1,7 @@
 import type {
   CreateProcurementItemRequest,
   CreateShipmentRequest,
-  ShipmentShorthandKind,
+  ShipmentEntryKind,
 } from '@planner/shared'
 import { ref } from 'vue'
 
@@ -16,8 +16,8 @@ import { ref } from 'vue'
  * auf jeder Seite gleich.
  */
 
-/** Vorbelegung für den Anlegemodus, etwa aus der Kurzschrift («Mehr Felder» in «Neu erfassen»). */
-export type ShipmentDraft = Partial<CreateShipmentRequest> & { kind?: ShipmentShorthandKind }
+/** Vorbelegung für den Anlegemodus, etwa aus dem Diktat. */
+export type ShipmentDraft = Partial<CreateShipmentRequest> & { kind?: ShipmentEntryKind }
 
 /** Eine bestehende Sendung im Ändern-Modus. */
 const shipmentId = ref<string | null>(null)

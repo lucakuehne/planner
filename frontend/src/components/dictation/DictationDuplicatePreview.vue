@@ -23,7 +23,14 @@ import { useModalFocus } from '@/composables/useModalFocus'
  * erfassen» (`z-[70]`: über Fenster und Meldungen; `docs/spec-diktat-geraete-stufe2.md`,
  * A.1).
  */
-const props = defineProps<{ duplicate: DictationExistingDuplicate }>()
+const props = withDefaults(
+  defineProps<{
+    duplicate: DictationExistingDuplicate
+    /** Bei Änderungskarten «Gewählter Eintrag». */
+    heading?: string
+  }>(),
+  { heading: 'Mögliches Duplikat von' },
+)
 const emit = defineEmits<{ close: [] }>()
 
 /** Fokus beim Öffnen auf «Schliessen», Tab im Kreis, beim Schliessen zurück, wo er war. */
@@ -125,7 +132,7 @@ const details = computed<{ title: string; lines: Line[] } | null>(() => {
     >
       <div class="flex items-start justify-between gap-2">
         <div>
-          <p class="text-xs text-muted-foreground">Mögliches Duplikat von</p>
+          <p class="text-xs text-muted-foreground">{{ heading }}</p>
           <p class="font-medium">{{ duplicate.label }}</p>
         </div>
         <button

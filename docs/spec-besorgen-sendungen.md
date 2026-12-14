@@ -1,5 +1,9 @@
 # Spezifikation: Besorgen & Sendungen (Stufe A + B zusammen)
 
+> **Hinweis (14.12.2026):** Die Kurzschrift («Milch 2l @coop bis fr») ist entfallen, im Erfassen wie
+> auf der Besorgen-Seite (`docs/spec-diktat-aendern.md`, Paket K). Erfasst wird über das volle
+> Formular oder per Diktat.
+
 Grundlage: `docs/entwurf-beschaffung-sendungen.md` samt «Entscheidungen (Luca, 01.12.2026)» und
 der früher genehmigte Grundentwurf der Einkaufsliste. Dieses Dokument legt **jede Schnittstelle**
 fest, damit mehrere Leute parallel bauen können, ohne sich abzusprechen. Wo der Entwurf offen oder

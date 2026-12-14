@@ -1,40 +1,28 @@
 <script setup lang="ts">
-import { localDateOf } from '@planner/shared'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DictationPanel from '@/components/dictation/DictationPanel.vue'
 import NewEntryKindPicker from '@/components/layout/NewEntryKindPicker.vue'
-import Button from '@/components/ui/Button.vue'
 import { injectDictation } from '@/composables/useDictation'
 import { registerDictationSurface } from '@/composables/useDictationSurface'
 import { keyboardPrimed } from '@/composables/useKeyboardHandoff'
-import { keyboardLikelyUp, useKeyboardInset } from '@/composables/useKeyboardInset'
 import { finePointer } from '@/composables/useModalFocus'
 import { rememberKind } from '@/composables/useNewEntry'
 import { showNotice } from '@/composables/useNotices'
-import { useShorthandCapture } from '@/composables/useShorthandCapture'
 import {
   ENTRY_KINDS,
   ENTRY_SLUGS,
   availableKind,
   dialogInputsFor,
   entryTabId,
-  isShorthandKind,
   textOnLeave,
   type DialogInputs,
   type EntryKind,
   type NewEntryContext,
   type NewEntryKind,
-  type ShorthandKind,
 } from '@/lib/new-entry'
-import {
-  dictationTabVisible,
-  focusTarget as fieldIn,
-  itemExpansion,
-  shipmentExpansion,
-} from '@/lib/quick-capture'
+import { dictationTabVisible, focusTarget as fieldIn } from '@/lib/quick-capture'
 import EntryForm from './EntryForm.vue'
-import ShorthandLine from './ShorthandLine.vue'
 
 /**
  * Erfassen: Umschalter und Inhalt, ein Zustand (`docs/spec-erfassen.md`,
@@ -46,12 +34,9 @@ import ShorthandLine from './ShorthandLine.vue'
  * - **Diktat:** `DictationPanel` (Feld mit Mikrofon und wartende Texte, mit
  *   Karten die Prüfliste). Der Reiter ist nur da, wenn `dictationTabVisible`
  *   gilt; sonst fällt eine Vorauswahl «Diktat» auf «Aufgabe» zurück.
- * - **Termin:** das volle Formular (eingebettet).
- * - **Aufgabe, Besorgung, Sendung:** «Kurzschrift + mehr» — oben die Zeile
- *   mit Vorschau, «Mehr Felder» klappt das volle Formular auf und übernimmt
- *   das Erkannte. Aufgeklappt ist das Formular die einzige Quelle; die
- *   Zeile ist ausgeblendet, ihr Text bleibt aber stehen und kommt beim
- *   Zuklappen unverändert zurück.
+ * - **Termin, Aufgabe, Besorgung, Sendung:** immer das volle Formular
+ *   (eingebettet). Eine Kurzschrift-Zeile gibt es nicht mehr; Schnelles
+ *   erfasst das Diktat (`docs/spec-diktat-aendern.md`, Paket K).
  *
  * Beim Wechsel der Art wandert der Titel mit (`textOnLeave`), aber
  * Diktat-Text und Titel vermischen sich nie: Die Oberfläche merkt sich den
@@ -74,32 +59,23 @@ const emit = defineEmits<{ close: []; done: [] }>()
 const dictation = injectDictation()
 const route = useRoute()
 const router = useRouter()
-const shorthand = useShorthandCapture(() => props.context)
-const { inset } = useKeyboardInset()
-const formId = useId()
 const panelId = useId()
 
 // ── Zustand ──────────────────────────────────────────────────────────────────
 
 const kind = ref<EntryKind>(props.initialKind)
-const expanded = ref(false)
-const lineText = ref('')
 /** Der zuletzt gemerkte Titel ausserhalb des Diktats. */
 const entryText = ref('')
-/** Nur beim Aufklappen und beim Wechsel neu gebaut, nie im Template. */
+/** Nur beim Start und beim Wechsel neu gebaut, nie im Template. */
 const formInputs = shallowRef<DialogInputs | null>(null)
-/** Jedes Aufklappen hängt ein frisches Formular ein. */
+/** Jeder Wechsel hängt ein frisches Formular ein. */
 const formKey = ref(0)
-/** Hinweise beim Aufklappen (nicht übernommene Läden, Fehler der Kurzschrift). */
-const notes = ref<string[]>([])
 /** Das eingebettete Formular hat angelegt (`saved` kommt vor `close`). */
 let formSaved = false
 
 const formRef = ref<InstanceType<typeof EntryForm> | null>(null)
-const lineRef = ref<InstanceType<typeof ShorthandLine> | null>(null)
 const pickerRef = ref<InstanceType<typeof NewEntryKindPicker> | null>(null)
 const contentRoot = ref<HTMLElement | null>(null)
-const collapseBox = ref<HTMLElement | null>(null)
 
 const dictationVisible = computed(() =>
   dictationTabVisible({
@@ -115,43 +91,30 @@ const activeKind = computed<EntryKind>(() => availableKind(kind.value, dictation
 const visibleKinds = computed<EntryKind[]>(() =>
   ENTRY_KINDS.filter((candidate) => candidate !== 'dictation' || dictationVisible.value),
 )
-const shorthandKind = computed<ShorthandKind | null>(() =>
-  isShorthandKind(activeKind.value) ? activeKind.value : null,
-)
 
-/** Speichern oder Übernehmen läuft: kein Wechsel, kein Zuklappen, kein Schliessen. */
-const busy = computed(
-  () =>
-    (formRef.value?.isSaving() ?? false) || shorthand.pending.value || dictation.committing.value,
-)
+/** Speichern oder Übernehmen läuft: kein Wechsel, kein Schliessen. */
+const busy = computed(() => (formRef.value?.isSaving() ?? false) || dictation.committing.value)
 
-/** Fester Höhe im Fenster: Diktat, Termin und aufgeklappte Formulare. */
-const tall = computed(
-  () =>
-    activeKind.value === 'dictation' ||
-    activeKind.value === 'event' ||
-    (shorthandKind.value !== null && expanded.value),
-)
-
-if (activeKind.value === 'event') setForm(dialogInputsFor('event', props.context, ''))
+{
+  const start = activeKind.value
+  if (start !== 'dictation') setForm(dialogInputsFor(start, props.context, ''))
+}
 
 /*
  * Die Art kann auch ohne `switchTo` wechseln: Verschwindet der Reiter
  * «Diktat» (Text entfernt, Karten verworfen, Diktat ausgeschaltet), fällt die
  * Ansicht still auf «Aufgabe» zurück (`kind` bleibt «Diktat», damit der
- * Reiter zurückkommt, wenn er wieder erscheint). Dann den Inhalt der
- * Aufgabe herrichten wie bei einem Wechsel; sonst stünde «Weniger Felder»
- * ohne Formular da (beim Wechsel ins Diktat war das Formular weggeräumt).
+ * Reiter zurückkommt, wenn er wieder erscheint). Dann das Formular der
+ * Aufgabe einhängen wie bei einem Wechsel (beim Wechsel ins Diktat war das
+ * Formular weggeräumt).
  */
 watch(activeKind, (next) => {
   if (next === kind.value) {
     if (next === 'dictation') setForm(null)
     return
   }
-  if (!isShorthandKind(next)) return
-  lineText.value = entryText.value
-  notes.value = []
-  setForm(expanded.value ? dialogInputsFor(next, props.context, entryText.value) : null)
+  if (next === 'dictation') return
+  setForm(dialogInputsFor(next, props.context, entryText.value))
 })
 
 function setForm(inputs: DialogInputs | null): void {
@@ -168,15 +131,14 @@ function formField(): HTMLElement | null {
 
 /**
  * Das Feld für den ersten Fokus, ohne selbst zu fokussieren
- * (`docs/spec-erfassen.md`, 9.2): Diktat ohne Karten das Textfeld, die
- * Zeile, sonst das erste Feld des Formulars, aber nur mit feinem Zeiger
- * oder wenn der Stellvertreter die Tastatur hält. `null`: die Überschrift.
+ * (`docs/spec-erfassen.md`, 9.2): Diktat ohne Karten das Textfeld, sonst
+ * das erste Feld des Formulars, aber nur mit feinem Zeiger oder wenn der
+ * Stellvertreter die Tastatur hält. `null`: die Überschrift.
  */
 function focusTarget(): HTMLElement | null {
   const root = contentRoot.value
   if (!root) return null
   if (activeKind.value === 'dictation') return dictation.hasCards.value ? null : fieldIn(root)
-  if (shorthandKind.value && !expanded.value) return lineRef.value?.input() ?? null
   return finePointer() || keyboardPrimed() ? formField() : null
 }
 
@@ -185,85 +147,23 @@ function focusTarget(): HTMLElement | null {
 async function switchTo(next: EntryKind, keyboard: boolean): Promise<void> {
   if (next === activeKind.value || busy.value) return
   const leaving = activeKind.value
-  const kept = textOnLeave(leaving, {
-    expanded: expanded.value,
-    lineText: lineText.value,
-    formTitle: formRef.value?.entryTitle() ?? '',
-  })
+  const kept = textOnLeave(leaving, { formTitle: formRef.value?.entryTitle() ?? '' })
   if (kept !== null) entryText.value = kept
   // Ein anderer Reiter blendet das Feld aus: eine laufende Aufnahme beenden.
   if (leaving === 'dictation') dictation.voice.stop()
-  shorthand.error.value = ''
-  notes.value = []
   kind.value = next
   if (next === 'dictation') {
     setForm(null)
     void dictation.reopen()
-  } else if (next === 'event') {
-    setForm(dialogInputsFor('event', props.context, entryText.value))
   } else {
-    lineText.value = entryText.value
-    setForm(expanded.value ? dialogInputsFor(next, props.context, entryText.value) : null)
+    setForm(dialogInputsFor(next, props.context, entryText.value))
   }
   await nextTick()
   if (keyboard) pickerRef.value?.focusSelected()
   else if (finePointer()) focusTarget()?.focus()
 }
 
-// ── «Mehr Felder» und «Weniger Felder» ───────────────────────────────────────
-
-function expansionFor(
-  target: ShorthandKind,
-  text: string,
-): { inputs: DialogInputs; notes: string[] } {
-  const today = localDateOf(new Date())
-  if (target === 'item') {
-    const result = itemExpansion(text, today, shorthand.shops.value)
-    return { inputs: { kind: 'item', draft: result.draft }, notes: result.notes }
-  }
-  if (target === 'shipment') {
-    const result = shipmentExpansion(text, today, shorthand.shops.value, new Date())
-    return { inputs: { kind: 'shipment', draft: result.draft }, notes: result.notes }
-  }
-  return { inputs: dialogInputsFor('task', props.context, text), notes: [] }
-}
-
-async function expand(): Promise<void> {
-  const target = shorthandKind.value
-  if (!target || busy.value) return
-  shorthand.error.value = ''
-  const result = expansionFor(target, lineText.value)
-  setForm(result.inputs)
-  notes.value = result.notes
-  expanded.value = true
-  await nextTick()
-  // Mit Maus oder offener Tastatur gleich ins Formular, sonst auf «Weniger Felder».
-  const field = finePointer() || keyboardLikelyUp(inset.value) ? formField() : null
-  ;(field ?? collapseBox.value?.querySelector<HTMLElement>('button'))?.focus()
-}
-
-async function collapse(): Promise<void> {
-  if (busy.value) return
-  if (formRef.value?.isDirty() && !window.confirm('Die Angaben im Formular gehen verloren.')) {
-    return
-  }
-  expanded.value = false
-  setForm(null)
-  notes.value = []
-  await nextTick()
-  lineRef.value?.input()?.focus()
-}
-
 // ── Anlegen ──────────────────────────────────────────────────────────────────
-
-async function submitLine(): Promise<void> {
-  const target = shorthandKind.value
-  if (!target) return
-  if (!(await shorthand.capture(target, lineText.value))) return
-  rememberKind(target)
-  lineText.value = ''
-  emit('done')
-}
 
 function onFormSaved(saved: NewEntryKind, title: string): void {
   formSaved = true
@@ -324,9 +224,10 @@ const contentClass = computed(() => {
 defineExpose({
   focusTarget,
   busy: (): boolean => busy.value,
-  tall: (): boolean => tall.value,
+  /** Feste Höhe im Fenster: Diktat und Formulare haben sie immer. */
+  tall: (): boolean => true,
   /** Ändert sich, wenn der Inhalt ausgetauscht wird (für den Fokus-Rückfall). */
-  shape: (): string => `${activeKind.value}:${expanded.value}:${formKey.value}`,
+  shape: (): string => `${activeKind.value}:${formKey.value}`,
 })
 </script>
 
@@ -369,63 +270,13 @@ defineExpose({
       />
 
       <EntryForm
-        v-else-if="activeKind === 'event' && formInputs"
+        v-else-if="formInputs"
         :key="formKey"
         ref="formRef"
         :inputs="formInputs"
         @saved="onFormSaved"
         @close="onFormClose"
       />
-
-      <template v-else-if="shorthandKind">
-        <ShorthandLine
-          v-if="!expanded"
-          ref="lineRef"
-          v-model="lineText"
-          :kind="shorthandKind"
-          :shops="shorthand.shops.value"
-          :error="shorthand.error.value"
-          :pending="shorthand.pending.value"
-          :controls="formId"
-          @submit="submitLine"
-          @expand="expand"
-        />
-        <div v-else class="space-y-3">
-          <div ref="collapseBox" class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <Button
-              variant="outline"
-              size="sm"
-              aria-expanded="true"
-              :aria-controls="formId"
-              :disabled="busy"
-              data-testid="shorthand-collapse"
-              @click="collapse"
-            >
-              Weniger Felder
-            </Button>
-            <p
-              v-if="lineText.trim()"
-              class="min-w-0 flex-1 truncate text-xs text-muted-foreground"
-              :title="lineText"
-            >
-              Kurzschrift: ‹{{ lineText.trim() }}›
-            </p>
-          </div>
-          <ul v-if="notes.length" class="space-y-1 text-sm text-muted-foreground" role="note">
-            <li v-for="note in notes" :key="note">{{ note }}</li>
-          </ul>
-          <div :id="formId">
-            <EntryForm
-              v-if="formInputs"
-              :key="formKey"
-              ref="formRef"
-              :inputs="formInputs"
-              @saved="onFormSaved"
-              @close="onFormClose"
-            />
-          </div>
-        </div>
-      </template>
     </div>
   </div>
 </template>

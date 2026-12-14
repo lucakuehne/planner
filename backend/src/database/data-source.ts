@@ -28,6 +28,7 @@ import { Invitation } from '../auth/invitation.entity'
 import { RefreshToken } from '../auth/refresh-token.entity'
 import { Comment } from '../comments/comment.entity'
 import { DictationEntry } from '../dictation/dictation-entry.entity'
+import { DictationChange } from '../dictation/dictation-change.entity'
 import { DictationResult } from '../dictation/dictation-result.entity'
 import { DictationRun } from '../dictation/dictation-run.entity'
 import { DictationVoiceSession } from '../dictation/voice/dictation-voice-session.entity'
@@ -103,6 +104,7 @@ export const ENTITIES = [
   DictationRun,
   DictationResult,
   DictationEntry,
+  DictationChange,
   DictationVoiceSession,
 ]
 

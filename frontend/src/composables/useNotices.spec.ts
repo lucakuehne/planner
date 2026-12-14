@@ -2,7 +2,16 @@ import type { ShipmentActionResultDto } from '@planner/shared'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/api/client'
 import { errandNotice } from '@/components/procurement/errandNotice'
-import { dismissNotice, runNoticeAction, showNotice, useNotices } from './useNotices'
+import {
+  ACTION_LIFETIME_MS,
+  LIFETIME_MS,
+  dismissNotice,
+  holdNotice,
+  releaseNotice,
+  runNoticeAction,
+  showNotice,
+  useNotices,
+} from './useNotices'
 
 /**
  * Knöpfe in Hinweisen («Rückgängig») und der Text nach «Abholen einplanen».
@@ -42,6 +51,30 @@ describe('runNoticeAction', () => {
     const { notices } = useNotices()
     await runNoticeAction(notices.value[0]!)
     expect(run).toHaveBeenCalledOnce()
+    expect(notices.value).toEqual([])
+  })
+})
+
+describe('Lebensdauer', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('mit Knopf 30 s statt 10 s; gehalten bleibt er, losgelassen läuft die Zeit neu', () => {
+    vi.useFakeTimers()
+    showNotice('Diktat', 'ohne Knopf')
+    showNotice('Diktat', '1 verschoben', { label: 'Rückgängig', run: () => {} })
+    const { notices } = useNotices()
+    vi.advanceTimersByTime(LIFETIME_MS)
+    expect(notices.value.map((n) => n.body)).toEqual(['1 verschoben'])
+    const id = notices.value[0]!.id
+    holdNotice(id)
+    vi.advanceTimersByTime(ACTION_LIFETIME_MS * 2)
+    expect(notices.value).toHaveLength(1)
+    releaseNotice(id)
+    vi.advanceTimersByTime(ACTION_LIFETIME_MS - 1)
+    expect(notices.value).toHaveLength(1)
+    vi.advanceTimersByTime(1)
     expect(notices.value).toEqual([])
   })
 })

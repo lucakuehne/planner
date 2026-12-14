@@ -151,8 +151,8 @@ function fieldOf(entry: Entry, name: string): { value: unknown; gap: boolean } {
   }
 }
 
-const SHOP_FIELDS = new Set(['shop', 'merchant', 'pickupPlace'])
-const TIME_FIELDS = new Set(['startTime', 'endTime'])
+const SHOP_FIELDS = new Set(['shop', 'merchant', 'pickupPlace', 'targetShop'])
+const TIME_FIELDS = new Set(['startTime', 'endTime', 'targetTime'])
 
 function makeShopMatcher(shopNames: readonly string[]) {
   const shops = shopNames.map((name) => ({ id: name, name }))
@@ -341,8 +341,21 @@ function titleOf(entry: Entry): string {
   return typeof entry.title === 'string' ? entry.title : ''
 }
 
+/**
+ * Bei Änderungen (`kind` CHANGE) beschreibt `targetTitle` den bestehenden
+ * Eintrag; `title` ist dort meist leer. Erwartet der Fall eine Änderung,
+ * zählt deshalb `targetTitle` (Rückfall `title`).
+ */
+function titleFor(entry: Entry, expected: ExpectedEntry): string {
+  if (expected.kind === 'CHANGE' || entry.kind === 'CHANGE') {
+    const target = typeof entry.targetTitle === 'string' ? entry.targetTitle : ''
+    if (target.trim() !== '') return target
+  }
+  return titleOf(entry)
+}
+
 function titleMatches(entry: Entry, expected: ExpectedEntry): boolean {
-  const title = norm(titleOf(entry))
+  const title = norm(titleFor(entry, expected))
   return expected.titleAny.some((part) => title.includes(norm(part)))
 }
 
@@ -552,7 +565,7 @@ function scoreCase(evalCase: EvalCase, result: CaseResult | undefined, env: Scor
       label: `Titel ${name}`,
       ok: !!entry,
       expected: expEntry.titleAny.join(' | '),
-      got: entry ? titleOf(entry) : '(kein passender Eintrag)',
+      got: entry ? titleFor(entry, expEntry) : '(kein passender Eintrag)',
     })
     if (!entry) {
       unmatched += 1
@@ -742,9 +755,12 @@ function main(): void {
 
   // Die Beispiele aus dem Entwurf (focus «beispiel») getrennt von den übrigen
   // Fällen, damit Ähnlichkeit mit der Anleitung das Gesamtbild nicht schönt.
+  const isChangeCase = (s: CaseScore) => s.focus.some((focus) => focus.startsWith('aenderung'))
   const groups = [
     { name: 'Beispiele aus dem Entwurf', pick: (s: CaseScore) => s.focus.includes('beispiel') },
     { name: 'Übrige Fälle', pick: (s: CaseScore) => !s.focus.includes('beispiel') },
+    // Änderungen an Bestehendem (d31 bis d44), zusätzlich als eigene Zeile.
+    { name: 'Änderungen', pick: isChangeCase },
   ].map(({ name, pick }) => {
     const group = scored.filter(pick)
     const checks = group.flatMap((s) => s.checks).filter((c) => !c.gap)

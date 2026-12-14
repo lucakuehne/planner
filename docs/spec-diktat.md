@@ -1,5 +1,10 @@
 # Spezifikation: Diktat-Erfassung, Stufe 1
 
+> **Hinweis (14.12.2026):** Das Diktat kann jetzt auch Bestehendes verschieben, ändern, erledigen
+> und löschen; die Prüfliste zeigt «vorher → nachher», «Rückgängig» nimmt Änderungen zurück
+> (`docs/spec-diktat-aendern.md`, löst Entscheid 23 ab). Die Kurzschrift-Zeile im Erfassen gibt es
+> nicht mehr.
+
 > **Hinweis:** Blatt der Schnellerfassung (`QuickCapture`), Diktat-Dialog und Seitenleisten-Eintrag
 > «Diktat» sind seit 09.12.2026 durch das gemeinsame Erfassen ersetzt (`docs/spec-erfassen.md`):
 > Fenster ab `md`, Seite `/erfassen` darunter. Überholt: 5.4 (Stufe 1), A.1 und die Oberflächen in

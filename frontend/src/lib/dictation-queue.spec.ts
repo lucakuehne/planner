@@ -101,6 +101,13 @@ function modelEntry(): DictationModelEntry {
     expectedOn: date,
     pickupUntil: date,
     sendBy: date,
+    changeOp: 'NONE',
+    targetKind: 'NONE',
+    targetTitle: '',
+    targetShop: '',
+    shiftMinutes: 0,
+    targetDate: date,
+    targetTime: time,
   }
 }
 

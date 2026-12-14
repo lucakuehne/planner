@@ -211,6 +211,36 @@ export class RecurrenceWriteService {
   }
 
   /**
+   * Rückgängig von «nur dieser löschen» (Diktat): die Ausnahme SKIPPED fällt
+   * weg. Gab es eine Ausweichzeile, kommt sie aus dem Papierkorb zurück und
+   * die Ausnahme wird wieder OVERRIDDEN. `ALREADY`: das Vorkommen ist nicht
+   * mehr übersprungen; `GONE`: die Ausweichzeile ist endgültig weg.
+   */
+  async unskipOccurrence(
+    manager: EntityManager,
+    series: RecurrenceSeries,
+    occurrenceStart: Date,
+    overrideEntityId: string | null,
+  ): Promise<'RESTORED' | 'ALREADY' | 'GONE'> {
+    const repo = manager.getRepository(RecurrenceException)
+    const existing = await repo.findOne({ where: { seriesId: series.id, occurrenceStart } })
+    if (!existing || existing.kind !== 'SKIPPED') return 'ALREADY'
+    if (overrideEntityId) {
+      const restored = await manager.query<Array<{ id: string }>>(
+        `UPDATE events SET deleted_at = NULL, updated_at = now()
+          WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NOT NULL
+          RETURNING id`,
+        [overrideEntityId, series.workspaceId],
+      )
+      if (restored.length === 0) return 'GONE'
+      await repo.update({ id: existing.id }, { kind: 'OVERRIDDEN', overrideEntityId })
+      return 'RESTORED'
+    }
+    await repo.delete({ id: existing.id })
+    return 'RESTORED'
+  }
+
+  /**
    * „Dieser und alle folgenden": die alte Serie endet, eine neue beginnt.
    *
    * Gibt `null` zurück, wenn vor dem Schnitt nichts übrig bliebe — dann ist

@@ -48,6 +48,13 @@ export function modelEntry(partial: Partial<DictationModelEntry>): DictationMode
     expectedOn: NO_DATE,
     pickupUntil: NO_DATE,
     sendBy: NO_DATE,
+    changeOp: 'NONE',
+    targetKind: 'NONE',
+    targetTitle: '',
+    targetShop: '',
+    shiftMinutes: 0,
+    targetDate: NO_DATE,
+    targetTime: NO_TIME,
     ...partial,
   }
 }

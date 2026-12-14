@@ -26,7 +26,6 @@ const emit = defineEmits<{
 interface EmbeddedForm {
   entryTitle: () => string
   isSaving: () => boolean
-  isDirty: () => boolean
 }
 
 const form = ref<EmbeddedForm | null>(null)
@@ -34,7 +33,6 @@ const form = ref<EmbeddedForm | null>(null)
 defineExpose({
   entryTitle: (): string => form.value?.entryTitle() ?? '',
   isSaving: (): boolean => form.value?.isSaving() ?? false,
-  isDirty: (): boolean => form.value?.isDirty() ?? false,
 })
 
 function onTaskSaved(task: TaskDto): void {

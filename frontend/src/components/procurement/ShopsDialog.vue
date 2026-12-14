@@ -163,7 +163,8 @@ const SELECT =
       v-if="shops.isSuccess.value && sorted.length === 0"
       class="mb-4 text-sm text-muted-foreground"
     >
-      Noch keine Läden. Lege unten einen an — oder tippe auf der Liste «@coop».
+      Noch keine Läden. Lege unten einen an — oder wähle beim Erfassen einer Besorgung einen neuen
+      unter «Laden».
     </p>
 
     <ul class="space-y-3">

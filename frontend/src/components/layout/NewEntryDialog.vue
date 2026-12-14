@@ -16,9 +16,9 @@ import { isOpenDialog } from '@/lib/focus-trap'
  * der Art (`EntrySurface`). Löst den früheren Diktat-Dialog ab; dessen
  * Escape-Logik und die Anpassung an die iPad-Tastatur stehen hier.
  *
- * - **Höhe:** Diktat, Termin und aufgeklappte Formulare fest (das Diktat
- *   springt nicht zwischen Feld und Prüfliste, Formulare scrollen innen),
- *   die Kurzschrift-Zeile mit natürlicher Höhe. Die Breite bleibt gleich.
+ * - **Höhe:** immer fest, beim Diktat wie bei den Formularen (das Diktat
+ *   springt nicht zwischen Feld und Prüfliste, Formulare scrollen innen).
+ *   Die Breite bleibt gleich.
  * - **Nicht teleportiert, `z-50` in `#app`:** Die Details-Dialoge der
  *   Prüfliste und die Duplikat-Vorschau hängen am Ende von `body` und liegen
  *   darüber.

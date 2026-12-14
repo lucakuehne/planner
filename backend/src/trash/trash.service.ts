@@ -8,7 +8,11 @@ import {
 } from '@planner/shared'
 import { DataSource, type EntityManager } from 'typeorm'
 import { ActivityService } from '../activity/activity.service'
-import { ChangeFeedService, systemWriteContext } from '../activity/change-feed.service'
+import {
+  ChangeFeedService,
+  systemWriteContext,
+  type WriteContext,
+} from '../activity/change-feed.service'
 import type { AuthContext } from '../auth/auth-context'
 import { AccessScopeService } from '../common/access-scope.service'
 import { tagColorSql } from '../common/tag-color'
@@ -114,87 +118,95 @@ export class TrashService {
     const scope = await this.scopes.forUser(ctx)
     const table = TABLES[entityType]
 
-    const rows = await this.dataSource.query<
-      Array<{ workspace_id: string; parent_task_id: string | null }>
-    >(
-      `SELECT workspace_id,
-              ${entityType === 'TASK' ? 'parent_task_id' : 'NULL AS parent_task_id'}
-         FROM ${table} WHERE id = $1 AND deleted_at IS NOT NULL`,
+    const rows = await this.dataSource.query<Array<{ workspace_id: string }>>(
+      `SELECT workspace_id FROM ${table} WHERE id = $1 AND deleted_at IS NOT NULL`,
       [entityId],
     )
     const row = rows[0]
     if (!row) throw new NotFoundException('Dieser Eintrag liegt nicht im Papierkorb.')
     scope.assertCanWrite(row.workspace_id)
 
-    if (entityType === 'TASK' || entityType === 'EVENT') {
-      await this.dataSource.transaction(async (manager) => {
-        await manager.query(`UPDATE ${table} SET deleted_at = NULL WHERE id = $1`, [entityId])
+    /*
+     * Alle Arten über den Änderungs-Strom (`docs/spec-diktat-aendern.md`,
+     * 11.2): so geht der Live-Zeiger an die offenen Browser, und dieselbe
+     * Wiederherstellung lässt sich aus «Rückgängig» des Diktats in dessen
+     * Transaktion aufrufen (`restoreWithin`).
+     */
+    await this.changeFeed.inTransaction((wc) => this.restoreWithin(ctx, wc, entityType, entityId))
+  }
 
-        if (entityType === 'TASK') {
-          if (row.parent_task_id) {
-            await manager.query(`UPDATE tasks SET deleted_at = NULL WHERE id = $1`, [
-              row.parent_task_id,
-            ])
-          }
-          // Unteraufgaben, die zusammen mit dieser Aufgabe geloescht wurden,
-          // kommen mit zurueck.
-          await manager.query(`UPDATE tasks SET deleted_at = NULL WHERE parent_task_id = $1`, [
-            entityId,
+  /** Wiederherstellen in einer bestehenden Transaktion — Verhalten wie `restore`. */
+  async restoreWithin(
+    ctx: AuthContext,
+    wc: WriteContext,
+    entityType: TrashEntityType,
+    entityId: string,
+  ): Promise<void> {
+    const manager = wc.manager
+    const table = TABLES[entityType]
+    // Gesperrt gelesen: zwei gleichzeitige Wiederherstellungen reihen sich auf.
+    const locked = await manager.query<
+      Array<{ id: string; workspace_id: string; parent_task_id: string | null }>
+    >(
+      `SELECT id, workspace_id,
+              ${entityType === 'TASK' ? 'parent_task_id' : 'NULL AS parent_task_id'}
+         FROM ${table} WHERE id = $1 AND deleted_at IS NOT NULL FOR UPDATE`,
+      [entityId],
+    )
+    const row = locked[0]
+    if (!row) throw new NotFoundException('Dieser Eintrag liegt nicht im Papierkorb.')
+    const scope = await this.scopes.forUser(ctx, manager)
+    scope.assertCanWrite(row.workspace_id)
+
+    if (entityType === 'TASK' || entityType === 'EVENT') {
+      await manager.query(`UPDATE ${table} SET deleted_at = NULL WHERE id = $1`, [entityId])
+
+      if (entityType === 'TASK') {
+        if (row.parent_task_id) {
+          await manager.query(`UPDATE tasks SET deleted_at = NULL WHERE id = $1`, [
+            row.parent_task_id,
           ])
         }
-        await this.activity.record(ctx, { entityType, entityId, action: 'restored' }, manager)
-      })
+        // Unteraufgaben, die zusammen mit dieser Aufgabe geloescht wurden,
+        // kommen mit zurueck.
+        await manager.query(`UPDATE tasks SET deleted_at = NULL WHERE parent_task_id = $1`, [
+          entityId,
+        ])
+      }
+      await this.activity.record(ctx, { entityType, entityId, action: 'restored' }, manager)
       return
     }
 
-    /*
-     * Läden, Artikel und Sendungen melden sich über den Änderungs-Strom: so
-     * geht der Live-Zeiger an die offenen Browser, und die Besorgen-Ansichten
-     * zeigen das Zurückgeholte sofort.
-     */
-    await this.changeFeed.inTransaction(async (wc) => {
-      const manager = wc.manager
-      // Gesperrt gelesen: zwei gleichzeitige Wiederherstellungen reihen sich auf.
-      const locked = await manager.query<Array<{ id: string }>>(
-        `SELECT id FROM ${table} WHERE id = $1 AND deleted_at IS NOT NULL FOR UPDATE`,
-        [entityId],
-      )
-      if (locked.length === 0) {
-        throw new NotFoundException('Dieser Eintrag liegt nicht im Papierkorb.')
-      }
+    if (entityType === 'SHOP') await this.assertShopNameFree(manager, entityId)
+    if (entityType === 'SHIPMENT') await this.releaseTakenEvent(manager, entityId)
 
-      if (entityType === 'SHOP') await this.assertShopNameFree(manager, entityId)
-      if (entityType === 'SHIPMENT') await this.releaseTakenEvent(manager, entityId)
-
-      // Kein Trigger setzt `updated_at` — ein rohes UPDATE muss es selbst tun.
-      await manager.query(
-        `UPDATE ${table} SET deleted_at = NULL, updated_at = now() WHERE id = $1`,
-        [entityId],
-      )
-      await this.changeFeed.record(ctx, wc, {
-        entityType,
-        entityId,
-        action: 'restored',
-        workspaceId: row.workspace_id,
-      })
-      /*
-       * Ist das einzige Paket des Artikels angekommen, während er im
-       * Papierkorb lag, hat `markDone` ihn übergangen. Zurückgeholt wäre er
-       * sonst für immer offen — derselbe Abgleich wie nach dem Löschen einer
-       * Sendung.
-       */
-      if (entityType === 'PROCUREMENT_ITEM') {
-        const acquired = await this.shipmentEffects.reconcileAcquisition(wc, [entityId])
-        if (acquired.length > 0) {
-          await this.changeFeed.record(ctx, systemWriteContext(wc), {
-            entityType,
-            entityId,
-            action: 'acquired',
-            workspaceId: row.workspace_id,
-          })
-        }
-      }
+    // Kein Trigger setzt `updated_at` — ein rohes UPDATE muss es selbst tun.
+    await manager.query(`UPDATE ${table} SET deleted_at = NULL, updated_at = now() WHERE id = $1`, [
+      entityId,
+    ])
+    await this.changeFeed.record(ctx, wc, {
+      entityType,
+      entityId,
+      action: 'restored',
+      workspaceId: row.workspace_id,
     })
+    /*
+     * Ist das einzige Paket des Artikels angekommen, während er im
+     * Papierkorb lag, hat `markDone` ihn übergangen. Zurückgeholt wäre er
+     * sonst für immer offen — derselbe Abgleich wie nach dem Löschen einer
+     * Sendung.
+     */
+    if (entityType === 'PROCUREMENT_ITEM') {
+      const acquired = await this.shipmentEffects.reconcileAcquisition(wc, [entityId])
+      if (acquired.length > 0) {
+        await this.changeFeed.record(ctx, systemWriteContext(wc), {
+          entityType,
+          entityId,
+          action: 'acquired',
+          workspaceId: row.workspace_id,
+        })
+      }
+    }
   }
 
   /** Endgültig entfernen. Ohne Rückweg. */

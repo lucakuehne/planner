@@ -458,7 +458,18 @@ export class TasksService {
      * abgeschlossenen Unteraufgaben teilen sie. Hätte jede ihre eigene, bekäme
      * jede ihr eigenes Budget von 200 Aktionen.
      */
-    await this.changeFeed.inTransaction(async (wc) => {
+    await this.changeFeed.inTransaction((wc) => this.completeWithin(ctx, wc, taskId, request))
+    return this.get(ctx, taskId)
+  }
+
+  /** Abschliessen in einer bestehenden Transaktion (Diktat) — Verhalten wie `complete`. */
+  async completeWithin(
+    ctx: AuthContext,
+    wc: WriteContext,
+    taskId: string,
+    request: CompleteTaskRequest,
+  ): Promise<void> {
+    {
       const manager = wc.manager
       const repo = manager.getRepository(Task)
       const scope = await this.scopes.forUser(ctx, manager)
@@ -633,14 +644,18 @@ export class TasksService {
       // Der Serien-Nachfolger ist fachlich eine von Hand angelegte Aufgabe:
       // eigene Kaskade, Herkunft SYSTEM.
       if (successor) await this.recordCreated(ctx, systemWriteContext(wc), successor)
-    })
-
-    return this.get(ctx, taskId)
+    }
   }
 
   /** Wieder öffnen: zurück auf den ersten OPEN-Status des Mandanten. */
   async reopen(ctx: AuthContext, taskId: string): Promise<TaskDto> {
-    await this.changeFeed.inTransaction(async (wc) => {
+    await this.changeFeed.inTransaction((wc) => this.reopenWithin(ctx, wc, taskId))
+    return this.get(ctx, taskId)
+  }
+
+  /** Wieder öffnen in einer bestehenden Transaktion (Rückgängig des Diktats). */
+  async reopenWithin(ctx: AuthContext, wc: WriteContext, taskId: string): Promise<void> {
+    {
       const manager = wc.manager
       const scope = await this.scopes.forUser(ctx, manager)
       // Gesperrt gelesen, wie beim Abhaken: ein doppeltes „wieder öffnen"
@@ -711,17 +726,23 @@ export class TasksService {
       })
       // Was das Abhaken an Sendungen erledigt hat, wird wieder offen.
       if (fromCategory === 'DONE') await this.effects.onTaskReopened(ctx, wc, taskId)
-    })
-    return this.get(ctx, taskId)
+    }
   }
 
   async remove(ctx: AuthContext, taskId: string): Promise<void> {
     const scope = await this.scopes.forUser(ctx)
-    const task = await this.loadWritable(scope, taskId)
+    await this.loadWritable(scope, taskId)
     // Soft-Delete: Unteraufgaben wandern per Kaskade mit in den Papierkorb.
     // Eine Transaktion: sonst läge bei einem Abbruch die Elternaufgabe im
     // Papierkorb und ihre Unteraufgaben nicht.
-    await this.changeFeed.inTransaction(async (wc) => {
+    await this.changeFeed.inTransaction((wc) => this.removeWithin(ctx, wc, taskId))
+  }
+
+  /** In den Papierkorb in einer bestehenden Transaktion (Diktat), Unteraufgaben mit. */
+  async removeWithin(ctx: AuthContext, wc: WriteContext, taskId: string): Promise<void> {
+    const scope = await this.scopes.forUser(ctx, wc.manager)
+    const task = await this.loadWritable(scope, taskId, wc.manager)
+    {
       const repo = wc.manager.getRepository(Task)
       await repo.softDelete({ id: taskId })
       await repo
@@ -735,7 +756,7 @@ export class TasksService {
         action: 'deleted',
         workspaceId: task.workspaceId,
       })
-    })
+    }
   }
 
   // ── Abhängigkeiten ─────────────────────────────────────────────────────────

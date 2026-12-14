@@ -1,0 +1,626 @@
+<script setup lang="ts">
+import {
+  DICTATION_FLAG_TEXTS,
+  DICTATION_HINT_TEXTS,
+  ENTITY_KIND_LABELS,
+  applyChange,
+  changeOpLabel,
+  changeSummary,
+  selectedCandidate,
+  type DictationChangeDraft,
+  type DictationChangeOp,
+  type DictationChangeValues,
+  type DictationEntityKind,
+  type DictationExistingDuplicate,
+  type DictationFlag,
+  type PlainDate,
+  type ShopDto,
+} from '@planner/shared'
+import { CalendarClock, Check, CircleCheck, Info, PencilLine, Trash2, X } from 'lucide-vue-next'
+import { computed, ref, useId } from 'vue'
+import Button from '@/components/ui/Button.vue'
+import { injectDictation } from '@/composables/useDictation'
+import type { DictationCard } from '@/lib/dictation-drafts'
+import { isRed } from '@/lib/dictation-review'
+import DictationKindPicker from './DictationKindPicker.vue'
+import DictationTargetPicker from './DictationTargetPicker.vue'
+
+/**
+ * Eine Änderungskarte der Prüfliste (`docs/spec-diktat-aendern.md`, 10).
+ *
+ * Zeile 1: Symbol und Wort der Operation · Art, rechts der Haken. Zeile 2:
+ * der gewählte Eintrag bzw. die Stichworte. Zeile 3: «vorher → nachher»
+ * (vorher grau, nachher fett). Mehrere Kandidaten: rot «Eintrag wählen» und
+ * eine Liste zur Wahl; keiner: grau «Kein passender Eintrag gefunden», nicht
+ * anhakbar. Löschkarten haben eine rote linke Kante. Bearbeiten in der Karte:
+ * Operation, Eintrag, neue Werte; «Stattdessen neu anlegen» macht daraus eine
+ * neue Karte.
+ */
+const props = defineProps<{
+  card: DictationCard & { draft: DictationChangeDraft }
+  shops: ShopDto[]
+  today: PlainDate
+  open: boolean
+}>()
+const emit = defineEmits<{
+  toggleOpen: []
+  /** Zweites Argument: die Überschrift der Vorschau («Gewählter Eintrag»). */
+  showDuplicate: [DictationExistingDuplicate, string]
+}>()
+
+const dictation = injectDictation()
+const uid = useId()
+const fieldId = (name: string) => `${uid}-${name}`
+const othersOpen = ref(false)
+const newKindOpen = ref(false)
+
+const draft = computed(() => props.card.draft)
+const entryId = computed(() => props.card.entryId)
+const selected = computed(() => selectedCandidate(draft.value))
+const applied = computed(() =>
+  selected.value && draft.value.op
+    ? applyChange(selected.value.before, draft.value.op, draft.value.changes, {
+        shops: props.shops,
+      })
+    : null,
+)
+const kind = computed<DictationEntityKind | null>(
+  () => selected.value?.entityKind ?? draft.value.targetKind,
+)
+const opWord = computed(() =>
+  changeOpLabel(draft.value.op, selected.value?.before ?? null, applied.value?.touched ?? []),
+)
+const summary = computed(() =>
+  selected.value && draft.value.op && applied.value
+    ? changeSummary(selected.value.before, draft.value.op, applied.value, props.today)
+    : [],
+)
+const isDelete = computed(() => draft.value.op === 'DELETE')
+const noTarget = computed(() => draft.value.candidates.length === 0)
+const red = computed(() => isRed(draft.value))
+
+const OP_ICONS = {
+  Verschieben: CalendarClock,
+  Ändern: PencilLine,
+  Löschen: Trash2,
+  Absagen: Trash2,
+} as const
+const icon = computed(
+  () =>
+    OP_ICONS[opWord.value as keyof typeof OP_ICONS] ?? (draft.value.op ? CircleCheck : PencilLine),
+)
+
+function reasonOf(flag: DictationFlag): string {
+  return flag.detail
+    ? `${DICTATION_FLAG_TEXTS[flag.code]} (${flag.detail})`
+    : DICTATION_FLAG_TEXTS[flag.code]
+}
+const redFlags = computed(() => draft.value.flags.filter((f) => f.level !== 'UNSURE'))
+// Bei `lostCheck` sagt die Zeile «Haken entfernt …» dasselbe wie TARGET_CHANGED.
+const yellowFlags = computed(() =>
+  draft.value.flags.filter(
+    (f) =>
+      f.level === 'UNSURE' &&
+      f.code !== 'TARGET_NOT_FOUND' &&
+      !(props.card.lostCheck && f.code === 'TARGET_CHANGED'),
+  ),
+)
+const hints = computed(() =>
+  draft.value.hints.map((hint) =>
+    hint.detail
+      ? `${DICTATION_HINT_TEXTS[hint.code]} (${hint.detail})`
+      : DICTATION_HINT_TEXTS[hint.code],
+  ),
+)
+/** Die Auswahl ist offen sichtbar (rot «Eintrag wählen» steht schon darüber). */
+const choosing = computed(() => !noTarget.value && draft.value.targetId === null)
+/** Ohne Kandidat: «nicht mehr vorhanden» statt «nichts gefunden», wenn er verschwand. */
+const noTargetText = computed(() =>
+  draft.value.flags.some((f) => f.code === 'TARGET_GONE')
+    ? DICTATION_FLAG_TEXTS.TARGET_GONE
+    : DICTATION_FLAG_TEXTS.TARGET_NOT_FOUND,
+)
+const firstRedReason = computed(() => {
+  const flag = redFlags.value.find(
+    (f) =>
+      f.code !== 'TARGET_NOT_FOUND' &&
+      !(noTarget.value && f.code === 'TARGET_GONE') &&
+      !(choosing.value && f.code === 'TARGET_CHOOSE'),
+  )
+  if (flag) return reasonOf(flag)
+  if (draft.value.op === null) return DICTATION_FLAG_TEXTS.OP_MISSING
+  return null
+})
+
+// ── Bearbeiten ───────────────────────────────────────────────────────────────
+
+const INPUT =
+  'block h-11 w-full rounded-md border border-input bg-background px-3 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+
+function valueOf(event: Event): string {
+  return (event.target as HTMLInputElement | HTMLSelectElement).value
+}
+/**
+ * Leer heisst hier «nicht ändern» (`DictationChangeValues`: `null`). Wer
+ * ein Feld leert, bekommt deshalb den bisherigen Wert zurück; die Felder
+ * sind mit «leer = bleibt» beschriftet (Leeren geht im Planer selbst).
+ */
+const textOrNull = (event: Event): string | null => valueOf(event).trim() || null
+const dateOrNull = (event: Event): string | null => valueOf(event) || null
+
+function edit(patch: Partial<DictationChangeValues>): void {
+  dictation.editChange(entryId.value, patch)
+}
+
+function setOp(op: DictationChangeOp): void {
+  dictation.setChangeOp(entryId.value, op)
+}
+
+/** Die Werte «nachher» (vorbelegt in den Feldern). */
+const after = computed(() => applied.value?.after ?? selected.value?.before ?? null)
+
+const OPS: Array<{ op: DictationChangeOp; label: string }> = [
+  { op: 'UPDATE', label: 'Ändern' },
+  { op: 'DONE', label: 'Erledigt' },
+  { op: 'DELETE', label: 'Löschen' },
+]
+function opLabel(op: DictationChangeOp): string {
+  if (op === 'UPDATE') return 'Ändern'
+  return changeOpLabel(op, selected.value?.before ?? null)
+}
+
+function shopSelectValue(): string {
+  const shops = draft.value.changes.shops
+  const first = shops?.[0]
+  if (first?.kind === 'MATCH') return `id:${first.shopId}`
+  if (first?.kind === 'NEW') return 'new'
+  const before = after.value
+  if (before?.kind === 'ITEM' && before.shops[0]) return `id:${before.shops[0].shopId}`
+  return ''
+}
+function editShop(event: Event): void {
+  const value = valueOf(event)
+  if (value.startsWith('id:')) edit({ shops: [{ kind: 'MATCH', shopId: value.slice(3) }] })
+}
+
+function openInPlanner(): void {
+  const candidate = selected.value
+  if (!candidate) return
+  emit(
+    'showDuplicate',
+    {
+      source: 'EXISTING',
+      entityKind: candidate.entityKind,
+      entityId: candidate.entityId,
+      label: candidate.label,
+      match: 'TITLE',
+    },
+    'Gewählter Eintrag',
+  )
+}
+
+function createInstead(toKind: DictationEntityKind): void {
+  newKindOpen.value = false
+  dictation.switchKind(entryId.value, toKind)
+}
+</script>
+
+<template>
+  <article
+    :id="`dictation-card-${card.entryId}`"
+    class="scroll-mt-4 space-y-2 rounded-lg border bg-card p-3"
+    :class="[
+      isDelete ? 'border-l-4 border-l-destructive' : '',
+      (card.checked && red && !noTarget) || card.lastError ? 'border-destructive/60' : '',
+      card.lostCheck ? 'border-warning' : '',
+      noTarget ? 'border-dashed bg-muted/40' : '',
+    ]"
+    data-testid="dictation-change-card"
+  >
+    <!-- Zeile 1: Operation · Art, Haken -->
+    <div class="flex items-start gap-2">
+      <span
+        class="flex size-11 shrink-0 items-center justify-center rounded-md border"
+        :class="isDelete ? 'text-destructive' : ''"
+        aria-hidden="true"
+      >
+        <component :is="icon" class="size-5" />
+      </span>
+      <button
+        type="button"
+        class="min-h-11 min-w-0 flex-1 py-1 text-left"
+        :aria-expanded="open"
+        @click="emit('toggleOpen')"
+      >
+        <span
+          class="block text-sm"
+          :class="isDelete ? 'text-destructive' : 'text-muted-foreground'"
+        >
+          <template v-if="draft.op === null">
+            <span class="font-bold text-destructive" aria-hidden="true">!</span>
+            {{ DICTATION_FLAG_TEXTS.OP_MISSING }}
+          </template>
+          <template v-else>{{ opWord }}</template>
+          <template v-if="kind"> · {{ ENTITY_KIND_LABELS[kind] }}</template>
+        </span>
+        <span class="block font-medium break-words">
+          {{ selected?.label ?? draft.query.title ?? 'ohne Titel' }}
+        </span>
+      </button>
+      <button
+        type="button"
+        role="checkbox"
+        :aria-checked="card.checked"
+        :aria-disabled="noTarget"
+        :disabled="noTarget"
+        :aria-label="`${draft.query.title || 'Änderung'} übernehmen`"
+        class="flex size-11 shrink-0 items-center justify-center disabled:opacity-40"
+        @click="dictation.toggle(card.entryId)"
+      >
+        <span
+          class="flex size-7 items-center justify-center rounded-md border-2"
+          :class="
+            card.checked ? 'border-primary bg-primary text-primary-foreground' : 'border-input'
+          "
+        >
+          <Check v-if="card.checked" class="size-5" aria-hidden="true" />
+        </span>
+      </button>
+    </div>
+
+    <!-- Kein Kandidat -->
+    <p v-if="noTarget" class="flex items-center gap-1.5 text-sm text-muted-foreground">
+      <Info class="size-4 shrink-0" aria-hidden="true" />
+      {{ noTargetText }}
+    </p>
+
+    <!-- Zeile 3: vorher → nachher -->
+    <ul v-if="summary.length > 0" class="space-y-0.5 text-sm" aria-label="Änderung">
+      <li v-for="(line, index) in summary" :key="index" class="break-words">
+        <span v-if="line.label" class="text-muted-foreground">{{ line.label }}: </span>
+        <span class="sr-only">von </span>
+        <span v-if="line.from" class="text-muted-foreground">{{ line.from }}</span>
+        <span aria-hidden="true"> → </span>
+        <span class="sr-only"> zu </span>
+        <span class="font-medium" :class="isDelete ? 'text-destructive' : ''">{{ line.to }}</span>
+      </li>
+    </ul>
+
+    <!-- Mehrere Kandidaten -->
+    <template v-if="choosing">
+      <p class="text-sm font-medium text-destructive">
+        <span aria-hidden="true">!</span> {{ DICTATION_FLAG_TEXTS.TARGET_CHOOSE }}
+      </p>
+      <DictationTargetPicker
+        :candidates="draft.candidates"
+        :selected="draft.targetId"
+        @choose="dictation.chooseTarget(card.entryId, $event)"
+      />
+    </template>
+    <template v-else-if="draft.candidates.length > 1">
+      <button
+        type="button"
+        class="min-h-11 text-xs text-muted-foreground underline-offset-2 hover:underline"
+        :aria-expanded="othersOpen"
+        @click="othersOpen = !othersOpen"
+      >
+        Anderer Eintrag?
+      </button>
+      <DictationTargetPicker
+        v-if="othersOpen"
+        :candidates="draft.candidates"
+        :selected="draft.targetId"
+        @choose="dictation.chooseTarget(card.entryId, $event)"
+      />
+    </template>
+
+    <!-- Marken und Hinweise -->
+    <ul v-if="yellowFlags.length > 0" class="space-y-0.5 text-xs">
+      <li v-for="flag in yellowFlags" :key="`${flag.field}-${flag.code}-${flag.detail}`">
+        <span class="font-bold" aria-hidden="true">?</span>
+        <span class="sr-only">unsicher:</span> {{ reasonOf(flag) }}
+      </li>
+    </ul>
+    <div class="space-y-1 text-xs text-muted-foreground">
+      <p v-for="line in hints" :key="line">{{ line }}</p>
+      <p v-if="card.lostCheck" class="text-foreground">
+        Haken entfernt: der Eintrag wurde inzwischen geändert.
+      </p>
+    </div>
+
+    <p v-if="card.lastError" class="text-sm text-destructive" role="alert">
+      Nicht gespeichert: {{ card.lastError.message }}
+    </p>
+    <p v-else-if="card.checked && red && firstRedReason" class="text-sm text-destructive">
+      Wird nicht übernommen: {{ firstRedReason }}
+    </p>
+
+    <!-- Bearbeiten -->
+    <div v-if="open" class="space-y-3 border-t pt-3">
+      <p v-if="draft.fragment" class="text-sm text-muted-foreground">‹{{ draft.fragment }}›</p>
+
+      <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Was soll geschehen?">
+        <button
+          v-for="option in OPS"
+          :key="option.op"
+          type="button"
+          role="radio"
+          :aria-checked="draft.op === option.op"
+          class="min-h-11 rounded-md border px-3 text-sm"
+          :class="draft.op === option.op ? 'border-primary bg-primary/10 font-medium' : ''"
+          @click="setOp(option.op)"
+        >
+          {{ opLabel(option.op) }}
+        </button>
+      </div>
+
+      <template v-if="draft.op === 'UPDATE' && after">
+        <label
+          v-if="selected?.before.kind === 'SHIPMENT' && selected.before.shipmentType === 'EXPECTED'"
+          class="flex min-h-11 items-center gap-2 text-sm"
+        >
+          <input
+            type="checkbox"
+            class="size-5"
+            :checked="draft.changes.ready === true"
+            @change="edit({ ready: ($event.target as HTMLInputElement).checked ? true : null })"
+          />
+          Liegt bereit
+        </label>
+
+        <div class="min-w-0 space-y-1">
+          <label :for="fieldId('title')" class="text-xs text-muted-foreground">
+            {{ after.kind === 'ITEM' ? 'Name' : 'Titel' }}
+          </label>
+          <input
+            :id="fieldId('title')"
+            :value="after.title"
+            :class="INPUT"
+            maxlength="500"
+            @change="edit({ title: textOrNull($event) })"
+          />
+        </div>
+
+        <!-- Termin -->
+        <template v-if="after.kind === 'EVENT'">
+          <!-- Tag über die volle Breite: auf 375 px wäre ein Drittel für «07.12.2026» zu schmal. -->
+          <div class="grid grid-cols-2 gap-2">
+            <div class="col-span-2 min-w-0 space-y-1">
+              <label :for="fieldId('date')" class="text-xs text-muted-foreground">Tag</label>
+              <input
+                :id="fieldId('date')"
+                type="date"
+                :value="after.date"
+                :class="INPUT"
+                @change="edit({ date: dateOrNull($event) })"
+              />
+            </div>
+            <template v-if="!after.allDay">
+              <div class="min-w-0 space-y-1">
+                <label :for="fieldId('start')" class="text-xs text-muted-foreground">Von</label>
+                <input
+                  :id="fieldId('start')"
+                  type="time"
+                  :value="after.startTime ?? ''"
+                  :class="INPUT"
+                  @change="edit({ startTime: textOrNull($event) })"
+                />
+              </div>
+              <div class="min-w-0 space-y-1">
+                <label :for="fieldId('end')" class="text-xs text-muted-foreground">Bis</label>
+                <input
+                  :id="fieldId('end')"
+                  type="time"
+                  :value="after.endTime ?? ''"
+                  :class="INPUT"
+                  @change="edit({ endTime: textOrNull($event) })"
+                />
+              </div>
+            </template>
+          </div>
+          <div class="min-w-0 space-y-1">
+            <label :for="fieldId('location')" class="text-xs text-muted-foreground">Ort</label>
+            <input
+              :id="fieldId('location')"
+              :value="after.location ?? ''"
+              :class="INPUT"
+              maxlength="500"
+              placeholder="leer = bleibt"
+              @change="edit({ location: textOrNull($event) })"
+            />
+          </div>
+        </template>
+
+        <!-- Aufgabe -->
+        <div v-else-if="after.kind === 'TASK'" class="grid grid-cols-2 gap-2">
+          <div class="min-w-0 space-y-1">
+            <label :for="fieldId('from')" class="text-xs text-muted-foreground">ab</label>
+            <input
+              :id="fieldId('from')"
+              type="date"
+              :value="after.fromDate ?? ''"
+              :class="INPUT"
+              @change="edit({ fromDate: dateOrNull($event) })"
+            />
+          </div>
+          <div class="min-w-0 space-y-1">
+            <label :for="fieldId('due')" class="text-xs text-muted-foreground">bis</label>
+            <input
+              :id="fieldId('due')"
+              type="date"
+              :value="after.dueDate ?? ''"
+              :class="INPUT"
+              @change="edit({ dueDate: dateOrNull($event) })"
+            />
+          </div>
+        </div>
+
+        <!-- Besorgung -->
+        <div v-else-if="after.kind === 'ITEM'" class="grid grid-cols-2 gap-2">
+          <div class="min-w-0 space-y-1">
+            <label :for="fieldId('quantity')" class="text-xs text-muted-foreground">Menge</label>
+            <input
+              :id="fieldId('quantity')"
+              :value="after.quantity ?? ''"
+              :class="INPUT"
+              maxlength="50"
+              placeholder="leer = bleibt"
+              @change="edit({ quantity: textOrNull($event) })"
+            />
+          </div>
+          <div class="min-w-0 space-y-1">
+            <label :for="fieldId('needed')" class="text-xs text-muted-foreground">
+              benötigt bis
+            </label>
+            <input
+              :id="fieldId('needed')"
+              type="date"
+              :value="after.neededBy ?? ''"
+              :class="INPUT"
+              @change="edit({ neededBy: dateOrNull($event) })"
+            />
+          </div>
+          <div class="col-span-2 min-w-0 space-y-1">
+            <label :for="fieldId('shop')" class="text-xs text-muted-foreground">Laden</label>
+            <select
+              :id="fieldId('shop')"
+              :value="shopSelectValue()"
+              :class="INPUT"
+              @change="editShop"
+            >
+              <option value="" disabled>Laden wählen</option>
+              <option v-if="draft.changes.shops?.[0]?.kind === 'NEW'" value="new">
+                {{ draft.changes.shops[0].newShop }} · neuer Laden
+              </option>
+              <option v-for="shop in shops" :key="shop.id" :value="`id:${shop.id}`">
+                {{ shop.name }}
+              </option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Sendung -->
+        <div v-else-if="after.kind === 'SHIPMENT'" class="grid grid-cols-2 gap-2">
+          <div
+            v-if="after.shipmentType === 'EXPECTED' || after.shipmentType === 'READY'"
+            class="min-w-0 space-y-1"
+          >
+            <label :for="fieldId('expected')" class="text-xs text-muted-foreground">
+              erwartet
+            </label>
+            <input
+              :id="fieldId('expected')"
+              type="date"
+              :value="after.expectedOn ?? ''"
+              :class="INPUT"
+              @change="edit({ expectedOn: dateOrNull($event) })"
+            />
+          </div>
+          <div
+            v-if="after.shipmentType === 'EXPECTED' || after.shipmentType === 'READY'"
+            class="min-w-0 space-y-1"
+          >
+            <label :for="fieldId('until')" class="text-xs text-muted-foreground">
+              abholen bis
+            </label>
+            <input
+              :id="fieldId('until')"
+              type="date"
+              :value="after.pickupUntil ?? ''"
+              :class="INPUT"
+              @change="edit({ pickupUntil: dateOrNull($event) })"
+            />
+          </div>
+          <div v-else class="min-w-0 space-y-1">
+            <label :for="fieldId('send')" class="text-xs text-muted-foreground">
+              abgeben bis
+            </label>
+            <input
+              :id="fieldId('send')"
+              type="date"
+              :value="after.sendBy ?? ''"
+              :class="INPUT"
+              @change="edit({ sendBy: dateOrNull($event) })"
+            />
+          </div>
+          <div class="col-span-2 min-w-0 space-y-1">
+            <label :for="fieldId('tracking')" class="text-xs text-muted-foreground">
+              Sendungsnummer
+            </label>
+            <input
+              :id="fieldId('tracking')"
+              :value="after.tracking ?? ''"
+              :class="INPUT"
+              maxlength="2000"
+              placeholder="leer = bleibt"
+              @change="edit({ tracking: textOrNull($event) })"
+            />
+          </div>
+        </div>
+
+        <div class="min-w-0 space-y-1">
+          <label :for="fieldId('note')" class="text-xs text-muted-foreground">
+            Notiz ergänzen
+          </label>
+          <input
+            :id="fieldId('note')"
+            :value="draft.changes.noteAppend ?? ''"
+            :class="INPUT"
+            maxlength="2000"
+            @change="edit({ noteAppend: textOrNull($event) })"
+          />
+        </div>
+      </template>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <Button v-if="selected" type="button" variant="outline" size="sm" @click="openInPlanner">
+          Ansehen
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          :aria-expanded="newKindOpen"
+          @click="newKindOpen = !newKindOpen"
+        >
+          Stattdessen neu anlegen
+        </Button>
+        <Button type="button" variant="ghost" size="sm" @click="dictation.hide(card.entryId)">
+          <X class="size-4" aria-hidden="true" />
+          Entfernen
+        </Button>
+      </div>
+      <DictationKindPicker v-if="newKindOpen" current="UNTYPED" @pick="createInstead" />
+    </div>
+
+    <!-- Kein Kandidat: entfernen oder neu anlegen, auch ohne Aufklappen -->
+    <div v-else-if="noTarget" class="flex flex-wrap items-center gap-2">
+      <p v-if="draft.fragment" class="w-full text-xs text-muted-foreground">
+        ‹{{ draft.fragment }}›
+      </p>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        :aria-expanded="newKindOpen"
+        @click="newKindOpen = !newKindOpen"
+      >
+        Stattdessen neu anlegen
+      </Button>
+      <Button type="button" variant="ghost" size="sm" @click="dictation.hide(card.entryId)">
+        <X class="size-4" aria-hidden="true" />
+        Entfernen
+      </Button>
+      <DictationKindPicker v-if="newKindOpen" current="UNTYPED" @pick="createInstead" />
+    </div>
+    <details v-else-if="draft.fragment" class="text-xs text-muted-foreground">
+      <summary class="min-h-11 cursor-pointer py-3.5">Satzteil und Gründe</summary>
+      <p>‹{{ draft.fragment }}›</p>
+      <ul v-if="redFlags.length + yellowFlags.length > 0" class="mt-1 list-disc pl-4">
+        <li v-for="flag in [...redFlags, ...yellowFlags]" :key="`${flag.field}-${flag.code}`">
+          {{ reasonOf(flag) }}
+        </li>
+      </ul>
+    </details>
+  </article>
+</template>

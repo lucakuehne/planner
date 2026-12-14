@@ -94,6 +94,27 @@ describe('DICTATION_SYSTEM_PROMPT', () => {
   })
 })
 
+describe('DICTATION_SYSTEM_PROMPT: Änderungen an Bestehendem', () => {
+  it('hat einen eigenen Abschnitt und nennt die neuen Felder', () => {
+    expect(DICTATION_SYSTEM_PROMPT).toContain('# Änderungen an Bestehendem (kind CHANGE)')
+    for (const field of ['changeOp', 'targetKind', 'targetTitle', 'targetShop', 'shiftMinutes']) {
+      expect(DICTATION_SYSTEM_PROMPT).toContain(field)
+    }
+    expect(DICTATION_SYSTEM_PROMPT).toContain('targetDate')
+    expect(DICTATION_SYSTEM_PROMPT).toContain('targetTime')
+    expect(DICTATION_SYSTEM_PROMPT).toContain('Du kennst die bestehenden Einträge nicht')
+  })
+
+  it('zeigt die Beispiele 9 bis 11', () => {
+    for (const n of ['9. «', '10. «', '11. «']) expect(DICTATION_SYSTEM_PROMPT).toContain(n)
+    expect(DICTATION_SYSTEM_PROMPT).toContain('targetTitle «Velopumpe»')
+  })
+
+  it('verspricht keine blosse Hinweiskarte mehr', () => {
+    expect(DICTATION_SYSTEM_PROMPT).not.toContain('nur einen Hinweis')
+  })
+})
+
 describe('buildDictationContext', () => {
   const context = buildDictationContext({ dictatedAt: DICTATED_AT, shops: SHOPS, tags: TAGS })
 

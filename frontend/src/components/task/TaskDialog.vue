@@ -55,7 +55,7 @@ const props = defineProps<{
    */
   defaultTagId?: string | null
   /**
-   * Vorgabe für den Titel einer neuen Aufgabe («Mehr Felder» in «Neu
+   * Vorgabe für den Titel einer neuen Aufgabe (mitgenommener Titel in «Neu
    * erfassen»): angelegt wird erst beim Speichern.
    */
   defaultTitle?: string | null
@@ -199,18 +199,6 @@ const suggestedStart = computed(() => {
   return isoToDayInput(new Date(end.getTime() - minutes * 60_000).toISOString())
 })
 
-/**
- * Der Stand direkt nach dem Befüllen, für `isDirty()` («Weniger Felder» im
- * Erfassen fragt nur nach, wenn sich etwas geändert hat).
- */
-let cleanSnapshot = ''
-function snapshot(): string {
-  return JSON.stringify([form.value, afterCompletion.value, templateExtras.value])
-}
-function markClean(): void {
-  cleanSnapshot = snapshot()
-}
-
 // Bewusst nur `open` und die **Id**, nicht das Aufgabenobjekt: Unteraufgaben
 // und Kommentare wirken sofort und entwerten die Abfrage, die Aufgabe kommt
 // also als neues Objekt zurueck. Auf das Objekt zu horchen hiesse, das
@@ -237,7 +225,6 @@ watch(
       shopTouched.value = false
       rhythmEnded.value = false
       afterCompletion.value = null
-      markClean()
       return
     }
     const task = props.task
@@ -267,7 +254,6 @@ watch(
     afterCompletion.value = task?.afterCompletion
       ? { offset: task.afterCompletion, dueOffsetDays: task.afterCompletionDueOffsetDays }
       : null
-    markClean()
   },
   { immediate: true },
 )
@@ -312,7 +298,6 @@ function adoptDraft(): void {
 defineExpose({
   entryTitle: (): string => form.value.title,
   isSaving: (): boolean => createTask.isPending.value,
-  isDirty: (): boolean => snapshot() !== cleanSnapshot,
 })
 
 async function submit(): Promise<void> {

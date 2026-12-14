@@ -201,6 +201,11 @@ const VALID_TEXT = JSON.stringify({
       merchant: '',
       pickupPlace: '',
       tracking: '',
+      changeOp: 'NONE',
+      targetKind: 'NONE',
+      targetTitle: '',
+      targetShop: '',
+      shiftMinutes: 0,
     },
   ],
 })

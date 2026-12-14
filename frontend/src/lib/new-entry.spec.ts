@@ -249,21 +249,15 @@ describe('wantsKeyboard', () => {
 })
 
 describe('textOnLeave', () => {
-  const state = { expanded: false, lineText: 'Milch @coop', formTitle: 'Milch' }
+  const state = { formTitle: 'Milch' }
 
   it('merkt beim Diktat nichts', () => {
     expect(textOnLeave('dictation', state)).toBeNull()
-    expect(textOnLeave('dictation', { ...state, expanded: true })).toBeNull()
   })
 
-  it('nimmt beim Termin den Titel des Formulars', () => {
-    expect(textOnLeave('event', state)).toBe('Milch')
-  })
-
-  it('nimmt bei der Kurzschrift die Zeile, aufgeklappt den Titel des Formulars', () => {
-    for (const kind of ['task', 'item', 'shipment'] as const) {
-      expect(textOnLeave(kind, state)).toBe('Milch @coop')
-      expect(textOnLeave(kind, { ...state, expanded: true })).toBe('Milch')
+  it('nimmt bei jeder Formular-Art den Titel des Formulars', () => {
+    for (const kind of ['event', 'task', 'item', 'shipment'] as const) {
+      expect(textOnLeave(kind, state)).toBe('Milch')
     }
   })
 })

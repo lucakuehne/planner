@@ -231,18 +231,6 @@ const scopeAsk = ref<'update' | 'delete' | null>(null)
 
 const isSeries = computed(() => Boolean(props.event?.seriesId))
 
-/**
- * Der Stand direkt nach dem Befüllen, für `isDirty()` («Weniger Felder» im
- * Erfassen fragt nur nach, wenn sich etwas geändert hat).
- */
-let cleanSnapshot = ''
-function snapshot(): string {
-  return JSON.stringify([form.value, recurrence.value, templateExtras.value])
-}
-function markClean(): void {
-  cleanSnapshot = snapshot()
-}
-
 // Nur `open`, die **Id** und die Vorbelegung — nicht das Terminobjekt. Sonst
 // setzte jede Hintergrund-Aktualisierung der Liste das offene Formular
 // zurueck, mitten in der Eingabe.
@@ -268,7 +256,6 @@ watch(
       }
       recurrence.value = null
       scopeAsk.value = null
-      markClean()
       return
     }
     const event = props.event
@@ -313,7 +300,6 @@ watch(
         }
       : null
     scopeAsk.value = null
-    markClean()
   },
   { immediate: true },
 )
@@ -378,7 +364,6 @@ function adoptDraft(): void {
 defineExpose({
   entryTitle: (): string => form.value.title,
   isSaving: (): boolean => createEvent.isPending.value,
-  isDirty: (): boolean => snapshot() !== cleanSnapshot,
 })
 
 function submit(): void {

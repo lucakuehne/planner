@@ -19,6 +19,7 @@ import type { DictationCard } from '@/lib/dictation-drafts'
 import { DICTATION_KIND_LABELS, isRed } from '@/lib/dictation-review'
 import { TAGS_ENABLED } from '@/lib/features'
 import DictationCardEditor from './DictationCardEditor.vue'
+import DictationChangeCard from './DictationChangeCard.vue'
 import DictationKindPicker, { KIND_ICONS } from './DictationKindPicker.vue'
 
 /**
@@ -26,13 +27,15 @@ import DictationKindPicker, { KIND_ICONS } from './DictationKindPicker.vue'
  *
  * Zeile 1: die Art als Symbol (Tipp → Art wechseln) bzw. rot «Art wählen»,
  * der Titel, rechts der Haken mit grosser Trefferfläche. Zeile 2: die
- * erkannten Felder als Marken wie in `ShorthandPreview`; unsichere gelb mit
+ * erkannten Felder als Marken; unsichere gelb mit
  * «?», ungültige rot mit «!» (nie nur Farbe), ein Tipp zeigt den Grund.
  * Darunter grau: mögliches Duplikat, Hinweise, «kommt wieder auf die Liste»,
  * die geplante Abhol- bzw. Abgabe-Aufgabe; eingeklappt Satzteil und Gründe.
  *
- * Eine Hinweiskarte (Änderungswunsch an Bestehendem) hat keinen Haken und
- * lässt sich nur ausblenden; sie wird nie gesendet.
+ * Eine Änderungskarte (Bestehendes ändern, `docs/spec-diktat-aendern.md`)
+ * zeigt `DictationChangeCard`. Eine alte Hinweiskarte (Entscheid 23,
+ * abgelöst) hat keinen Haken und lässt sich nur ausblenden; sie wird nie
+ * gesendet.
  */
 const props = defineProps<{
   card: DictationCard
@@ -45,7 +48,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   toggleOpen: []
   details: []
-  showDuplicate: [DictationExistingDuplicate]
+  /** Zweites Argument (nur Änderungskarten): eigene Überschrift der Vorschau. */
+  showDuplicate: [DictationExistingDuplicate, string?]
   jumpTo: [string]
 }>()
 
@@ -84,6 +88,8 @@ const FIELD_WORDS: Record<DictationFlagField, string> = {
   pickupUntil: 'abholen bis',
   sendBy: 'aufgeben bis',
   tracking: 'Sendungsnr.',
+  target: 'Eintrag',
+  op: 'Operation',
 }
 
 const SHIPMENT_TYPE_LABELS = {
@@ -366,7 +372,7 @@ function chipClass(chip: Chip): string {
   >
     <Info class="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
     <div class="min-w-0 flex-1 space-y-1 text-sm">
-      <p>Bestehende Einträge lassen sich per Diktat nicht verschieben oder ändern.</p>
+      <p>Ältere Hinweiskarte: bitte das Diktat neu aufteilen oder im Planer ändern.</p>
       <p class="font-medium">{{ draft.title }}</p>
       <p v-if="draft.fragment" class="text-muted-foreground">‹{{ draft.fragment }}›</p>
     </div>
@@ -379,6 +385,16 @@ function chipClass(chip: Chip): string {
       <X class="size-5" aria-hidden="true" />
     </button>
   </article>
+
+  <DictationChangeCard
+    v-else-if="draft.kind === 'CHANGE'"
+    :card="{ ...card, draft }"
+    :shops="shops"
+    :today="today"
+    :open="open"
+    @toggle-open="emit('toggleOpen')"
+    @show-duplicate="(duplicate, heading) => emit('showDuplicate', duplicate, heading)"
+  />
 
   <article
     v-else

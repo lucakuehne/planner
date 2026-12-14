@@ -9,9 +9,23 @@ import {
   toFlatEntry,
 } from './dictation-model-schema'
 
-/** `JSON.stringify(dictationJsonSchema())` der Messreihe 02.12.2026, vor dem Umzug nach /shared. */
-const MESSREIHE_SCHEMA_SHA256 = '257d3418f915219ac812e480466751d08fd7fa84d28c43c5019f7daf300e0a24'
-const MESSREIHE_SCHEMA_LENGTH = 2210
+/**
+ * `JSON.stringify(dictationJsonSchema())` der Messreihe 02.12.2026, vor dem
+ * Umzug nach /shared. So lief die Messreihe (21 Eigenschaften je Eintrag,
+ * 5 Objekte, 46 Enum-Werte); als Beleg stehen gelassen.
+ */
+export const MESSREIHE_2026_12_02_SHA256 =
+  '257d3418f915219ac812e480466751d08fd7fa84d28c43c5019f7daf300e0a24'
+export const MESSREIHE_2026_12_02_LENGTH = 2210
+
+/**
+ * Das erweiterte Schema mit Änderungen an Bestehendem
+ * (`docs/spec-diktat-aendern.md`, 5): 26 Eigenschaften je Eintrag, weiter
+ * 5 Objekte, 57 Enum-Werte. **Noch nicht gegen die API gemessen; vor dem
+ * Produktivbetrieb Messreihe nach Ja des Nutzers.**
+ */
+const SCHEMA_2026_12_14_SHA256 = '49a326e4effcb697731903a72b4bf7beef2e946335b7fb98d607bfe5903c26b5'
+const SCHEMA_2026_12_14_LENGTH = 2553
 
 type Node = Record<string, unknown>
 
@@ -59,6 +73,13 @@ const sampleEntry: DictationModelEntry = {
   expectedOn: NONE_DATE,
   pickupUntil: NONE_DATE,
   sendBy: NONE_DATE,
+  changeOp: 'NONE',
+  targetKind: 'NONE',
+  targetTitle: '',
+  targetShop: '',
+  shiftMinutes: 0,
+  targetDate: NONE_DATE,
+  targetTime: NONE_TIME,
 }
 
 /** Dasselbe in der Wire-Form, wie die KI es liefert. */
@@ -84,6 +105,11 @@ const sampleWire: DictationWireEntry = {
   merchant: '',
   pickupPlace: '',
   tracking: '',
+  changeOp: 'NONE',
+  targetKind: 'NONE',
+  targetTitle: '',
+  targetShop: '',
+  shiftMinutes: 0,
 }
 
 describe('dictationJsonSchema', () => {
@@ -132,6 +158,22 @@ describe('dictationJsonSchema', () => {
   it('beschreibt die Wire-Form (Daten und Uhrzeiten als Listen)', () => {
     const entry = (schema.properties as Record<string, Node>).entries!.items as Node
     expect(Object.keys(entry.properties as Node).sort()).toEqual(Object.keys(sampleWire).sort())
+    expect(Object.keys(entry.properties as Node)).toHaveLength(26)
+  })
+
+  it('Änderungen: nur Skalare am Ende, bisheriges Datum und Uhrzeit in den Listen', () => {
+    const entry = (schema.properties as Record<string, Node>).entries!.items as Node
+    const keys = Object.keys(entry.properties as Node)
+    expect(keys.slice(-5)).toEqual([
+      'changeOp',
+      'targetKind',
+      'targetTitle',
+      'targetShop',
+      'shiftMinutes',
+    ])
+    const text = JSON.stringify(schema)
+    expect(text).toContain('"targetDate"')
+    expect(text).toContain('"targetTime"')
   })
 
   it('enthält das Datumsobjekt nur einmal (die Grammatik wächst mit jeder Wiederholung)', () => {
@@ -140,16 +182,19 @@ describe('dictationJsonSchema', () => {
   })
 
   /*
-   * Die Messreihe vom 02.12.2026 (32 Diktate, alle richtig) lief mit genau
-   * diesem Schema. Seit die flache Form in `@planner/shared` liegt, baut das
-   * Backend die Wire-Form aus den Aufzählungen dort. Ändert sich daran etwas,
-   * ändert sich, was die KI bekommt; dann gehört eine neue Messung dazu, und
-   * erst danach eine neue Prüfsumme.
+   * Die Messreihe vom 02.12.2026 (32 Diktate, alle richtig) lief mit dem
+   * Schema `MESSREIHE_2026_12_02_*`. Die Erweiterung um Änderungen
+   * (14.12.2026) ändert, was die KI bekommt: +343 Zeichen, keine neuen
+   * Objekte. Noch nicht gegen die API gemessen; vor dem Produktivbetrieb
+   * Messreihe nach Ja des Nutzers. Ändert sich das Schema erneut, gehört
+   * wieder eine Messung dazu, und erst danach eine neue Prüfsumme.
    */
-  it('Schema an die KI ist bytegleich zur Messreihe', () => {
+  it('Schema an die KI ist bytegleich zum Stand vom 14.12.2026 (ungemessen)', () => {
     const text = JSON.stringify(dictationJsonSchema())
-    expect(text).toHaveLength(MESSREIHE_SCHEMA_LENGTH)
-    expect(createHash('sha256').update(text).digest('hex')).toBe(MESSREIHE_SCHEMA_SHA256)
+    expect(text).toHaveLength(SCHEMA_2026_12_14_LENGTH)
+    expect(createHash('sha256').update(text).digest('hex')).toBe(SCHEMA_2026_12_14_SHA256)
+    expect(text.length - MESSREIHE_2026_12_02_LENGTH).toBe(343)
+    expect(MESSREIHE_2026_12_02_SHA256).not.toBe(SCHEMA_2026_12_14_SHA256)
   })
 })
 
@@ -191,6 +236,34 @@ describe('toFlatEntry', () => {
   })
 })
 
+describe('toFlatEntry: Änderungen', () => {
+  it('übernimmt Skalare und bisheriges Datum bzw. Uhrzeit', () => {
+    const flat = toFlatEntry({
+      ...sampleWire,
+      kind: 'CHANGE',
+      changeOp: 'UPDATE',
+      targetKind: 'EVENT',
+      targetTitle: 'Physio',
+      targetShop: '',
+      shiftMinutes: 60,
+      dates: [
+        { field: 'targetDate', value: '2026-12-03', basis: 'WEEKDAY', weekday: 4, offset: 0 },
+      ],
+      times: [{ field: 'targetTime', value: '14:00', basis: 'BARE' }],
+    })
+    expect(flat).toMatchObject({
+      changeOp: 'UPDATE',
+      targetKind: 'EVENT',
+      targetTitle: 'Physio',
+      shiftMinutes: 60,
+      targetDate: { value: '2026-12-03', basis: 'WEEKDAY', weekday: 4, offset: 0 },
+      targetTime: { value: '14:00', basis: 'BARE' },
+      date: NONE_DATE,
+      startTime: NONE_TIME,
+    })
+  })
+})
+
 describe('dictationModelSchema', () => {
   it('liest einen von Hand geschriebenen Eintrag', () => {
     const parsed = dictationModelSchema.safeParse({ entries: [sampleEntry] })
@@ -199,6 +272,21 @@ describe('dictationModelSchema', () => {
 
   it('liest eine leere Antwort', () => {
     expect(dictationModelSchema.safeParse({ entries: [] }).success).toBe(true)
+  })
+
+  it('liest einen gespeicherten Eintrag ohne die Änderungsfelder (Platzhalter)', () => {
+    const {
+      changeOp: _a,
+      targetKind: _b,
+      targetTitle: _c,
+      targetShop: _d,
+      shiftMinutes: _e,
+      targetDate: _f,
+      targetTime: _g,
+      ...old
+    } = sampleEntry
+    const parsed = dictationModelSchema.parse({ entries: [old] })
+    expect(parsed.entries[0]).toEqual(sampleEntry)
   })
 
   it('lehnt fehlende Felder, fremde Felder und null ab', () => {

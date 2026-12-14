@@ -114,7 +114,7 @@ export function joinLines(lines: ReadonlyArray<string | null | undefined>): stri
   return kept.length === 0 ? null : kept.join('\n')
 }
 
-/** Wie die Kurzschrift: «liegt bereit» immer, Rücksendung und Versand nur mit Abgabeort. */
+/** Wie beim Anlegen von Hand: «liegt bereit» immer, Rücksendung und Versand nur mit Abgabeort. */
 export function planTaskOf(
   type: DictationShipmentKind | null,
   pickupPlace: DictationShopRef | null,

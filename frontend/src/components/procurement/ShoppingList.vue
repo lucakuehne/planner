@@ -19,7 +19,6 @@ import Card from '@/components/ui/Card.vue'
 import { overlayPendingTicks, useItemTicks } from '@/composables/useItemTicks'
 import { showNotice } from '@/composables/useNotices'
 import { openItem } from '@/composables/useProcurementDialogs'
-import ItemCaptureField from './ItemCaptureField.vue'
 import ItemRow from './ItemRow.vue'
 import OrderDialog from './OrderDialog.vue'
 import PlanTripDialog from './PlanTripDialog.vue'
@@ -125,8 +124,6 @@ function showMore(): void {
 
 <template>
   <div class="space-y-4" data-testid="shopping-list">
-    <ItemCaptureField />
-
     <div class="flex flex-wrap items-center gap-2">
       <template v-if="!selecting">
         <Button variant="outline" size="sm" @click="pickerOpen = true">
@@ -178,7 +175,7 @@ function showMore(): void {
     >
       <ShoppingBasket class="size-8" aria-hidden="true" />
       <p class="text-sm">Nichts zu besorgen.</p>
-      <p class="text-xs">Oben eintippen, was fehlt — «@laden» ordnet es gleich zu.</p>
+      <p class="text-xs">Mit «+ Neu» oder per Diktat erfassen, was fehlt.</p>
     </div>
 
     <section

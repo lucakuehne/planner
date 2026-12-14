@@ -277,8 +277,12 @@ describe('convertDraft: Karte ohne Art und Hinweiskarte', () => {
     expect(marks(convert(unklar, 'TASK'))).toEqual([])
   })
 
-  it('Hinweiskarte und gleiche Art: unverändert', () => {
-    const notice = build(modelEntry({ kind: 'CHANGE', title: 'Zahnarzt verschieben' }))
+  it('alte Hinweiskarte und gleiche Art: unverändert', () => {
+    const notice: DictationDraft = {
+      kind: 'CHANGE_NOTICE',
+      title: 'Zahnarzt verschieben',
+      fragment: '',
+    }
     expect(convertDraft(notice, 'TASK', { modelEntry: ZAHNARZT }, ctx)).toBe(notice)
     const termin = build(ZAHNARZT)
     expect(convertDraft(termin, 'EVENT', { modelEntry: ZAHNARZT }, ctx)).toBe(termin)
@@ -340,8 +344,11 @@ describe('switchCardKind', () => {
     expect((back.draft as DictationTaskDraft).tagIds).toEqual(['tag-arbeit'])
   })
 
-  it('Hinweiskarte und gleiche Art: unverändert', () => {
-    const notice = card(modelEntry({ kind: 'CHANGE', title: 'x' }))
+  it('alte Hinweiskarte und gleiche Art: unverändert', () => {
+    const notice = {
+      ...card(modelEntry({ kind: 'TASK', title: 'x' })),
+      draft: { kind: 'CHANGE_NOTICE', title: 'x', fragment: '' } as DictationDraft,
+    }
     expect(switchCardKind(notice, 'TASK', ctx)).toBe(notice)
     const termin = card(ZAHNARZT)
     expect(switchCardKind(termin, 'EVENT', ctx)).toBe(termin)

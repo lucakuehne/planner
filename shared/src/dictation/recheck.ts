@@ -9,12 +9,13 @@ import type {
   DictationShopRef,
 } from '../contracts/dictation.js'
 import { addPlainDays } from '../procurement/plain-date.js'
-import { resolveShopQuery, shopNameFromQuery } from '../procurement/shorthand.js'
+import { resolveShopQuery, shopNameFromQuery } from '../procurement/shop-query.js'
 import type { PlainDate } from '../time/timezone.js'
 import { resolveWallClock } from '../time/wall-clock.js'
 import { clockMinutesOf } from './dates.js'
 import { markRepeats } from './duplicates.js'
 import { addFlag, draftDates, isStickyInvalid } from './flags.js'
+import { validateChangeDraft } from './change.js'
 
 /**
  * Neuprüfung beim Wiederöffnen und vor dem Übernehmen, Bearbeiten einer
@@ -83,7 +84,7 @@ function impliedNextDay(draft: DictationEventDraft): boolean {
 
 /** Die INVALID-Marken, die sich aus dem Stand des Entwurfs ergeben. */
 function derivedInvalid(
-  draft: Exclude<DictationDraft, { kind: 'CHANGE_NOTICE' }>,
+  draft: Exclude<DictationDraft, { kind: 'CHANGE_NOTICE' | 'CHANGE' }>,
   shops: ShopIds | undefined,
 ): Array<{ field: DictationFlagField; code: DictationFlagCode }> {
   const out: Array<{ field: DictationFlagField; code: DictationFlagCode }> = []
@@ -169,6 +170,9 @@ function derivedInvalid(
  */
 export function validateDraft(draft: DictationDraft, shops?: ShopIds): DictationDraft {
   if (draft.kind === 'CHANGE_NOTICE') return draft
+  if (draft.kind === 'CHANGE') {
+    return validateChangeDraft(draft, shops ? { shops } : {})
+  }
   const kept = draft.flags.filter(
     (f) =>
       f.level !== 'INVALID' ||
@@ -214,6 +218,9 @@ function resolveRef(
  */
 export function recheckDraft(draft: DictationDraft, ctx: DictationRecheckContext): DictationDraft {
   if (draft.kind === 'CHANGE_NOTICE') return draft
+  // Änderungen: Kandidaten kommen aus `recheckChange`; hier nur Vergangenheit und Marken neu.
+  if (draft.kind === 'CHANGE')
+    return validateChangeDraft(draft, { today: ctx.today, shops: ctx.shops })
   if (draft.kind === 'UNTYPED') return validateDraft(draft, ctx.shops)
 
   let next: DictationCommittableDraft = draft
@@ -397,6 +404,9 @@ export function reconcileReview<T extends DictationReviewCard>(
 ): T[] {
   return markRepeats(cards).map((card) => {
     if (card.draft.kind === 'CHANGE_NOTICE') {
+      return card.checked ? { ...card, checked: false } : card
+    }
+    if (card.draft.kind === 'CHANGE' && card.draft.candidates.length === 0) {
       return card.checked ? { ...card, checked: false } : card
     }
     if (!card.checked || acknowledged(card.draft, card.duplicateAck, committed)) return card

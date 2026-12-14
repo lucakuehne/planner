@@ -7,6 +7,7 @@ import {
   effectiveDictatedAt,
   isOverDailyLimit,
   localDateOf,
+  startOfLocalDay,
   probeOf,
   type DictationDraftContext,
   type DictationErrorCode,
@@ -22,6 +23,7 @@ import { CONFIG, type AppConfig } from '../config/env'
 import { DICTATION_CLOCK, type DictationClock } from './dictation-clock'
 import { loadContextNames, type DictationContextNames } from './dictation-context-names'
 import { DictationDuplicatesService } from './dictation-duplicates.service'
+import { DictationTargetsService, type TargetSearch } from './dictation-targets.service'
 import { dictationDailyLimitMessage, dictationError } from './dictation-http-errors'
 import { DICTATION_MODEL_CLIENT, type DictationModelClient } from './dictation-model-client'
 import {
@@ -78,6 +80,7 @@ export class DictationParseService {
     private readonly runs: DictationRunsService,
     private readonly results: DictationResultsService,
     private readonly duplicates: DictationDuplicatesService,
+    private readonly targets: DictationTargetsService,
   ) {}
 
   async parse(ctx: AuthContext, request: DictationParseRequest): Promise<DictationParseResponse> {
@@ -272,13 +275,40 @@ export class DictationParseService {
     const probes = first.cards
       .map((card) => probeOf(card.draft))
       .filter((probe): probe is DuplicateProbe => probe !== null)
+    // Änderungskarten: der Server sucht den gemeinten Eintrag (nach dem Aufruf, nichts geht an Claude).
+    const searches: TargetSearch[] = first.cards.flatMap((card) =>
+      card.draft.kind === 'CHANGE'
+        ? [
+            {
+              targetKind: card.draft.targetKind,
+              query: card.draft.query,
+              op: card.draft.op,
+              ready: card.draft.changes.ready === true,
+            },
+          ]
+        : [],
+    )
 
     let built = first
-    if (probes.length > 0) {
-      const found = await this.duplicates.candidates(scope, probes, input.today)
+    if (probes.length > 0 || searches.length > 0) {
+      const found =
+        probes.length > 0
+          ? await this.duplicates.candidates(scope, probes, input.today)
+          : { candidates: [], acquiredItemNames: [] }
+      const targets =
+        searches.length > 0
+          ? await this.targets.candidates(scope, searches, input.today)
+          : undefined
       built = buildParsedCards(
         entries,
-        { ...base, candidates: found.candidates, acquiredItemNames: found.acquiredItemNames },
+        {
+          ...base,
+          candidates: found.candidates,
+          acquiredItemNames: found.acquiredItemNames,
+          ...(targets === undefined
+            ? {}
+            : { targets, todayStart: startOfLocalDay(input.today).toISOString() }),
+        },
         randomUUID,
       )
     }

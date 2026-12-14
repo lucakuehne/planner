@@ -24,7 +24,7 @@ describe('foldGerman', () => {
 })
 
 describe('normalizeWord', () => {
-  it('verhält sich wie bisher in der Kurzschrift', () => {
+  it('faltet ein Wort und nimmt Komma bzw. Semikolon am Ende weg', () => {
     expect(normalizeWord('Übermorgen')).toBe('uebermorgen')
     expect(normalizeWord('son,')).toBe('son')
     expect(normalizeWord('fr;,')).toBe('fr')

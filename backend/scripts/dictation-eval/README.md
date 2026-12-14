@@ -1,6 +1,6 @@
 # Messreihe Diktat-Erfassung: Datensatz
 
-`dataset.json` enthält 30 **erfundene** Diktate für die Messreihe aus Paket 0 von `docs/entwurf-diktat.md` (Entscheid 22). Zu jedem Diktat steht das erwartete Ergebnis im **Modellschema** (Abschnitt «PROMPT UND MODELLSCHEMA»), nicht im Draft-Schema der App. Personen, Firmen und Sendungsnummern sind ausgedacht.
+`dataset.json` enthält 44 **erfundene** Diktate (Version 4; d31 bis d44 sind Änderungsfälle, siehe unten) für die Messreihe aus Paket 0 von `docs/entwurf-diktat.md` (Entscheid 22). Zu jedem Diktat steht das erwartete Ergebnis im **Modellschema** (Abschnitt «PROMPT UND MODELLSCHEMA»), nicht im Draft-Schema der App. Personen, Firmen und Sendungsnummern sind ausgedacht.
 
 Die Texte sind so geschrieben, wie das iPhone mit «Deutsch (Schweiz)» sie aufschreibt: mit Satzzeichen, Zahlen teils als Ziffern, vereinzelt mit Erkennungsfehlern («Rüben Lee», «Nasen Spray»).
 
@@ -16,7 +16,7 @@ Bestehende Einträge gibt es keine. Duplikate gegen den Planer prüft die App se
 
 `{ id, title, text, focus[], expected: { countExact, entries[], maxEntries?, forbiddenTitles? } }`
 
-Pro erwartetem Eintrag: `kind` (TASK, EVENT, PURCHASE, SHIPMENT, UNKNOWN), `titleAny`, `fields`, optional `unsureAny`, `mustNotHave`, `titleNone`.
+Pro erwartetem Eintrag: `kind` (TASK, EVENT, PURCHASE, SHIPMENT, UNKNOWN, CHANGE), `titleAny`, `fields`, optional `unsureAny`, `mustNotHave`, `titleNone`.
 
 ## Wie der Bewerter die Angaben liest
 
@@ -45,13 +45,22 @@ Einige Erwartungen sind kürzer geschrieben; der Bewerter bildet sie auf das Sch
 
 Fehlt ein Feld im Schema ganz, ist das eine Lücke im Schema und kein Fehler des Modells.
 
+## Änderungsfälle
+
+Seit 14.12.2026 kann das Diktat Bestehendes ändern (`docs/spec-diktat-aendern.md`). Die Fälle d31 bis d44 prüfen das (Schwerpunkte `aenderung verschieben`, `aenderung relativ`, `aenderung erledigt`, `aenderung loeschen`, `aenderung inhalt`, `abgrenzung neu/aenderung`, `korrektur in aenderung`); der Bewerter weist sie zusätzlich als eigene Zeile «Änderungen» aus.
+
+- Bei einer erwarteten Änderung (`kind` CHANGE) vergleicht `titleAny` mit **`targetTitle`** (Rückfall `title`); auch die Zuordnung der Einträge nutzt dann `targetTitle`.
+- Neue Feldnamen: `changeOp` (UPDATE, DONE, DELETE, NONE), `targetKind` (TASK, EVENT, PURCHASE, SHIPMENT, NONE), `targetShop` (wie die Läden über `resolveShopQuery`), `targetDate` (wie die Datumsfelder, Rolle «Anfang»), `targetTime` (wie die Uhrzeitfelder), `shiftMinutes` (Zahl, auch `{ any: [...] }`).
+- Die neuen Werte stehen in den gewohnten Feldern (`date`, `startTime`, `dueDate`, `quantity`, `location`, `sendBy` …).
+- Bewertet wurde bisher nur gegen von Hand geschriebene Antworten (`backend/test/fixtures/aenderungen-von-hand.json`); eine echte Messung der Änderungsfälle steht aus und braucht ein Ja des Nutzers.
+
 ## Anleitung und Datensatz getrennt halten
 
 Die Beispiele in der Anleitung (`DICTATION_SYSTEM_PROMPT`) zeigen dieselben Regeln mit anderen, ebenfalls erfundenen Sätzen. Der Trockenlauf meldet jede Wortfolge von vier und mehr Wörtern, die aus einem Diktat des Datensatzes wörtlich in der Anleitung steht. Der Bewerter weist die Fälle mit Schwerpunkt `beispiel` (d01 bis d18, die Beispiele aus dem Entwurf) getrennt von den übrigen aus.
 
 ## Lauf
 
-- Trockenlauf (Standard, kein Netzwerk): `pnpm --filter @planner/backend run eval:dictation`
+- Trockenlauf (Standard, kein Netzwerk): `pnpm --filter @planner/backend run eval:dictation`. Er zeigt auch die Grösse des Schemas an die KI (Zeichen, Eigenschaften je Eintrag, Objekte, Enum-Werte); die Grammatik von Structured Outputs wächst mit wiederholten Objekten.
 - Live, einmal und nur nach Freigabe: `--live` **und** `DICTATION_EVAL_CONFIRM=yes` aus der Shell. Der Schlüssel muss aus der `.env` kommen; steht `ANTHROPIC_API_KEY` schon in der Shell, verweigert das Skript den Live-Lauf.
 - Kostendeckel `--max-usd` (Standard 0.90, höchstens 0.95): Vor jedem Aufruf muss die bisherige Summe plus der Höchstwert dieses Aufrufs (Antwort bis `max_tokens`) unter dem Deckel liegen, sonst bricht der Lauf ab. Ein 400 bricht sofort ab, weil alle Fälle dieselbe Anfrageform haben.
 - Bewertung: `pnpm --filter @planner/backend run eval:dictation:score`. Sie zeigt auch die Denk-Tokens (`thinking_tokens`, Ø und max), als Grundlage für den Entscheid über `between_tools`.

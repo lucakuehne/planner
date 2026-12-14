@@ -14,9 +14,13 @@ import {
   createShipmentSchema,
   createShopSchema,
   createTaskSchema,
+  dictationChangeDraftSchema,
   dictationCommittableDraftSchema,
   draftToCreateRequest,
   effectiveDictatedAt,
+  isRedChange,
+  selectedCandidate,
+  validateChangeDraft,
   type DictationCommitResponse,
   type DictationCommitResultDto,
   type DictationCreateRequest,
@@ -34,6 +38,12 @@ import { ItemsService } from '../procurement/items.service'
 import { ShipmentsService } from '../procurement/shipments.service'
 import { ShopsService } from '../procurement/shops.service'
 import { TasksService } from '../tasks/tasks.service'
+import {
+  CHANGE_MESSAGES,
+  DictationChangeFailure,
+  DictationChangeService,
+  type PreparedChange,
+} from './dictation-change.service'
 import { DICTATION_CLOCK, type DictationClock } from './dictation-clock'
 
 /**
@@ -71,8 +81,9 @@ export class DictationCommitFailure extends Error {
 
 const SAVE_FAILED = 'Speichern fehlgeschlagen.'
 const ENTRY_TAKEN_MESSAGE = 'Diese Karte lässt sich nicht speichern.'
+/** Alte Hinweiskarte (Entscheid 23, abgelöst): ändert nichts. */
 const CHANGE_NOTICE_MESSAGE =
-  'Bestehende Einträge lassen sich per Diktat nicht verschieben oder ändern.'
+  'Diese alte Hinweiskarte ändert nichts. Bitte das Diktat neu aufteilen oder im Planer ändern.'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -84,7 +95,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * Ausnahme (etwa eines Datenbankfehlers) geht nie an das Gerät.
  */
 export function commitErrorOf(error: unknown): DictationCommitError {
-  if (error instanceof DictationCommitFailure) {
+  if (error instanceof DictationCommitFailure || error instanceof DictationChangeFailure) {
     return { code: error.code, message: error.message, path: error.path }
   }
   if (error instanceof BadRequestException) {
@@ -106,6 +117,10 @@ export function commitErrorOf(error: unknown): DictationCommitError {
   if (error instanceof ConflictException) {
     const body = error.getResponse()
     const code = codeOf(body)
+    // Änderungen: eine eigene, handlungsleitende Meldung (`docs/spec-diktat-aendern.md`, 14).
+    if (code === 'OPEN_SUBTASKS') {
+      return { code, message: CHANGE_MESSAGES.OPEN_SUBTASKS, path: 'op' }
+    }
     if (code) return { code, message: messageOf(body) || error.message, path: null }
   }
   return { code: 'ERROR', message: SAVE_FAILED, path: null }
@@ -157,7 +172,7 @@ const DRAFT_FIELD_OF: Record<DictationEntityKind, Readonly<Record<string, string
     endsAt: 'endTime',
     tagIds: 'tags',
   },
-  ITEM: { name: 'title' },
+  ITEM: { name: 'title', note: 'note' },
   SHIPMENT: {
     direction: 'shipmentType',
     outKind: 'shipmentType',
@@ -195,6 +210,7 @@ export class DictationCommitService {
     private readonly shops: ShopsService,
     private readonly items: ItemsService,
     private readonly shipments: ShipmentsService,
+    private readonly changes: DictationChangeService,
     @Inject(DICTATION_CLOCK) private readonly clock: DictationClock,
   ) {}
 
@@ -223,6 +239,7 @@ export class DictationCommitService {
     entry: CommitEntry,
   ): Promise<DictationCommitResultDto> {
     const draftKind = entry.draft.kind
+    if (draftKind === 'CHANGE') return this.commitChange(ctx, scope, dictationId, entry)
     const knownKind = isEntityKind(draftKind) ? draftKind : null
 
     let prepared: DictationCreateRequest
@@ -251,6 +268,82 @@ export class DictationCommitService {
         return this.failed(entry, prepared.kind, error)
       }
     }
+  }
+
+  /**
+   * Eine Änderungskarte (`docs/spec-diktat-aendern.md`, 11.1): Vorprüfung
+   * ohne Datenbank, dann in **einer** Transaktion Zeile, Ziel sperren,
+   * «vorher» vergleichen, Fachdienst, `dictation_changes`.
+   */
+  private async commitChange(
+    ctx: AuthContext,
+    scope: Scope,
+    dictationId: string,
+    entry: CommitEntry,
+  ): Promise<DictationCommitResultDto> {
+    let prepared: PreparedChange
+    try {
+      prepared = prepareChange(entry)
+    } catch (error) {
+      const stored = await this.storedResult(this.dataSource, scope, entry.entryId).catch(
+        () => null,
+      )
+      if (stored && stored.status !== 'FAILED') return stored
+      return this.failed(entry, kindOfChange(entry), error)
+    }
+
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.changeFeed.inTransaction(async (wc) => {
+          const db = wc.manager
+          const inserted = await db.query<Array<{ entry_id: string }>>(
+            `INSERT INTO dictation_entries (entry_id, dictation_id, workspace_id, user_id, kind, op)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             ON CONFLICT (entry_id) DO NOTHING
+             RETURNING entry_id`,
+            [entry.entryId, dictationId, scope.workspaceId, ctx.userId, prepared.kind, prepared.op],
+          )
+          if (inserted.length === 0) {
+            const stored = await this.storedResult(db, scope, entry.entryId)
+            if (stored) return stored
+            throw new DictationCommitFailure('ENTRY_TAKEN', ENTRY_TAKEN_MESSAGE)
+          }
+          const createdShopIds: string[] = []
+          const result = await this.changes.write(
+            ctx,
+            wc,
+            scope,
+            entry.entryId,
+            prepared,
+            (input, path) =>
+              this.resolveChangeShop(ctx, wc, scope.workspaceId, input, path, createdShopIds),
+          )
+          if (createdShopIds.length > 0) {
+            await db.query(
+              `UPDATE dictation_entries SET created_shop_ids = $2::uuid[] WHERE entry_id = $1`,
+              [entry.entryId, createdShopIds],
+            )
+          }
+          return { ...result, createdShopIds }
+        })
+      } catch (error) {
+        if (attempt === 0 && (isShopNameConflict(error) || isTransactionConflict(error))) continue
+        return this.failed(entry, prepared.kind, error)
+      }
+    }
+  }
+
+  /** Ein Laden einer Änderung: bestehender im Mandanten, sonst neu (wie beim Anlegen). */
+  private async resolveChangeShop(
+    ctx: AuthContext,
+    wc: WriteContext,
+    workspaceId: string,
+    input: DictationShopInput,
+    path: string,
+    createdShopIds: string[],
+  ): Promise<string> {
+    await this.assertShopsExist(wc.manager, workspaceId, [{ input, path }])
+    return this.resolveShop(ctx, wc, workspaceId, input, path, createdShopIds)
   }
 
   /** Alles in **einer** Transaktion; jede Ausnahme rollt den ganzen Eintrag zurück. */
@@ -302,6 +395,8 @@ export class DictationCommitService {
       kind: prepared.kind,
       id: entityId,
       createdShopIds,
+      noop: false,
+      undoable: false,
       error: null,
     }
   }
@@ -458,34 +553,44 @@ export class DictationCommitService {
       Array<{
         workspace_id: string
         kind: DictationEntityKind
+        op: 'CREATE' | 'UPDATE' | 'DONE' | 'DELETE'
         entity_id: string | null
         relisted: boolean
         created_shop_ids: string[]
       }>
     >(
-      `SELECT workspace_id, kind, entity_id, relisted, created_shop_ids::text[] AS created_shop_ids
+      `SELECT workspace_id, kind, op, entity_id, relisted,
+              created_shop_ids::text[] AS created_shop_ids
          FROM dictation_entries
         WHERE entry_id = $1`,
       [entryId],
     )
     const row = rows[0]
     if (!row) return null
-    if (row.workspace_id !== scope.workspaceId || row.entity_id === null) {
-      return {
-        entryId,
-        status: 'FAILED',
-        kind: null,
-        id: null,
-        createdShopIds: [],
-        error: { code: 'ENTRY_TAKEN', message: ENTRY_TAKEN_MESSAGE, path: null },
-      }
+    const taken: DictationCommitResultDto = {
+      entryId,
+      status: 'FAILED',
+      kind: null,
+      id: null,
+      createdShopIds: [],
+      noop: false,
+      undoable: false,
+      error: { code: 'ENTRY_TAKEN', message: ENTRY_TAKEN_MESSAGE, path: null },
     }
+    if (row.workspace_id !== scope.workspaceId) return taken
+    if ((row.op ?? 'CREATE') !== 'CREATE') {
+      // Änderungen: das Ergebnis steht in `dictation_changes` (Idempotenz je entryId).
+      return (await this.changes.stored(db, entryId, row.created_shop_ids ?? [])) ?? taken
+    }
+    if (row.entity_id === null) return taken
     return {
       entryId,
       status: row.relisted ? 'RELISTED' : 'CREATED',
       kind: row.kind,
       id: row.entity_id,
       createdShopIds: row.created_shop_ids ?? [],
+      noop: false,
+      undoable: false,
       error: null,
     }
   }
@@ -515,6 +620,8 @@ export class DictationCommitService {
       kind: isTaken ? null : kind,
       id: null,
       createdShopIds: [],
+      noop: false,
+      undoable: false,
       error: isTaken
         ? { code: 'ENTRY_TAKEN', message: ENTRY_TAKEN_MESSAGE, path: null }
         : { ...mapped, path: kind ? draftFieldOf(kind, mapped.path) : mapped.path },
@@ -555,6 +662,54 @@ function prepare(entry: CommitEntry, now: Date): DictationCreateRequest {
     throw new DictationCommitFailure('INVALID', issue?.message ?? SAVE_FAILED, issue?.path || null)
   }
   return result.value
+}
+
+/**
+ * Änderungskarte voll prüfen (ohne Datenbank): Schema, Marken neu, Operation
+ * und gewählter Eintrag unter den Kandidaten, keine rote Marke. Wirft
+ * `DictationCommitFailure('INVALID', …)` mit dem Feld der Karte als Pfad.
+ */
+function prepareChange(entry: CommitEntry): PreparedChange {
+  const parsed = dictationChangeDraftSchema.safeParse(entry.draft)
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]
+    throw new DictationCommitFailure(
+      'INVALID',
+      issue?.message ?? SAVE_FAILED,
+      issue && issue.path.length > 0 ? issue.path.map(String).join('.') : null,
+    )
+  }
+  const draft = validateChangeDraft(parsed.data)
+  if (draft.op === null) {
+    throw new DictationCommitFailure('INVALID', DICTATION_FLAG_TEXTS.OP_MISSING, 'op')
+  }
+  const selected = selectedCandidate(draft)
+  if (selected === null) {
+    throw new DictationCommitFailure('INVALID', DICTATION_FLAG_TEXTS.TARGET_CHOOSE, 'target')
+  }
+  if (isRedChange(draft)) {
+    const red = draft.flags.find((f) => f.level === 'INVALID' || f.level === 'PAST')
+    const code = red?.code ?? 'TARGET_CHOOSE'
+    throw new DictationCommitFailure(
+      code === 'DELIVERY_WINDOW' ? 'DELIVERY_WINDOW' : 'INVALID',
+      DICTATION_FLAG_TEXTS[code],
+      red?.field ?? null,
+    )
+  }
+  return {
+    op: draft.op,
+    kind: selected.entityKind,
+    key: selected.entityId,
+    before: selected.before,
+    draft,
+  }
+}
+
+/** Die Art einer Änderungskarte für die Fehlermeldung (ohne volle Prüfung). */
+function kindOfChange(entry: CommitEntry): DictationEntityKind | null {
+  const parsed = dictationChangeDraftSchema.safeParse(entry.draft)
+  if (!parsed.success) return null
+  return selectedCandidate(parsed.data)?.entityKind ?? parsed.data.targetKind
 }
 
 function isEntityKind(kind: string): kind is DictationEntityKind {

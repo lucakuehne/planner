@@ -1,5 +1,8 @@
 # Spezifikation: Diktat mit Mikrofon (Deepgram)
 
+> **Hinweis (14.12.2026):** Mit dem Mikrofon diktierte Änderungen an Bestehendem («die Physio auf
+> Montag verschieben») laufen über dieselbe Prüfliste wie getippte (`docs/spec-diktat-aendern.md`).
+
 Stand: 09.12.2026. Nachtrag zu `docs/spec-diktat.md` (Stufe 1) und
 `docs/spec-diktat-geraete-stufe2.md` (alle Geräte, Stufe 2). Ersetzt den Probelauf
 `docs/sprachprobe.md` (die Datei entfällt, ihr Inhalt steht hier und in `docs/betrieb.md`).

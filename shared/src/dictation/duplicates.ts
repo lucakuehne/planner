@@ -67,12 +67,14 @@ export interface DuplicateProbe {
 }
 
 /**
- * `null` bei UNTYPED, CHANGE_NOTICE, leerem Schlüssel und bei Terminen ohne
+ * `null` bei UNTYPED, CHANGE, CHANGE_NOTICE, leerem Schlüssel und bei Terminen ohne
  * Tag. Eine Sendung ohne Titel, aber mit Sendungsnummer, prüft noch über die
  * Nummer (ein leerer Sendungstitel ist gültig, Entscheid 16).
  */
 export function probeOf(draft: DictationDraft): DuplicateProbe | null {
-  if (draft.kind === 'UNTYPED' || draft.kind === 'CHANGE_NOTICE') return null
+  if (draft.kind === 'UNTYPED' || draft.kind === 'CHANGE_NOTICE' || draft.kind === 'CHANGE') {
+    return null
+  }
   const key = duplicateKey(draft.title)
   if (draft.kind === 'SHIPMENT') {
     const tracking = trackingKey(draft.tracking)
@@ -217,7 +219,7 @@ function sameDuplicate(a: DictationDuplicate | null, b: DictationDuplicate | nul
  * eine frühere Karte (Termine zusätzlich ein gemeinsamer Tag; Sendungen
  * gleiche Nummer oder gleicher Titel) → IN_DICTATION mit deren entryId.
  * EXISTING bleibt stehen. Eine frühere IN_DICTATION-Marke, die nicht mehr
- * zutrifft, fällt weg. UNTYPED und CHANGE_NOTICE werden übergangen. Läden
+ * zutrifft, fällt weg. UNTYPED, CHANGE und CHANGE_NOTICE werden übergangen. Läden
  * zählen nicht.
  */
 export function markRepeats<T extends { entryId: string; draft: DictationDraft }>(
@@ -226,7 +228,9 @@ export function markRepeats<T extends { entryId: string; draft: DictationDraft }
   const seen: Array<{ entryId: string; probe: DuplicateProbe }> = []
   return cards.map((card) => {
     const draft = card.draft
-    if (draft.kind === 'UNTYPED' || draft.kind === 'CHANGE_NOTICE') return card
+    if (draft.kind === 'UNTYPED' || draft.kind === 'CHANGE_NOTICE' || draft.kind === 'CHANGE') {
+      return card
+    }
     const probe = probeOf(draft)
     const first = probe ? seen.find((earlier) => repeats(probe, earlier.probe)) : undefined
     if (probe) seen.push({ entryId: card.entryId, probe })

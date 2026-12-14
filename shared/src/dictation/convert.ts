@@ -32,7 +32,8 @@ import { validateDraft } from './recheck.js'
 
 export type DraftContextLite = Pick<DictationDraftContext, 'today' | 'shops' | 'tags'>
 
-type Committable = Exclude<DictationDraft, { kind: 'UNTYPED' | 'CHANGE_NOTICE' }>
+type Committable = Exclude<DictationDraft, { kind: 'UNTYPED' | 'CHANGE_NOTICE' | 'CHANGE' }>
+type Convertible = Exclude<DictationDraft, { kind: 'CHANGE_NOTICE' | 'CHANGE' }>
 
 const MODEL_KIND: Record<DictationEntityKind, DictationEntryKind> = {
   TASK: 'TASK',
@@ -426,6 +427,9 @@ function untypedTitleOf(entry: DictationModelEntry): string {
  * Feste Abbildungen; was die Zielart nicht kennt, kommt als Zeile in
  * Beschreibung bzw. Notiz. UNTYPED → X: `draftFromModelEntry({ ...modelEntry,
  * kind: modelKindOf(X) }, { ...ctx, candidates: [], acquiredItemNames: [] })`.
+ * CHANGE → X («stattdessen neu anlegen»): wie UNTYPED, Titel aus
+ * `targetTitle`; das bisherige Datum bzw. die bisherige Uhrzeit gelten als
+ * Datum bzw. Beginn, wenn sonst keines gesagt wurde.
  * CHANGE_NOTICE und Ziel = eigene Art: unverändert zurück. `duplicate` wird
  * `null` (Neuprüfung folgt).
  */
@@ -436,12 +440,21 @@ export function convertDraft(
   ctx: DraftContextLite,
 ): DictationDraft {
   if (draft.kind === 'CHANGE_NOTICE' || draft.kind === toKind) return draft
+  if (draft.kind === 'CHANGE') {
+    const converted = draftFromModelEntry(asNewEntry(original.modelEntry, toKind), {
+      ...ctx,
+      candidates: [],
+      acquiredItemNames: [],
+    })
+    if (converted.kind === 'CHANGE_NOTICE' || converted.kind === 'CHANGE') return converted
+    return validateDraft({ ...converted, duplicate: null }, ctx.shops)
+  }
   if (draft.kind === 'UNTYPED') {
     const converted = draftFromModelEntry(
       { ...original.modelEntry, kind: MODEL_KIND[toKind] },
       { ...ctx, candidates: [], acquiredItemNames: [] },
     )
-    if (converted.kind === 'CHANGE_NOTICE') return converted
+    if (converted.kind === 'CHANGE_NOTICE' || converted.kind === 'CHANGE') return converted
     // Die Art ist jetzt gewählt: «Art unsicher» gilt nicht mehr.
     let flags = converted.flags.filter((f) => f.code !== 'KIND_UNSURE')
     let title = converted.title
@@ -487,10 +500,7 @@ export interface DictationKindHistory {
  * Ein in der Zwischenart geänderter Titel geht auf dem Rückweg nicht
  * verloren: Der gemerkte Stand bekommt den aktuellen Titel samt dessen Marken.
  */
-function withTitleOf<D extends Exclude<DictationDraft, { kind: 'CHANGE_NOTICE' }>>(
-  remembered: D,
-  from: Exclude<DictationDraft, { kind: 'CHANGE_NOTICE' }>,
-): D {
+function withTitleOf<D extends Convertible>(remembered: D, from: Convertible): D {
   if (remembered.title === from.title) return remembered
   const max = remembered.kind === 'UNTYPED' ? UNTYPED_TITLE_MAX : TITLE_MAX[remembered.kind]
   const titleFlags = from.flags.filter((f) => f.field === 'title' && f.code !== 'TOO_LONG')
@@ -513,7 +523,10 @@ export function switchCardKind<T extends DictationKindHistory>(
   if (from.kind === 'CHANGE_NOTICE' || from.kind === toKind) return card
   const remembered = card.previousDrafts[toKind]
   const draft =
-    remembered !== undefined && remembered.kind !== 'CHANGE_NOTICE'
+    remembered !== undefined &&
+    remembered.kind !== 'CHANGE_NOTICE' &&
+    remembered.kind !== 'CHANGE' &&
+    from.kind !== 'CHANGE'
       ? validateDraft({ ...withTitleOf(remembered, from), duplicate: null }, ctx.shops)
       : convertDraft(from, toKind, card, ctx)
   const previousDrafts: Partial<Record<DictationDraftKind, DictationDraft>> = {
@@ -577,4 +590,73 @@ export function setShipmentType(
     shipmentType: type,
     planTask: planTaskOf(type, draft.pickupPlace),
   }) as DictationShipmentDraft
+}
+
+/** Der Modelleintrag einer Änderung als neuer Eintrag der Art `toKind`. */
+function asNewEntry(entry: DictationModelEntry, toKind: DictationEntityKind): DictationModelEntry {
+  const title = entry.targetTitle.trim() || entry.title
+  const kind = MODEL_KIND[toKind]
+  const saidDates = (
+    [
+      'dueDate',
+      'onDate',
+      'fromDate',
+      'date',
+      'endDate',
+      'neededBy',
+      'expectedOn',
+      'pickupUntil',
+      'sendBy',
+    ] as const
+  ).some((field) => entry[field].basis !== 'NONE')
+  const next: DictationModelEntry = {
+    ...entry,
+    kind,
+    title,
+    changeOp: 'NONE',
+    targetKind: 'NONE',
+    targetTitle: '',
+    targetShop: '',
+    shiftMinutes: 0,
+    targetDate: { value: '', basis: 'NONE', weekday: 0, offset: 0 },
+    targetTime: { value: '', basis: 'NONE' },
+  }
+  if (!saidDates && entry.targetDate.basis !== 'NONE') {
+    const field =
+      toKind === 'TASK'
+        ? 'onDate'
+        : toKind === 'ITEM'
+          ? 'neededBy'
+          : toKind === 'SHIPMENT'
+            ? 'expectedOn'
+            : 'date'
+    next[field] = entry.targetDate
+  }
+  if (entry.startTime.basis === 'NONE' && entry.targetTime.basis !== 'NONE') {
+    next.startTime = entry.targetTime
+  }
+  if (toKind === 'ITEM' && entry.shop.trim() === '' && entry.targetShop.trim() !== '') {
+    next.shop = entry.targetShop
+  }
+  if (toKind === 'SHIPMENT' && entry.merchant.trim() === '' && entry.targetShop.trim() !== '') {
+    next.merchant = entry.targetShop
+  }
+  return next
+}
+
+/**
+ * Zurück zur Änderungskarte, nachdem sie «stattdessen neu angelegt» werden
+ * sollte (gemerkter Stand in `previousDrafts.CHANGE`); sonst unverändert.
+ */
+export function restoreChangeCard<T extends DictationKindHistory>(card: T): T {
+  const remembered = card.previousDrafts.CHANGE
+  if (remembered === undefined || remembered.kind !== 'CHANGE' || card.draft.kind === 'CHANGE') {
+    return card
+  }
+  const previousDrafts: Partial<Record<DictationDraftKind, DictationDraft>> = {
+    ...card.previousDrafts,
+    [card.draft.kind]: card.draft,
+  }
+  delete previousDrafts.CHANGE
+  return { ...card, draft: remembered, previousDrafts }
 }

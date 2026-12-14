@@ -1,6 +1,10 @@
 import {
   ackOf,
   DICTATION_ERROR_CODES,
+  EMPTY_CHANGE_VALUES,
+  validateChangeDraft,
+  type DictationChangeDraft,
+  type DictationUndoResultDto,
   type DictationChangeNoticeDraft,
   type DictationDraft,
   type DictationFlag,
@@ -22,12 +26,15 @@ import {
   applyDuplicatesResponse,
   applyParseFailure,
   applyParseResponse,
+  applyTargetsResponse,
   cardsFromParse,
   checkedCount,
   clearPendingCommit,
   commitBatches,
   commitNotice,
   commitRequestOf,
+  emptyTally,
+  type CommitTally,
   commitSurelyRejected,
   draftPatch,
   markPendingCommit,
@@ -47,7 +54,9 @@ import {
   sendableCards,
   shouldCloseRecord,
   showUsage,
+  targetsRequestOf,
   toggleCard,
+  undoNotice,
 } from './dictation-review'
 
 /**
@@ -105,6 +114,13 @@ function modelEntry(overrides: Partial<DictationModelEntry> = {}): DictationMode
     expectedOn: date,
     pickupUntil: date,
     sendBy: date,
+    changeOp: 'NONE',
+    targetKind: 'NONE',
+    targetTitle: '',
+    targetShop: '',
+    shiftMinutes: 0,
+    targetDate: date,
+    targetTime: time,
     ...overrides,
   }
 }
@@ -348,6 +364,8 @@ describe('Prüfliste: nach dem Übernehmen', () => {
         kind: 'TASK',
         id: 'task-1',
         createdShopIds: [],
+        noop: false,
+        undoable: false,
         error: null,
       },
       {
@@ -356,6 +374,8 @@ describe('Prüfliste: nach dem Übernehmen', () => {
         kind: 'ITEM',
         id: 'item-1',
         createdShopIds: [],
+        noop: false,
+        undoable: false,
         error: null,
       },
       {
@@ -364,6 +384,8 @@ describe('Prüfliste: nach dem Übernehmen', () => {
         kind: null,
         id: null,
         createdShopIds: [],
+        noop: false,
+        undoable: false,
         error: { code: 'SHOP_DELETED', message: 'Laden gelöscht', path: 'shops' },
       },
     ])
@@ -421,6 +443,8 @@ describe('Prüfliste: nach dem Übernehmen', () => {
         kind: 'TASK',
         id: 'task-1',
         createdShopIds: [],
+        noop: false,
+        undoable: false,
         error: null,
       },
     ])
@@ -465,10 +489,13 @@ describe('Prüfliste: nach dem Übernehmen', () => {
 
 describe('Prüfliste: Meldungen', () => {
   it('commitNotice', () => {
-    expect(commitNotice(1, 0)).toBe('1 angelegt')
-    expect(commitNotice(3, 1)).toBe('4 angelegt, davon 1 wieder auf der Liste')
-    expect(commitNotice(0, 2)).toBe('2 angelegt, davon 2 wieder auf der Liste')
-    expect(commitNotice(0, 0)).toBe('Nichts angelegt')
+    const t = (over: Partial<CommitTally>) => ({ ...emptyTally(), ...over })
+    expect(commitNotice(t({ created: 1 }))?.text).toBe('1 angelegt')
+    expect(commitNotice(t({ created: 3, relisted: 1 }))?.text).toBe(
+      '4 angelegt, davon 1 wieder auf der Liste',
+    )
+    expect(commitNotice(t({ relisted: 2 }))?.text).toBe('2 angelegt, davon 2 wieder auf der Liste')
+    expect(commitNotice(t({}))).toBeNull()
   })
 
   it('dictationErrorMessage kennt jeden Code und den Netzfehler', () => {
@@ -605,6 +632,8 @@ describe.runIf(s1Ready)('Prüfliste mit Duplikaten (braucht S1)', () => {
         kind: 'ITEM',
         id: 'item-brot',
         createdShopIds: [],
+        noop: false,
+        undoable: false,
         error: null,
       },
     ])
@@ -924,6 +953,8 @@ describe('Übernehmen: verlorene Antwort (Lens 3, Nr. 2)', () => {
         kind: 'TASK',
         id: 'task-1',
         createdShopIds: [],
+        noop: false,
+        undoable: false,
         error: null,
       },
     ]).record
@@ -986,5 +1017,223 @@ describe('Art wählen und Details-Dialog (Lens 1 Nr. 3, Lens 2 Nr. 15)', () => {
     const opened = itemDraft({ shops: [{ kind: 'NEW', newShop: 'Landi' }] })
     const fromDialog = itemDraft({ shops: [{ kind: 'NEW', newShop: 'Landi' }], quantity: '2' })
     expect(draftPatch(opened, fromDialog)).toEqual({ quantity: '2' })
+  })
+})
+
+// ── Änderungskarten (`docs/spec-diktat-aendern.md`, 16.4) ────────────────────
+
+const PHYSIO_BEFORE = {
+  kind: 'EVENT' as const,
+  title: 'Physio',
+  allDay: false,
+  date: '2026-12-03',
+  endDate: null,
+  startTime: '14:00',
+  endTime: '15:00',
+  location: null,
+  status: 'PLANNED' as const,
+  seriesId: null,
+  deliveryWindow: false,
+}
+
+function changeDraft(overrides: Partial<DictationChangeDraft> = {}): DictationChangeDraft {
+  return validateChangeDraft({
+    kind: 'CHANGE',
+    title: 'Physio',
+    fragment: 'die Physio auf Montag',
+    flags: [],
+    hints: [],
+    duplicate: null,
+    op: 'UPDATE',
+    targetKind: 'EVENT',
+    query: { title: 'Physio', day: null, dayFlexible: false, time: null, shop: null },
+    candidates: [
+      {
+        entityKind: 'EVENT',
+        entityId: 'e1',
+        label: 'Termin Physio',
+        score: 1,
+        before: PHYSIO_BEFORE,
+      },
+    ],
+    targetState: 'FOUND',
+    targetId: 'e1',
+    changes: { ...EMPTY_CHANGE_VALUES, date: '2026-12-07' },
+    ...overrides,
+  })
+}
+
+describe('Änderungskarten in der Prüfliste', () => {
+  it('rot ohne Wahl oder ohne Operation; FOUND wird gesendet', () => {
+    const found = card(changeDraft())
+    const ambiguous = card(changeDraft({ targetId: null, targetState: 'AMBIGUOUS' }))
+    const noOp = card(changeDraft({ op: null }))
+    expect(isRed(found.draft)).toBe(false)
+    expect(isRed(ambiguous.draft)).toBe(true)
+    expect(isRed(noOp.draft)).toBe(true)
+    expect(sendableCards([found, ambiguous, noOp]).map((c) => c.entryId)).toEqual([found.entryId])
+    expect(checkedCount([found, ambiguous, noOp])).toBe(3)
+  })
+
+  it('ohne Kandidaten nicht anhakbar und nicht gezählt', () => {
+    const none = card(changeDraft({ candidates: [], targetState: 'NONE', targetId: null }), {
+      checked: false,
+    })
+    expect(toggleCard(none)).toBe(none)
+    expect(checkedCount([{ ...none, checked: true }])).toBe(0)
+  })
+
+  it('commitRequestOf schickt Änderungen mit; duplicatesRequestOf nicht', () => {
+    const change = card(changeDraft())
+    const r = record([change])
+    expect(commitRequestOf(r, [change]).entries.map((e) => e.draft.kind)).toEqual(['CHANGE'])
+    expect(duplicatesRequestOf([change])).toBeNull()
+  })
+
+  it('targetsRequestOf und applyTargetsResponse: geändertes «vorher» nimmt den Haken', () => {
+    const change = card(changeDraft())
+    expect(targetsRequestOf([change])).toEqual({
+      entries: [
+        {
+          entryId: change.entryId,
+          op: 'UPDATE',
+          targetKind: 'EVENT',
+          query: change.draft.kind === 'CHANGE' ? change.draft.query : null,
+          targetId: 'e1',
+          ready: false,
+        },
+      ],
+    })
+    const moved = { ...PHYSIO_BEFORE, startTime: '16:00', endTime: '17:00' }
+    const next = applyTargetsResponse(
+      record([change]),
+      {
+        results: [
+          {
+            entryId: change.entryId,
+            candidates: [
+              {
+                entityKind: 'EVENT',
+                entityId: 'e1',
+                label: 'Termin Physio',
+                score: 1,
+                before: moved,
+              },
+            ],
+            targetState: 'FOUND',
+            targetId: 'e1',
+            targetGone: false,
+          },
+        ],
+      },
+      { today: '2026-12-02', shops: [] },
+    )
+    expect(next.cards[0]).toMatchObject({ checked: false, lostCheck: true })
+    expect((next.cards[0]!.draft as DictationChangeDraft).flags.map((f) => f.code)).toContain(
+      'TARGET_CHANGED',
+    )
+  })
+
+  it('applyTargetsResponse wählt bei einer roten Karte nie selbst (auch nicht vor dem Übernehmen)', () => {
+    const ambiguous = card(changeDraft({ targetId: null, targetState: 'AMBIGUOUS' }))
+    expect(ambiguous.checked).toBe(true)
+    const next = applyTargetsResponse(
+      record([ambiguous]),
+      {
+        results: [
+          {
+            entryId: ambiguous.entryId,
+            candidates: [
+              {
+                entityKind: 'EVENT',
+                entityId: 'e1',
+                label: 'Termin Physio',
+                score: 1,
+                before: PHYSIO_BEFORE,
+              },
+            ],
+            // Der zweite Kandidat ist inzwischen weg: der Server fände «klar».
+            targetState: 'FOUND',
+            targetId: 'e1',
+            targetGone: false,
+          },
+        ],
+      },
+      { today: '2026-12-02', shops: [] },
+    )
+    const draft = next.cards[0]!.draft as DictationChangeDraft
+    expect(draft.targetId).toBeNull()
+    expect(draft.targetState).toBe('AMBIGUOUS')
+    expect(isRed(draft)).toBe(true)
+    expect(sendableCards(next.cards)).toEqual([])
+  })
+
+  it('targetsRequestOf: «liegt bereit» geht mit (gleiche Reihung wie beim Aufteilen)', () => {
+    const ready = card(
+      changeDraft({ targetKind: 'SHIPMENT', changes: { ...EMPTY_CHANGE_VALUES, ready: true } }),
+    )
+    expect(targetsRequestOf([ready])?.entries[0]?.ready).toBe(true)
+  })
+
+  it('applyCommitResults: Änderungen verschwinden, zurücknehmbare in undoEntryIds', () => {
+    const moved = card(changeDraft())
+    const loc = card(changeDraft({ changes: { ...EMPTY_CHANGE_VALUES, location: 'Praxis' } }))
+    const del = card(changeDraft({ op: 'DELETE' }))
+    const result = (entryId: string, status: 'CHANGED' | 'DELETED', undoable: boolean) => ({
+      entryId,
+      status,
+      kind: 'EVENT' as const,
+      id: 'e1',
+      createdShopIds: [],
+      noop: !undoable,
+      undoable,
+      error: null,
+    })
+    const applied = applyCommitResults(record([moved, loc, del]), [
+      result(moved.entryId, 'CHANGED', true),
+      result(loc.entryId, 'CHANGED', true),
+      result(del.entryId, 'DELETED', false),
+    ])
+    expect(applied.record.cards).toEqual([])
+    expect(applied).toMatchObject({ moved: 1, changed: 1, deleted: 1 })
+    expect(applied.undoEntryIds).toEqual([moved.entryId, loc.entryId])
+  })
+
+  it('commitNotice: feste Reihenfolge, Zusatz bei Angelegtem, Fehler', () => {
+    const t = (over: Partial<CommitTally>) => ({ ...emptyTally(), ...over })
+    expect(
+      commitNotice(t({ created: 2, moved: 1, done: 1, deleted: 1, undoEntryIds: ['a'] })),
+    ).toEqual({
+      text: '2 angelegt, 1 verschoben, 1 erledigt, 1 gelöscht · Rückgängig betrifft nur die Änderungen',
+      undo: true,
+    })
+    expect(commitNotice(t({ moved: 1, changed: 1, undoEntryIds: ['a', 'b'] }))?.text).toBe(
+      '2 geändert',
+    )
+    expect(commitNotice(t({ changed: 1, failed: 1 }))).toEqual({
+      text: '1 geändert, 1 nicht gespeichert',
+      undo: false,
+    })
+  })
+
+  it('undoNotice: alles, teilweise, zu spät', () => {
+    const r = (status: DictationUndoResultDto['status'], title: string | null = null) => ({
+      entryId: 'x',
+      status,
+      title,
+      message: null,
+    })
+    expect(undoNotice([r('UNDONE'), r('UNDONE'), r('UNDONE')]).text).toBe(
+      '3 Änderungen zurückgenommen',
+    )
+    expect(undoNotice([r('UNDONE'), r('UNDONE'), r('CONFLICT', 'Physio')]).text).toBe(
+      '2 zurückgenommen; nicht zurückgenommen: Physio (inzwischen geändert)',
+    )
+    expect(undoNotice([r('CONFLICT', 'A'), r('GONE', 'B'), r('CONFLICT', 'C')]).text).toBe(
+      '0 zurückgenommen; nicht zurückgenommen: A (inzwischen geändert), B (nicht mehr vorhanden) und 1 weitere',
+    )
+    expect(undoNotice([r('EXPIRED')]).text).toBe(
+      'Zu spät: Änderungen lassen sich 24 Stunden lang zurücknehmen.',
+    )
   })
 })

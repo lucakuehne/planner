@@ -2,13 +2,22 @@ import {
   DICTATION_ENTITY_KINDS,
   ackOf,
   addLocalDays,
+  changeOpLabel,
+  applyChange,
   draftDays,
   formatDictationDay,
   initialChecked,
+  isRedChange,
   localDateOf,
+  markSameTarget,
+  recheckChange,
   recheckDraft,
   reconcileReview,
+  selectedCandidate,
   startOfLocalDay,
+  targetQueryOf,
+  type DictationChangeDraft,
+  type DictationCommitDraft,
   type DictationCommitRequest,
   type DictationCommitResultDto,
   type DictationCommittableDraft,
@@ -19,6 +28,9 @@ import {
   type DictationParseResponse,
   type DictationRecheckContext,
   type DictationStatusDto,
+  type DictationTargetsRequest,
+  type DictationTargetsResponse,
+  type DictationUndoResultDto,
   type PlainDate,
 } from '@planner/shared'
 import { ApiError } from '@/api/client'
@@ -59,6 +71,22 @@ export function isCommittableKind(kind: DictationDraft['kind']): kind is Dictati
 
 function isCommittableDraft(draft: DictationDraft): draft is DictationCommittableDraft {
   return isCommittableKind(draft.kind)
+}
+
+/** Geht an `commit`: neue Einträge und Änderungen (`docs/spec-diktat-aendern.md`). */
+export function isSendableKind(kind: DictationDraft['kind']): boolean {
+  return isCommittableKind(kind) || kind === 'CHANGE'
+}
+
+function isSendableDraft(draft: DictationDraft): draft is DictationCommitDraft {
+  return isSendableKind(draft.kind)
+}
+
+/** Eine Änderungskarte ohne Kandidaten lässt sich nicht anhaken (wie die frühere Hinweiskarte). */
+function uncheckable(draft: DictationDraft): boolean {
+  return (
+    draft.kind === 'CHANGE_NOTICE' || (draft.kind === 'CHANGE' && draft.candidates.length === 0)
+  )
 }
 
 /** Die Karten eines Abschnitts aus der Antwort von `parse`. */
@@ -143,7 +171,7 @@ export function applyParseResponse(
     ...record.cards.filter((card) => card.sectionId !== sectionId),
     ...fresh,
   ])
-  const cards = reconcileReview(ordered, committedMap(record)).map((card) =>
+  const cards = markSameTarget(reconcileReview(ordered, committedMap(record))).map((card) =>
     freshIds.has(card.entryId) && card.lostCheck ? { ...card, lostCheck: false } : card,
   )
   return { ...record, sections, cards }
@@ -155,7 +183,7 @@ export function applyParseResponse(
  * zurück. Hinweiskarten haben keinen Haken.
  */
 export function toggleCard(card: DictationCard): DictationCard {
-  if (card.draft.kind === 'CHANGE_NOTICE') return card
+  if (uncheckable(card.draft)) return card
   const checked = !card.checked
   return {
     ...card,
@@ -178,21 +206,25 @@ export function pruneSections(record: DictationRecord): DictationRecord {
   return sections.length === record.sections.length ? record : { ...record, sections }
 }
 
-/** Angehakte Karten, ohne Hinweiskarten. */
+/** Angehakte Karten (Änderungen zählen mit), ohne alte Hinweiskarten. */
 export function checkedCount(cards: readonly DictationCard[]): number {
-  return cards.filter((card) => card.checked && card.draft.kind !== 'CHANGE_NOTICE').length
+  return cards.filter((card) => card.checked && !uncheckable(card.draft)).length
 }
 
-/** Rot: eine ungültige oder vergangene Angabe. Hinweiskarten haben keine Marken. */
+/**
+ * Rot: eine ungültige oder vergangene Angabe; bei Änderungskarten auch ohne
+ * gewählten Eintrag oder ohne Operation. Hinweiskarten haben keine Marken.
+ */
 export function isRed(draft: DictationDraft): boolean {
   if (draft.kind === 'CHANGE_NOTICE') return false
+  if (draft.kind === 'CHANGE') return isRedChange(draft)
   return draft.flags.some((flag) => flag.level === 'INVALID' || flag.level === 'PAST')
 }
 
-/** Was «Übernehmen» sendet: angehakt, übernehmbar, nicht rot. */
+/** Was «Übernehmen» sendet: angehakt, übernehmbar (auch Änderungen), nicht rot. */
 export function sendableCards(cards: readonly DictationCard[]): DictationCard[] {
   return cards.filter(
-    (card) => card.checked && isCommittableKind(card.draft.kind) && !isRed(card.draft),
+    (card) => card.checked && isSendableKind(card.draft.kind) && !isRed(card.draft),
   )
 }
 
@@ -208,7 +240,7 @@ export function commitRequestOf(
   const dictatedAtOf = new Map(record.sections.map((s) => [s.sectionId, s.dictatedAt]))
   const entries: DictationCommitRequest['entries'] = []
   for (const card of cards) {
-    if (!isCommittableDraft(card.draft)) continue
+    if (!isSendableDraft(card.draft)) continue
     entries.push({
       entryId: card.entryId,
       dictatedAt: dictatedAtOf.get(card.sectionId) ?? record.updatedAt,
@@ -244,6 +276,45 @@ export function duplicatesRequestOf(
 }
 
 /**
+ * Die Neuprüfung der Änderungskarten für `targets` (beim Wiederöffnen und
+ * unmittelbar vor `commit`); `null`, wenn es keine gibt. Die Pakete zu 60
+ * schnürt der Aufrufer.
+ */
+export function targetsRequestOf(cards: readonly DictationCard[]): DictationTargetsRequest | null {
+  const entries: DictationTargetsRequest['entries'] = []
+  for (const card of cards) {
+    if (card.draft.kind !== 'CHANGE') continue
+    const entry = targetQueryOf(card.entryId, card.draft)
+    if (entry) entries.push(entry)
+  }
+  return entries.length > 0 ? { entries } : null
+}
+
+/**
+ * Die Antwort von `targets` einarbeiten (`recheckChange`): frische
+ * Kandidaten; ein gewählter Eintrag, dessen «vorher» sich geändert hat,
+ * verliert seinen Haken (wie ein neues Duplikat); ein verschwundener wird
+ * rot. Danach «derselbe Eintrag zweimal».
+ */
+export function applyTargetsResponse(
+  record: DictationRecord,
+  response: DictationTargetsResponse,
+  ctx: { today: PlainDate; shops: ReadonlyArray<{ id: string; name: string }> },
+): DictationRecord {
+  const byEntry = new Map(response.results.map((result) => [result.entryId, result]))
+  const pending = new Set(record.pendingCommit)
+  const cards = record.cards.map((card) => {
+    if (card.draft.kind !== 'CHANGE' || pending.has(card.entryId)) return card
+    const result = byEntry.get(card.entryId)
+    if (!result) return card
+    const { draft, lostCheck } = recheckChange(card.draft, result, ctx)
+    if (lostCheck && card.checked) return { ...card, draft, checked: false, lostCheck: true }
+    return { ...card, draft, checked: card.checked && draft.candidates.length > 0 }
+  })
+  return { ...record, cards: markSameTarget(cards) }
+}
+
+/**
  * Neuprüfung aller Karten: Vergangenheit, Läden, Tags und, wo die Antwort
  * eine Karte nennt, Duplikat und «kommt wieder auf die Liste»; dann der
  * Abgleich der Haken über alle Karten. Karten, die die Antwort nicht nennt,
@@ -260,6 +331,9 @@ export function applyDuplicatesResponse(
   const pending = new Set(record.pendingCommit)
   const rechecked = record.cards.map((card) => {
     if (card.draft.kind === 'CHANGE_NOTICE') return card
+    if (card.draft.kind === 'CHANGE') {
+      return { ...card, draft: recheckDraft(card.draft, { ...ctx, duplicateCheck: null }) }
+    }
     const result = pending.has(card.entryId) ? undefined : byEntry.get(card.entryId)
     const draft = recheckDraft(card.draft, {
       ...ctx,
@@ -267,7 +341,7 @@ export function applyDuplicatesResponse(
     })
     return { ...card, draft }
   })
-  return { ...record, cards: reconcileReview(rechecked, committedMap(record)) }
+  return { ...record, cards: markSameTarget(reconcileReview(rechecked, committedMap(record))) }
 }
 
 /** entryId → angelegte Kennung, für `reconcileReview`. */
@@ -275,33 +349,99 @@ export function committedMap(record: DictationRecord): Map<string, string> {
   return new Map(Object.entries(record.committed).map(([entryId, entry]) => [entryId, entry.id]))
 }
 
+/** Was ein Übernehmen bewirkt hat (für die Meldung). */
+export interface CommitTally {
+  created: number
+  relisted: number
+  /** Änderungen, die nur Zeit bzw. Tage verschoben haben. */
+  moved: number
+  /** Übrige Änderungen am Inhalt. */
+  changed: number
+  done: number
+  deleted: number
+  failed: number
+  /** Änderungen, die sich mit «Rückgängig» zurücknehmen lassen. */
+  undoEntryIds: string[]
+}
+
+export function emptyTally(): CommitTally {
+  return {
+    created: 0,
+    relisted: 0,
+    moved: 0,
+    changed: 0,
+    done: 0,
+    deleted: 0,
+    failed: 0,
+    undoEntryIds: [],
+  }
+}
+
+/** Zählt ein Ergebnis zu einer Zählung hinzu (für mehrere Pakete). */
+export function addTally(into: CommitTally, more: CommitTally): void {
+  into.created += more.created
+  into.relisted += more.relisted
+  into.moved += more.moved
+  into.changed += more.changed
+  into.done += more.done
+  into.deleted += more.deleted
+  into.failed += more.failed
+  into.undoEntryIds.push(...more.undoEntryIds)
+}
+
+/** «Verschieben» oder «Ändern» einer Änderungskarte (für die Meldung). */
+function movedOnly(draft: DictationChangeDraft): boolean {
+  const selected = selectedCandidate(draft)
+  if (!selected || draft.op !== 'UPDATE') return false
+  const applied = applyChange(selected.before, 'UPDATE', draft.changes)
+  return changeOpLabel('UPDATE', selected.before, applied.touched) === 'Verschieben'
+}
+
 /**
- * Das Ergebnis von `commit` einarbeiten: Gespeicherte Karten verschwinden
- * und werden in `committed` vermerkt (eine Wiederholung derselben Karte legt
- * nichts doppelt an), gescheiterte bleiben mit dem Grund.
+ * Das Ergebnis von `commit` einarbeiten: Gespeicherte Karten (angelegt,
+ * geändert, erledigt, gelöscht) verschwinden und werden in `committed`
+ * vermerkt (eine Wiederholung derselben Karte ändert nichts doppelt),
+ * gescheiterte bleiben mit dem Grund.
  */
 export function applyCommitResults(
   record: DictationRecord,
   results: DictationCommitResultDto[],
-): { record: DictationRecord; created: number; relisted: number; failed: number } {
-  let created = 0
-  let relisted = 0
-  let failed = 0
+): { record: DictationRecord } & CommitTally {
+  const tally = emptyTally()
   const committed = { ...record.committed }
   const failures = new Map<string, DictationCard['lastError']>()
   const saved = new Set<string>()
+  const draftOf = new Map(record.cards.map((card) => [card.entryId, card.draft]))
 
   for (const result of results) {
     if (result.status === 'FAILED') {
-      failed += 1
+      tally.failed += 1
       failures.set(result.entryId, {
         message: result.error?.message ?? 'Speichern fehlgeschlagen.',
         path: result.error?.path ?? null,
       })
       continue
     }
-    if (result.status === 'RELISTED') relisted += 1
-    else created += 1
+    switch (result.status) {
+      case 'RELISTED':
+        tally.relisted += 1
+        break
+      case 'CHANGED': {
+        const draft = draftOf.get(result.entryId)
+        if (draft?.kind === 'CHANGE' && movedOnly(draft)) tally.moved += 1
+        else tally.changed += 1
+        break
+      }
+      case 'DONE':
+        tally.done += 1
+        break
+      case 'DELETED':
+        tally.deleted += 1
+        break
+      default:
+        tally.created += 1
+    }
+    if (result.undoable) tally.undoEntryIds.push(result.entryId)
     saved.add(result.entryId)
     if (result.kind && result.id) committed[result.entryId] = { kind: result.kind, id: result.id }
   }
@@ -314,7 +454,7 @@ export function applyCommitResults(
   // Beantwortet: nicht mehr ungewiss.
   const answered = new Set(results.map((result) => result.entryId))
   const pendingCommit = record.pendingCommit.filter((entryId) => !answered.has(entryId))
-  return { record: { ...record, cards, committed, pendingCommit }, created, relisted, failed }
+  return { record: { ...record, cards, committed, pendingCommit }, ...tally }
 }
 
 // ── Übernehmen ohne Antwort ──────────────────────────────────────────────────
@@ -347,7 +487,7 @@ export function clearPendingCommit(
 export function pendingCommitCards(record: DictationRecord): DictationCard[] {
   const pending = new Set(record.pendingCommit)
   return record.cards.filter(
-    (card) => pending.has(card.entryId) && card.checked && isCommittableKind(card.draft.kind),
+    (card) => pending.has(card.entryId) && card.checked && isSendableKind(card.draft.kind),
   )
 }
 
@@ -420,16 +560,81 @@ export function firstAttentionCard(cards: readonly DictationCard[]): string | nu
 }
 
 /**
- * «4 angelegt, davon 1 wieder auf der Liste» bzw. «1 angelegt».
- * `created` zählt die neu angelegten, `relisted` die wieder aufgelisteten
- * Einträge; die erste Zahl ist ihre Summe.
+ * Die Meldung nach dem Übernehmen (`docs/spec-diktat-aendern.md`, 10.3):
+ * «2 angelegt, 1 verschoben, 1 erledigt, 1 gelöscht» in fester Reihenfolge,
+ * «davon 1 wieder auf der Liste» beim Angelegten, bei Fehlern «, 1 nicht
+ * gespeichert». `undo`: es gibt zurücknehmbare Änderungen (Knopf
+ * «Rückgängig»); mit Angelegtem dazu der Zusatz, dass Rückgängig nur die
+ * Änderungen betrifft. `null`, wenn nichts gespeichert wurde.
  */
-export function commitNotice(created: number, relisted: number): string {
-  const total = created + relisted
-  if (total === 0) return 'Nichts angelegt'
-  return relisted > 0
-    ? `${total} angelegt, davon ${relisted} wieder auf der Liste`
-    : `${total} angelegt`
+export function commitNotice(
+  tally: Omit<CommitTally, 'undoEntryIds'> & {
+    undoEntryIds?: readonly string[]
+  },
+): { text: string; undo: boolean } | null {
+  const total = tally.created + tally.relisted
+  const parts: string[] = []
+  if (total > 0) {
+    parts.push(
+      tally.relisted > 0
+        ? `${total} angelegt, davon ${tally.relisted} wieder auf der Liste`
+        : `${total} angelegt`,
+    )
+  }
+  // Beides zusammen heisst «geändert».
+  if (tally.moved > 0 && tally.changed > 0) parts.push(`${tally.moved + tally.changed} geändert`)
+  else if (tally.moved > 0) parts.push(`${tally.moved} verschoben`)
+  else if (tally.changed > 0) parts.push(`${tally.changed} geändert`)
+  if (tally.done > 0) parts.push(`${tally.done} erledigt`)
+  if (tally.deleted > 0) parts.push(`${tally.deleted} gelöscht`)
+  if (parts.length === 0) return null
+  let text = parts.join(', ')
+  if (tally.failed > 0) text += `, ${tally.failed} nicht gespeichert`
+  const undo = (tally.undoEntryIds?.length ?? 0) > 0
+  if (undo && total > 0) text += ' · Rückgängig betrifft nur die Änderungen'
+  return { text, undo }
+}
+
+/**
+ * Die Meldung nach «Rückgängig»: «3 Änderungen zurückgenommen» bzw. «2
+ * zurückgenommen; nicht zurückgenommen: Physio (inzwischen geändert)»
+ * (höchstens zwei Namen, dann «und 1 weitere»), «Zu spät: …», wenn alles
+ * abgelaufen ist.
+ */
+export function undoNotice(results: readonly DictationUndoResultDto[]): {
+  title: string
+  text: string
+} {
+  const undone = results.filter((r) => r.status === 'UNDONE' || r.status === 'ALREADY').length
+  const failed = results.filter((r) => r.status !== 'UNDONE' && r.status !== 'ALREADY')
+  if (failed.length === 0) {
+    return {
+      title: 'Diktat',
+      text: undone === 1 ? '1 Änderung zurückgenommen' : `${undone} Änderungen zurückgenommen`,
+    }
+  }
+  if (failed.every((r) => r.status === 'EXPIRED') && undone === 0) {
+    return {
+      title: 'Diktat',
+      text: 'Zu spät: Änderungen lassen sich 24 Stunden lang zurücknehmen.',
+    }
+  }
+  const reason = (r: DictationUndoResultDto) => {
+    switch (r.status) {
+      case 'CONFLICT':
+        return 'inzwischen geändert'
+      case 'GONE':
+        return 'nicht mehr vorhanden'
+      case 'EXPIRED':
+        return 'zu spät'
+      default:
+        return 'Fehler'
+    }
+  }
+  const named = failed.slice(0, 2).map((r) => `${r.title ?? 'Eintrag'} (${reason(r)})`)
+  const rest = failed.length - named.length
+  const list = rest > 0 ? `${named.join(', ')} und ${rest} weitere` : named.join(', ')
+  return { title: 'Diktat', text: `${undone} zurückgenommen; nicht zurückgenommen: ${list}` }
 }
 
 // ── Fehler beim Aufteilen ────────────────────────────────────────────────────

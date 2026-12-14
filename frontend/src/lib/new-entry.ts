@@ -2,7 +2,7 @@ import type {
   CreateProcurementItemRequest,
   CreateShipmentRequest,
   EventPrefill,
-  ShipmentShorthandKind,
+  ShipmentEntryKind,
 } from '@planner/shared'
 
 /**
@@ -40,10 +40,6 @@ export const ENTRY_SLUGS: Record<EntryKind, string> = {
   shipment: 'sendung',
 }
 
-/** Arten mit Kurzschrift-Zeile («Kurzschrift + mehr»). */
-export const SHORTHAND_KINDS = ['task', 'item', 'shipment'] as const
-export type ShorthandKind = (typeof SHORTHAND_KINDS)[number]
-
 /** Die zuletzt genutzte Art, für alles Erfassen. */
 export const LAST_KIND_KEY = 'planner.neuErfassen.art'
 
@@ -67,9 +63,9 @@ export interface NewEntryContext {
 /**
  * Vorbelegung einer neuen Sendung: wie `ShipmentDraft` aus
  * `useProcurementDialogs`. Ohne `kind` wählt der Dialog seine Vorgabe
- * selbst; aus der Kurzschrift kommt die erkannte Art mit.
+ * selbst; eine Vorbelegung (etwa aus dem Diktat) bringt die Art mit.
  */
-export type NewShipmentDraft = Partial<CreateShipmentRequest> & { kind?: ShipmentShorthandKind }
+export type NewShipmentDraft = Partial<CreateShipmentRequest> & { kind?: ShipmentEntryKind }
 
 /** Die Eingaben des Dialogs, je nach Art. */
 export type DialogInputs =
@@ -80,10 +76,6 @@ export type DialogInputs =
 
 export function isEntryKind(value: unknown): value is EntryKind {
   return typeof value === 'string' && (ENTRY_KINDS as readonly string[]).includes(value)
-}
-
-export function isShorthandKind(value: unknown): value is ShorthandKind {
-  return typeof value === 'string' && (SHORTHAND_KINDS as readonly string[]).includes(value)
 }
 
 /** Der gemerkte Wert oder `'task'`; fehlt der Speicher oder wirft er, ebenfalls `'task'`. */
@@ -201,8 +193,9 @@ export function entryFromQuery(query: Record<string, unknown>): {
 
 /**
  * Soll beim Öffnen die Bildschirmtastatur aufgehen (Fokus-Stellvertreter)?
- * Bei den Kurzschrift-Arten ja (Zeile), beim Diktat nur ohne Prüfliste
- * (Textfeld), beim Termin nie (volles Formular, der Fokus geht nicht in ein
+ * Bei Aufgabe, Besorgung und Sendung ja (der Stellvertreter hält die
+ * Tastatur, `focusTarget` gibt sie an das Titelfeld weiter), beim Diktat nur
+ * ohne Prüfliste (Textfeld), beim Termin nie (der Fokus geht nicht in ein
  * Feld).
  */
 export function wantsKeyboard(kind: EntryKind, dictationHasCards: boolean): boolean {
@@ -214,13 +207,9 @@ export function wantsKeyboard(kind: EntryKind, dictationHasCards: boolean): bool
  * Der Titel, der beim Verlassen einer Art gemerkt wird; `null` beim Diktat
  * (nichts merken: Diktat-Text und Titel vermischen sich nie).
  */
-export function textOnLeave(
-  kind: EntryKind,
-  state: { expanded: boolean; lineText: string; formTitle: string },
-): string | null {
+export function textOnLeave(kind: EntryKind, state: { formTitle: string }): string | null {
   if (kind === 'dictation') return null
-  if (kind === 'event') return state.formTitle
-  return state.expanded ? state.formTitle : state.lineText
+  return state.formTitle
 }
 
 /**

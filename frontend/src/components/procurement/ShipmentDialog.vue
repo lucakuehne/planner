@@ -8,7 +8,7 @@ import {
   type ProcurementItemDto,
   type ShipmentActionResultDto,
   type ShipmentDto,
-  type ShipmentShorthandKind,
+  type ShipmentEntryKind,
   type UpdateShipmentRequest,
 } from '@planner/shared'
 import { CalendarClock, ClipboardList, ExternalLink, Trash2, X } from 'lucide-vue-next'
@@ -69,7 +69,7 @@ import {
  *
  * **Anlegen** beginnt mit der Art: Erwartet | Liegt bereit | Rücksendung |
  * Verschicken. Sie bestimmt Richtung und Felder; so entstehen auch «Paket
- * von Mami» und Geschenke ohne Kurzschrift.
+ * von Mami» und Geschenke ohne Händler.
  *
  * **Ändern** zeigt die Felder der Richtung und darunter die Handlungen, die
  * im jeweiligen Zustand Sinn ergeben — «Erhalten» bei einem erwarteten
@@ -118,16 +118,16 @@ const { announceResult } = useProcurementUndo()
 
 // ── Art (nur beim Anlegen) ───────────────────────────────────────────────────
 
-const KINDS: ShipmentShorthandKind[] = ['EXPECTED', 'READY', 'RETURN', 'SEND']
+const KINDS: ShipmentEntryKind[] = ['EXPECTED', 'READY', 'RETURN', 'SEND']
 
-function kindOfDraft(draft: ShipmentDraft | null): ShipmentShorthandKind {
+function kindOfDraft(draft: ShipmentDraft | null): ShipmentEntryKind {
   if (draft?.kind) return draft.kind
   if (draft?.direction === 'OUT') return draft.outKind === 'SEND' ? 'SEND' : 'RETURN'
   if (draft?.readyAt) return 'READY'
   return 'EXPECTED'
 }
 
-const kind = ref<ShipmentShorthandKind>(kindOfDraft(props.draft))
+const kind = ref<ShipmentEntryKind>(kindOfDraft(props.draft))
 const direction = computed(() =>
   isEdit.value
     ? (shipment.value?.direction ?? 'IN')
@@ -236,15 +236,6 @@ function fillFromDraft(draft: ShipmentDraft): void {
 }
 
 if (props.draft) fillFromDraft(props.draft)
-
-/**
- * Der Stand direkt nach dem Befüllen, für `isDirty()` («Weniger Felder» im
- * Erfassen fragt nur nach, wenn sich etwas geändert hat).
- */
-function snapshot(): string {
-  return JSON.stringify([kind.value, form])
-}
-const cleanSnapshot = snapshot()
 
 // Kam der Entwurf vor der Artikelliste, stehen dort noch Platzhalter.
 watch(
@@ -483,7 +474,6 @@ const saving = computed(() => createShipment.isPending.value || updateShipment.i
 defineExpose({
   entryTitle: (): string => form.title,
   isSaving: (): boolean => saving.value,
-  isDirty: (): boolean => snapshot() !== cleanSnapshot,
 })
 
 async function save(): Promise<void> {

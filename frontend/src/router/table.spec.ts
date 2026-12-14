@@ -202,7 +202,7 @@ describe('alte Adressen', () => {
 describe('Besorgen', () => {
   it('fuehrt Liste und Sendungen unter demselben Namen', () => {
     // Gleicher Name heisst: die Shell haengt die Ansicht beim Reiterwechsel
-    // nicht neu ein, und die Eingabe im Erfassungsfeld bleibt stehen.
+    // nicht neu ein, und ihr Zustand bleibt stehen.
     const liste = router.resolve('/besorgen')
     const sendungen = router.resolve('/besorgen/sendungen')
     expect(liste.name).toBe('besorgen')

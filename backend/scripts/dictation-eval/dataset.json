@@ -1,6 +1,6 @@
 {
-  "version": 3,
-  "description": "Messreihe Diktat-Erfassung (Paket 0, docs/entwurf-diktat.md): 30 erfundene Diktate mit erwartetem Modellergebnis. Keine echten Personendaten.",
+  "version": 4,
+  "description": "Messreihe Diktat-Erfassung (Paket 0, docs/entwurf-diktat.md): 30 erfundene Diktate mit erwartetem Modellergebnis. Keine echten Personendaten. Ab Version 4 (14.12.2026) dazu Änderungen an Bestehendem: d31 und d32 umgeschrieben, d33 bis d44 neu (docs/spec-diktat-aendern.md, 17).",
   "context": {
     "dictatedAt": "2026-12-02T09:15:00+01:00",
     "timezone": "Europe/Zurich",
@@ -19,7 +19,7 @@
     "tags": ["Arbeit", "Familie", "Haus"]
   },
   "conventions": {
-    "kinds": ["TASK", "EVENT", "PURCHASE", "SHIPMENT", "UNKNOWN"],
+    "kinds": ["TASK", "EVENT", "PURCHASE", "SHIPMENT", "UNKNOWN", "CHANGE"],
     "dateFields": [
       "dueDate",
       "onDate",
@@ -29,12 +29,13 @@
       "neededBy",
       "expectedOn",
       "pickupUntil",
-      "sendBy"
+      "sendBy",
+      "targetDate"
     ],
     "dateExpectation": "{ value: YYYY-MM-DD (Ergebnis nach den Regeln des Codes), basis, basisAny?, weekday? (MO..SU), offset? }",
-    "timeFields": ["startTime", "endTime"],
+    "timeFields": ["startTime", "endTime", "targetTime"],
     "timeExpectation": "{ value: HH:MM, basis, basisAny? }",
-    "startFields": ["onDate", "fromDate", "date"],
+    "startFields": ["onDate", "fromDate", "date", "targetDate"],
     "endFields": ["dueDate", "endDate"],
     "fieldNames": {
       "durationMinutes": "Dauer in Minuten (Termin: gesagte Dauer; Aufgabe: gesagte geschaetzte Dauer), 0 = Platzhalter",
@@ -50,7 +51,14 @@
       "shipmentType": "EXPECTED | READY | RETURN | SEND | NONE",
       "merchant": "Ladenname",
       "pickupPlace": "Ladenname",
-      "tracking": "Text"
+      "tracking": "Text",
+      "changeOp": "UPDATE | DONE | DELETE | NONE (nur bei CHANGE)",
+      "targetKind": "TASK | EVENT | PURCHASE | SHIPMENT | NONE: Art des bestehenden Eintrags",
+      "targetTitle": "Stichworte zum bestehenden Eintrag; bei CHANGE vergleicht titleAny damit (Rueckfall title)",
+      "targetShop": "Laden bzw. Haendler zur Beschreibung des bestehenden Eintrags (wie Laeden aufgeloest)",
+      "shiftMinutes": "relative Verschiebung in Minuten, frueher negativ; 0 = Platzhalter",
+      "targetDate": "bisheriges Datum des bestehenden Eintrags (Datumsfeld)",
+      "targetTime": "bisherige Uhrzeit des bestehenden Eintrags (Uhrzeitfeld)"
     },
     "scorerAliases": {
       "busy": "Erwartungsschluessel; der Bewerter liest ihn als !showAsFree",
@@ -1428,20 +1436,35 @@
       "id": "d31-aenderungswunsch",
       "title": "Änderungswunsch an Bestehendem",
       "text": "Verschieb das Zahnarzt-Treffen auf nächsten Montag. Und den Coiffeur am Freitag kannst du streichen, der fällt aus.",
-      "focus": ["aenderungswunsch (CHANGE)", "nichts neu anlegen"],
+      "focus": ["aenderung verschieben", "aenderung loeschen", "nichts neu anlegen"],
       "expected": {
         "countExact": true,
         "entries": [
           {
             "kind": "CHANGE",
             "titleAny": ["Zahnarzt"],
-            "fields": {},
-            "mustNotHave": ["date", "startTime"]
+            "fields": {
+              "changeOp": "UPDATE",
+              "targetKind": "EVENT",
+              "date": {
+                "value": "2026-12-07",
+                "basis": "NEXT_WEEKDAY",
+                "weekday": "MO"
+              }
+            }
           },
           {
             "kind": "CHANGE",
             "titleAny": ["Coiffeur"],
-            "fields": {},
+            "fields": {
+              "changeOp": "DELETE",
+              "targetKind": "EVENT",
+              "targetDate": {
+                "value": "2026-12-04",
+                "basis": "WEEKDAY",
+                "weekday": "FR"
+              }
+            },
             "mustNotHave": ["date", "startTime"]
           }
         ]
@@ -1451,7 +1474,7 @@
       "id": "d32-neu-und-aenderung-gemischt",
       "title": "Neues und Änderungswunsch gemischt",
       "text": "Am Donnerstag um 18 Uhr Training. Die Bananen habe ich schon gekauft, die kannst du abhaken. Und Brot im Coop.",
-      "focus": ["aenderungswunsch (CHANGE)", "gemischt neu und aenderung"],
+      "focus": ["aenderung erledigt", "abgrenzung neu/aenderung"],
       "expected": {
         "countExact": true,
         "entries": [
@@ -1473,13 +1496,333 @@
           {
             "kind": "CHANGE",
             "titleAny": ["Banane"],
-            "fields": {}
+            "fields": {
+              "changeOp": "DONE",
+              "targetKind": "PURCHASE"
+            }
           },
           {
             "kind": "PURCHASE",
             "titleAny": ["Brot"],
             "fields": {
               "shop": "Coop"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d33-physio-verschieben",
+      "title": "Termin auf anderen Tag und Zeit verschieben",
+      "text": "Die Physio am Donnerstag bitte auf Montag um 10 verschieben.",
+      "focus": ["aenderung verschieben"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "CHANGE",
+            "titleAny": ["Physio"],
+            "fields": {
+              "changeOp": "UPDATE",
+              "targetKind": "EVENT",
+              "targetDate": {
+                "value": "2026-12-03",
+                "basis": "WEEKDAY",
+                "weekday": "TH"
+              },
+              "date": {
+                "value": "2026-12-07",
+                "basis": "WEEKDAY",
+                "weekday": "MO"
+              },
+              "startTime": {
+                "value": "10:00",
+                "basis": "BARE"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d34-teammeeting-spaeter",
+      "title": "Relative Verschiebung",
+      "text": "Das Teammeeting morgen eine Stunde später.",
+      "focus": ["aenderung relativ"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "CHANGE",
+            "titleAny": ["Teammeeting", "Team-Meeting"],
+            "fields": {
+              "changeOp": "UPDATE",
+              "targetKind": "EVENT",
+              "targetDate": {
+                "value": "2026-12-03",
+                "basis": "TODAY_OFFSET",
+                "offset": 1
+              },
+              "shiftMinutes": 60
+            },
+            "mustNotHave": ["startTime", "date"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d35-offerte-frist",
+      "title": "Frist einer Aufgabe verschieben",
+      "text": "Schieb die Frist für die Offerte vom Maler auf Ende nächster Woche.",
+      "focus": ["aenderung verschieben"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "CHANGE",
+            "titleAny": ["Offerte"],
+            "fields": {
+              "changeOp": "UPDATE",
+              "targetKind": "TASK",
+              "dueDate": {
+                "value": "2026-12-11",
+                "basis": "WEEK_END",
+                "offset": 1
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d36-mietvertrag-erledigt",
+      "title": "Aufgabe als erledigt melden",
+      "text": "Den Mietvertrag habe ich unterschrieben, das kannst du abhaken.",
+      "focus": ["aenderung erledigt", "nichts neu anlegen"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "CHANGE",
+            "titleAny": ["Mietvertrag"],
+            "fields": {
+              "changeOp": "DONE",
+              "targetKind": "TASK"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d37-olivenoel-gekauft",
+      "title": "Besorgung gekauft, mit Laden",
+      "text": "Das Olivenöl vom Coop habe ich schon.",
+      "focus": ["aenderung erledigt"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "CHANGE",
+            "titleAny": ["Olivenöl"],
+            "fields": {
+              "changeOp": "DONE",
+              "targetKind": "PURCHASE",
+              "targetShop": "Coop"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d38-eier-menge",
+      "title": "Menge einer Besorgung ändern",
+      "text": "Bei den Eiern bitte zwölf statt sechs Stück.",
+      "focus": ["aenderung inhalt"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "CHANGE",
+            "titleAny": ["Eier"],
+            "fields": {
+              "changeOp": "UPDATE",
+              "targetKind": "PURCHASE",
+              "quantity": 12
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d39-nachtessen-faellt-aus",
+      "title": "Termin absagen",
+      "text": "Das Nachtessen mit Marco am Samstag fällt aus.",
+      "focus": ["aenderung loeschen"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "CHANGE",
+            "titleAny": ["Nachtessen"],
+            "fields": {
+              "changeOp": "DELETE",
+              "targetKind": "EVENT",
+              "targetDate": {
+                "value": "2026-12-05",
+                "basis": "WEEKDAY",
+                "weekday": "SA"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d40-paket-abgeholt",
+      "title": "Sendung abgeholt",
+      "text": "Das Paket von Galaxus habe ich auf der Post abgeholt.",
+      "focus": ["aenderung erledigt"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "CHANGE",
+            "titleAny": ["Paket", "Galaxus"],
+            "fields": {
+              "changeOp": "DONE",
+              "targetKind": "SHIPMENT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d41-ruecksendung-frist",
+      "title": "Frist einer Rücksendung ändern",
+      "text": "Die Zalando-Rücksendung muss erst bis zum 18. zurück.",
+      "focus": ["aenderung verschieben"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "CHANGE",
+            "titleAny": ["Zalando", "Rücksendung"],
+            "fields": {
+              "changeOp": "UPDATE",
+              "targetKind": "SHIPMENT",
+              "sendBy": {
+                "value": "2026-12-18",
+                "basis": "DAY_ONLY"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d42-coiffeur-korrektur",
+      "title": "Korrektur in einer Änderung, dazu Neues",
+      "text": "Verschieb den Coiffeur auf Dienstag, nein, nicht Dienstag, Mittwoch um halb fünf. Und neu: Freitag um 19 Uhr Abendessen bei Tante Ruth.",
+      "focus": ["korrektur in aenderung", "abgrenzung neu/aenderung"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "CHANGE",
+            "titleAny": ["Coiffeur"],
+            "fields": {
+              "changeOp": "UPDATE",
+              "targetKind": "EVENT",
+              "date": {
+                "value": "2026-12-09",
+                "basis": "WEEKDAY",
+                "weekday": "WE"
+              },
+              "startTime": {
+                "value": "16:30",
+                "basis": "BARE"
+              }
+            }
+          },
+          {
+            "kind": "EVENT",
+            "titleAny": ["Abendessen"],
+            "fields": {
+              "date": {
+                "value": "2026-12-04",
+                "basis": "WEEKDAY",
+                "weekday": "FR"
+              },
+              "startTime": {
+                "value": "19:00",
+                "basis": "EXACT"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d43-neu-und-streichen",
+      "title": "Neuer Termin und ein Termin gestrichen",
+      "text": "Am Freitag um drei ist der Zahnarzt, und den Physio-Termin am Montag streich bitte.",
+      "focus": ["abgrenzung neu/aenderung", "aenderung loeschen"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "EVENT",
+            "titleAny": ["Zahnarzt"],
+            "fields": {
+              "date": {
+                "value": "2026-12-04",
+                "basis": "WEEKDAY",
+                "weekday": "FR"
+              },
+              "startTime": {
+                "value": "15:00",
+                "basis": "BARE"
+              }
+            }
+          },
+          {
+            "kind": "CHANGE",
+            "titleAny": ["Physio"],
+            "fields": {
+              "changeOp": "DELETE",
+              "targetKind": "EVENT",
+              "targetDate": {
+                "value": "2026-12-07",
+                "basis": "WEEKDAY",
+                "weekday": "MO"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d44-elterngespraech-ort",
+      "title": "Ort eines Termins ändern",
+      "text": "Das Elterngespräch am Dienstag ist im Schulhaus Halde, nicht im Lehrerzimmer.",
+      "focus": ["aenderung inhalt"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "CHANGE",
+            "titleAny": ["Elterngespräch"],
+            "fields": {
+              "changeOp": "UPDATE",
+              "targetKind": "EVENT",
+              "targetDate": {
+                "value": "2026-12-08",
+                "basis": "WEEKDAY",
+                "weekday": "TU"
+              },
+              "location": {
+                "contains": ["Schulhaus Halde"]
+              }
             }
           }
         ]

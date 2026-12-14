@@ -1,5 +1,10 @@
 # Diktat-Erfassung — Entwurf
 
+> **Hinweis (14.12.2026):** Bestehendes per Diktat ändern, siehe `docs/spec-diktat-aendern.md`;
+> Entscheid 23 ist abgelöst (Entscheid 27). Die Kurzschrift gibt es nicht mehr: Aufgabe, Besorgung
+> und Sendung zeigen im Erfassen immer das volle Formular, das Erfassungsfeld der Einkaufsliste
+> entfällt.
+
 > **Hinweis (09.12.2026):** Was hier «Schnellerfassung» und «Blatt» heisst, ist jetzt «Erfassen»: am
 > Computer und Tablet das Fenster «Neu erfassen», auf dem Handy die Seite `/erfassen`
 > (`docs/spec-erfassen.md`).
@@ -18,9 +23,11 @@ Dafür gelten drei Regeln:
 - **Der Text bleibt auf dem Gerät,** vom ersten diktierten Wort an, bis du übernommen oder verworfen hast. Das gilt auch bei einem Anruf, einem App-Wechsel, ohne Empfang und bei Fehlern. (Einzige Grenze: Browser bzw. Betriebssystem können den Speicher einer Web-App bei sehr knappem Platz räumen (Entscheid 02.12.2026). Das ist selten.)
 - **Die KI erfindet nichts dazu.** Sie macht aus «Anna hat Samstag Geburtstag» keinen Eintrag «Geschenk kaufen». Was sie nicht sicher weiss, markiert sie.
 
-**Wann sich das Diktat lohnt.** Ab etwa zwei, drei Einträgen oder wenn du in ganzen Sätzen sprichst. Für einen einzelnen Eintrag wie «Milch @coop» bleibt die Kurzschrift schneller: Sie braucht etwa 3 Tipps, das Diktat 5 und eine Wartezeit.
+**Wann sich das Diktat lohnt.** Ab etwa zwei, drei Einträgen oder wenn du in ganzen Sätzen sprichst. Für einen einzelnen Eintrag wie «Milch @coop» bleibt die Kurzschrift schneller: Sie braucht etwa 3 Tipps, das Diktat 5 und eine Wartezeit. (Nachtrag 14.12.2026: Die Kurzschrift ist entfallen; Schnelles erfasst das Diktat, sonst das volle Formular.)
 
 **Abgrenzung**
+
+(Nachtrag 14.12.2026: Änderungswünsche an Bestehendem werden jetzt als Änderungskarten übernommen, `docs/spec-diktat-aendern.md`.)
 
 - Die KI ist Claude über die Anthropic-API, Modell **Claude Sonnet 5.5**. Es läuft keine eigene KI auf dem Server.
 - **Alle Geräte:** Telefone (iPhone, Android), Tablets (iPad, Android-Tablets) und Computer (Windows, macOS, Linux). Gesprochen wird mit der Diktierfunktion des Geräts (Entscheid 02.12.2026).
@@ -126,7 +133,7 @@ Weiter gilt:
 - **Schon im Planer:** Gleiche Einträge, die es schon gibt, erkennt die App selbst, ohne KI; die Karte ist dann zu Beginn nicht angehakt (siehe «Schon vorhanden»). **Nur gleiche, nicht ähnliche:** «Steuern erledigen» und «Steuererklärung abschicken» gelten als verschieden und werden ganz normal erfasst.
 - **Tags** werden nur gesetzt, wenn ein bestehender Tag deutlich genannt wird («für die Arbeit» → Tag «Arbeit», falls es ihn gibt). Neue Tags entstehen nie.
 - **Unklare Art:** Was sich nicht zuordnen lässt, wird eine **Karte ohne Art**. Sie ist rot markiert («Art wählen») und lässt sich erst übernehmen, wenn du Aufgabe, Termin, Besorgen oder Sendung gewählt hast. Die KI rät keine Art.
-- **Änderungswünsche an Bestehendem** («verschieb den Zahnarzt auf Freitag», «der Elternabend fällt aus», «Milch habe ich schon», «streich die Velopumpe») werden nicht als neuer Eintrag erfasst. Sie erscheinen in der Prüfliste als **Hinweiskarte** ohne Haken: «Bestehende Einträge lassen sich per Diktat nicht verschieben oder ändern» mit dem Satzteil darunter. Die Hinweiskarte lässt sich nicht übernehmen, nur wegwischen. Besteht das Diktat nur aus Änderungswünschen, zeigt die Prüfliste nur diese Hinweise, und «Übernehmen» ist gesperrt. Ein neuer Eintrag mit Datum («Zahnarzt am Freitag») bleibt ein neuer Eintrag; massgebend ist, ob du etwas Bestehendes ändern willst.
+- **Änderungswünsche an Bestehendem** («verschieb den Zahnarzt auf Freitag», «der Elternabend fällt aus», «Milch habe ich schon», «streich die Velopumpe») werden nicht als neuer Eintrag erfasst. Sie erscheinen in der Prüfliste als **Hinweiskarte** ohne Haken: «Bestehende Einträge lassen sich per Diktat nicht verschieben oder ändern» mit dem Satzteil darunter. Die Hinweiskarte lässt sich nicht übernehmen, nur wegwischen. Besteht das Diktat nur aus Änderungswünschen, zeigt die Prüfliste nur diese Hinweise, und «Übernehmen» ist gesperrt. Ein neuer Eintrag mit Datum («Zahnarzt am Freitag») bleibt ein neuer Eintrag; massgebend ist, ob du etwas Bestehendes ändern willst. (Nachtrag 14.12.2026: Statt der Hinweiskarte erscheint jetzt eine Änderungskarte mit dem gefundenen Eintrag und «vorher → nachher»; siehe `docs/spec-diktat-aendern.md`.)
 - **Wiederholungen** («jeden Montag») werden in Stufe 1 nicht angelegt. Es entsteht ein einzelner Eintrag mit dem Hinweis «Wiederholung in den Details einstellen».
 
 **Beispiele**
@@ -241,6 +248,8 @@ Bestehende Aufgaben, Termine, Besorgungen oder Sendungen werden **nicht** mitges
 
 **Bewusst weggelassen (Stufe 1)**
 
+(Nachtrag 14.12.2026: Ändern per Diktat ist inzwischen umgesetzt, `docs/spec-diktat-aendern.md`; bewusst nicht per Diktat bleiben Felder leeren, Tags, Wiederholungen und Serien als Ganzes.)
+
 - Eigener Mikrofon-Knopf in der App (Web-Spracherkennung). Er funktioniert in der installierten App auf dem iPhone nicht zuverlässig.
 - Audio-Aufnahme und Upload. Claude nimmt kein Audio an; es bräuchte einen zweiten Dienst.
 - Bestehende Einträge per Sprache ändern, verschieben oder abhaken.
@@ -258,7 +267,7 @@ Bestehende Aufgaben, Termine, Besorgungen oder Sendungen werden **nicht** mitges
 - **Aus Korrekturen lernen:** Was du in der Prüfliste änderst, könnte als Beispiel in die Anleitung der KI einfliessen (etwa «Velo» → Laden «Velo Müller»).
 - **Modell wechseln:** Ist die Qualität gut, kann man Haiku 5.5 ausprobieren und so rund 95 % der Kosten sparen. Vorher muss die Anfrage für Haiku getestet sein.
 - Wiederholungen («jeden Montag») direkt anlegen.
-- **Bestehendes per Diktat ändern** («verschieb den Zahnarzt auf Freitag», «Milch habe ich schon»): Dafür müsste die App den gemeinten Eintrag finden und eine Änderungskarte zeigen. In Stufe 1 gibt es dazu nur den Hinweis (Entscheid 23).
+- **Bestehendes per Diktat ändern** («verschieb den Zahnarzt auf Freitag», «Milch habe ich schon»): Dafür müsste die App den gemeinten Eintrag finden und eine Änderungskarte zeigen. In Stufe 1 gibt es dazu nur den Hinweis (Entscheid 23). (Nachtrag 14.12.2026: umgesetzt, Entscheid 27.)
 
 **Aufwand:** etwa 14.5 bis 15.5 Tage, in zwei Stufen.
 
@@ -321,10 +330,12 @@ Offen ist nur noch, was auf dem iPhone und auf den weiteren Geräten zu prüfen 
 20. **Modellwechsel:** nur in der `.env` (`DICTATION_MODEL`, Vorgabe `claude-sonnet-5-5`), beschränkt auf getestete Modelle.
 21. **Wenn die KI nicht helfen kann:** nur den Text behalten; er bleibt im Diktat-Feld für einen späteren Versuch. Kein Ersatzweg von Hand.
 22. **Messreihe vor dem Start:** etwa 30 erfundene Diktate gegen die API, unter 1 Dollar, nach Freigabe dieses Entwurfs. Den Schlüssel trägt Luca selbst in die `.env` ein.
-23. **Änderungswünsche** (02.12.2026): Bestehende Einträge werden per Diktat vorerst nicht verschoben oder geändert. Statt eines neuen Eintrags erscheint eine Hinweiskarte, dass das nicht geht. Ändern per Diktat allenfalls später.
+23. ~~**Änderungswünsche** (02.12.2026): Bestehende Einträge werden per Diktat vorerst nicht verschoben oder geändert. Statt eines neuen Eintrags erscheint eine Hinweiskarte, dass das nicht geht. Ändern per Diktat allenfalls später.~~ Abgelöst durch Entscheid 27.
 24. **Gerät (02.12.2026):** «Ja, lass das Diktieren nicht nur auf iPhones zu, sondern auf allen Geräten, also Android, Tablets wie iPads und so weiter oder auch Windows oder macOS und so weiter. Die soll nicht nur auf iPhones funktionieren.» Diktat auf allen Geräten: Telefone (iPhone, Android), Tablets (iPad, Android-Tablets) und Computer (Windows, macOS, Linux), jeweils mit der Diktierfunktion des Geräts. Auf dem Telefon bleibt der runde Knopf der Einstieg; ab 768 Pixel Breite führt der Eintrag «Diktat» in der Seitenleiste in einen Dialog in der Mitte (kein Tastenkürzel zum Öffnen). Mit Maus oder Trackpad macht die Eingabetaste eine neue Zeile, Strg + Eingabe bzw. ⌘ + Eingabe teilt auf; nur mit Bildschirmtastatur teilt die Eingabetaste auf. Einzelheiten: `docs/spec-diktat-geraete-stufe2.md`, Teil A.
 25. **Stufe 2 (02.12.2026):** «Stufe 2 kannst du bitte auch gleich umsetzen.» Jedes «Aufteilen» läuft über eine Warteschlange auf dem Gerät, höchstens eine Anfrage gleichzeitig, in der Reihenfolge des Diktierens. Nachgesendet wird, solange die App offen ist: nach einem Funkloch oder einer Antwort ohne Diktat-Code des Servers mit derselben Kennung (ein schon gerechnetes Ergebnis kommt kostenlos), nach «Dienst nicht erreichbar» mit neuer Kennung (kostet nichts, zählt nicht), nach «besetzt» mit derselben Kennung. Zeitüberschreitung, Tageslimit, Guthaben, Unbrauchbares, zu langer Text, Einrichtung und «Ergebnis nicht mehr vorhanden» gehen wie in Stufe 1 zurück ins Feld. Ohne Netz wird nichts gesendet, ausser mit «Jetzt versuchen». Ein Text, der länger als 7 Tage (minus 1 Stunde) wartet, wird nicht automatisch aufgeteilt, sondern geht mit Hinweis zurück ins Feld. Bei geschlossenem Diktat meldet sich das Ergebnis («Diktat aufgeteilt» bzw. «Diktat nicht aufgeteilt»); nichts öffnet sich von selbst. Einzelheiten: `docs/spec-diktat-geraete-stufe2.md`, Teil B.
 26. **Mikrofon (09.12.2026):** «Das Problem ist, dass ich es nicht einheitlich testen kann. Die Sprachprobe mit dgrep sieht gut aus. Allerdings habe ich auf meinem iPhone die Diktierfunktion in der Tastatur deaktiviert, da diese nervig ist. Und mit Windows kann ich nicht diktieren, da mein System auf Deutsch-Schweiz eingestellt ist und dort ist die Diktierfunktion nicht verfügbar. Ich müsste also mein komplettes System auf Deutsch-Deutsch umstellen. Oder Deutsch-Deutschland. Ich würde darum mit dgrep alles umsetzen. Und die Leute, die es möchten oder haben, können immer noch die integrierte Diktierfunktion des Betriebssystems verwenden.» («dgrep» = Deepgram.) Im Diktat-Feld gibt es einen Mikrofon-Knopf: Tippen startet, nochmals tippen stoppt, der Text läuft live ins Feld (Deepgram `nova-3`, Deutsch, direkt vom Gerät), «Aufteilen» drückt man weiter selbst; höchstens 5 Minuten pro Aufnahme und 60 Minuten pro Tag, die Diktierfunktion des Geräts bleibt daneben. Einzelheiten: `docs/spec-diktat-stimme.md`.
+
+27. **Bestehendes per Diktat ändern; Erfassen ohne Kurzschrift (14.12.2026):** «Zwei Dinge sollte man anpassen. Einerseits sollte man mit dem Diktat oder mit der Spracheingabe auch bestehende Einträge ändern oder anpassen können. Andererseits neben der Diktateingabe gibt es ja auch noch die manuelle Eingabe. Dort gibt es eine Kurzeingabe oder das komplette Formular. Die Kurzeingabe je Eintragstyp kann man sich sparen. Dies könnte man mit dem Diktat machen, ansonsten zeigt es immer das komplette Formular an zum Erfassen.» Auf die Rückfrage: verschieben, Inhalt ändern, erledigt/gekauft und löschen/absagen (in den Papierkorb); «Server sucht, Claude beschreibt» (keine Eintragslisten an Claude); Bestätigung in der Prüfliste mit «vorher → nachher», danach «Rückgängig»; die Kurzschrift-Zeile im Erfassen und auf der Besorgen-Seite entfällt. Einzelheiten: `docs/spec-diktat-aendern.md`.
 
 ## Technischer Teil
 

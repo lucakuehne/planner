@@ -128,8 +128,23 @@ export function wireEntry(partial: Partial<DictationWireEntry> = {}): DictationW
     merchant: '',
     pickupPlace: '',
     tracking: '',
+    changeOp: 'NONE',
+    targetKind: 'NONE',
+    targetTitle: '',
+    targetShop: '',
+    shiftMinutes: 0,
     ...partial,
   }
+}
+
+/**
+ * Ein Änderungswunsch an Bestehendem (`kind` CHANGE) mit Platzhaltern für
+ * alle übrigen Felder (`docs/spec-diktat-aendern.md`, 9.1).
+ */
+export function changeEntry(
+  partial: Partial<DictationWireEntry> & Pick<DictationWireEntry, 'changeOp' | 'targetTitle'>,
+): DictationWireEntry {
+  return wireEntry({ kind: 'CHANGE', ...partial })
 }
 
 export type FakeContentBlock =

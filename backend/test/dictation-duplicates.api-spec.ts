@@ -445,13 +445,13 @@ describe('parse liefert die Marken', () => {
     }
   })
 
-  it('ohne Proben (nur Hinweise) braucht parse keine Kandidaten', async () => {
+  it('ohne Proben (nur Änderungen, alte Antwort ohne Änderungsfelder): keine Duplikate, keine Kandidaten', async () => {
     anthropic.reply(messreiheReply('d31-aenderungswunsch'))
     const result = await parse(luca, parseBody(messreiheCase('d31-aenderungswunsch').text))
     expect(result.status).toBe(200)
-    expect(result.body.cards.map((card: any) => card.draft.kind)).toEqual([
-      'CHANGE_NOTICE',
-      'CHANGE_NOTICE',
-    ])
+    expect(result.body.cards.map((card: any) => card.draft.kind)).toEqual(['CHANGE', 'CHANGE'])
+    for (const card of result.body.cards) {
+      expect(card.draft).toMatchObject({ duplicate: null, targetState: 'NONE', op: null })
+    }
   })
 })

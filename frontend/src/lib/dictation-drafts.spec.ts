@@ -1,4 +1,8 @@
-import type { DictationModelEntry, DictationTaskDraft } from '@planner/shared'
+import {
+  EMPTY_CHANGE_VALUES,
+  type DictationModelEntry,
+  type DictationTaskDraft,
+} from '@planner/shared'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createDictationStore,
@@ -7,6 +11,7 @@ import {
   memoryBackend,
   migrateSection,
   newUuid,
+  parseRecord,
   type DictationCard,
   type DictationRecord,
   type DraftBackend,
@@ -52,6 +57,13 @@ function modelEntry(overrides: Partial<DictationModelEntry> = {}): DictationMode
     expectedOn: date,
     pickupUntil: date,
     sendBy: date,
+    changeOp: 'NONE',
+    targetKind: 'NONE',
+    targetTitle: '',
+    targetShop: '',
+    shiftMinutes: 0,
+    targetDate: date,
+    targetTime: time,
     ...overrides,
   }
 }
@@ -411,5 +423,68 @@ describe('Gerätespeicher: Stufe 2 (QUEUED, parseIdSent)', () => {
         lastError: null,
       }),
     ).toMatchObject({ state: 'REVIEW', parseId: 'p1', parseIdSent: true })
+  })
+})
+
+describe('Gerätespeicher: Änderungskarten (`docs/spec-diktat-aendern.md`)', () => {
+  const before = {
+    kind: 'EVENT' as const,
+    title: 'Physio',
+    allDay: false,
+    date: '2026-12-03',
+    endDate: null,
+    startTime: '14:00',
+    endTime: '15:00',
+    location: null,
+    status: 'PLANNED' as const,
+    seriesId: null,
+    deliveryWindow: false,
+  }
+
+  it('eine Änderungskarte übersteht ein Neuladen', () => {
+    const change = {
+      ...card({ entryId: 'aenderung' }),
+      draft: {
+        kind: 'CHANGE',
+        title: 'Physio',
+        fragment: '',
+        flags: [],
+        hints: [],
+        duplicate: null,
+        op: 'UPDATE',
+        targetKind: 'EVENT',
+        query: { title: 'Physio', day: null, dayFlexible: false, time: null, shop: null },
+        candidates: [{ entityKind: 'EVENT', entityId: 'e1', label: 'Physio', score: 1, before }],
+        targetState: 'FOUND',
+        targetId: 'e1',
+        changes: { ...EMPTY_CHANGE_VALUES, date: '2026-12-07' },
+      },
+    }
+    const loaded = parseRecord(JSON.parse(JSON.stringify(record({ cards: [change as never] }))))
+    expect(loaded?.cards.map((c) => c.draft.kind)).toEqual(['CHANGE'])
+  })
+
+  it('alte Hinweiskarte mit Modelleintrag ohne Änderungsfelder wird gelesen', () => {
+    const old = card({ entryId: 'alt' }) as unknown as Record<string, unknown>
+    const modelEntry = { ...(old.modelEntry as Record<string, unknown>) }
+    for (const key of [
+      'changeOp',
+      'targetKind',
+      'targetTitle',
+      'targetShop',
+      'shiftMinutes',
+      'targetDate',
+      'targetTime',
+    ]) {
+      delete modelEntry[key]
+    }
+    const notice = {
+      ...old,
+      modelEntry,
+      draft: { kind: 'CHANGE_NOTICE', title: 'Zahnarzt verschieben', fragment: '' },
+    }
+    const loaded = parseRecord(JSON.parse(JSON.stringify(record({ cards: [notice as never] }))))
+    expect(loaded?.cards).toHaveLength(1)
+    expect(loaded?.cards[0]?.modelEntry.changeOp).toBe('NONE')
   })
 })

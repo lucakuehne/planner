@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { TASK_PRIORITIES } from '../constants.js'
+import { EVENT_STATUSES, STATUS_CATEGORIES, TASK_PRIORITIES } from '../constants.js'
 import { plainDateOf } from '../procurement/plain-date.js'
 import { MAX_ESTIMATED_DURATION_MINUTES } from '../tasks/dates.js'
 import { dictationModelEntrySchema } from '../dictation/model-entry.js'
@@ -59,6 +59,9 @@ export const DICTATION_DRAFT_KINDS = [
   'ITEM',
   'SHIPMENT',
   'UNTYPED',
+  /** Änderung an Bestehendem (`docs/spec-diktat-aendern.md`). */
+  'CHANGE',
+  /** Nur noch lesend: alte Hinweiskarten (bis 24 h bzw. auf Geräten), der Server erzeugt sie nicht mehr. */
   'CHANGE_NOTICE',
 ] as const
 export type DictationDraftKind = (typeof DICTATION_DRAFT_KINDS)[number]
@@ -67,6 +70,17 @@ export const DICTATION_ENTITY_KINDS = ['TASK', 'EVENT', 'ITEM', 'SHIPMENT'] as c
 export type DictationEntityKind = (typeof DICTATION_ENTITY_KINDS)[number]
 export const DICTATION_SHIPMENT_KINDS = ['EXPECTED', 'READY', 'RETURN', 'SEND'] as const
 export type DictationShipmentKind = (typeof DICTATION_SHIPMENT_KINDS)[number]
+
+/** Was eine Änderungskarte mit dem bestehenden Eintrag tut. */
+export const DICTATION_CHANGE_OPS = ['UPDATE', 'DONE', 'DELETE'] as const
+export type DictationChangeOp = (typeof DICTATION_CHANGE_OPS)[number]
+/** Ergebnis der Suche: ein Eintrag, mehrere zur Wahl, keiner. */
+export const DICTATION_TARGET_STATES = ['FOUND', 'AMBIGUOUS', 'NONE'] as const
+export type DictationTargetState = (typeof DICTATION_TARGET_STATES)[number]
+export const DICTATION_TARGET_MAX_CANDIDATES = 5
+export const DICTATION_TARGETS_MAX_ENTRIES = 60
+export const DICTATION_UNDO_MAX_ENTRIES = 100
+export const DICTATION_UNDO_TTL_HOURS = 24
 
 export const DICTATION_FLAG_LEVELS = ['UNSURE', 'INVALID', 'PAST'] as const
 export type DictationFlagLevel = (typeof DICTATION_FLAG_LEVELS)[number]
@@ -100,6 +114,10 @@ export const DICTATION_FLAG_FIELDS = [
   'pickupUntil',
   'sendBy',
   'tracking',
+  /** Änderungskarte: der gemeinte Eintrag. */
+  'target',
+  /** Änderungskarte: was geschehen soll. */
+  'op',
 ] as const
 export type DictationFlagField = (typeof DICTATION_FLAG_FIELDS)[number]
 
@@ -130,6 +148,16 @@ export const DICTATION_FLAG_CODES = [
   'SHIPMENT_TYPE_UNSURE',
   'WRONG_FOR_SHIPMENT_TYPE',
   'TOO_LONG',
+  'TARGET_CHOOSE',
+  'TARGET_NOT_FOUND',
+  'TARGET_GONE',
+  'TARGET_CHANGED',
+  'TARGET_SAME',
+  'OP_MISSING',
+  'CHANGE_EMPTY',
+  'NOT_FOR_KIND',
+  'DELIVERY_WINDOW',
+  'SHIFT_ROUNDED',
 ] as const
 export type DictationFlagCode = (typeof DICTATION_FLAG_CODES)[number]
 
@@ -159,18 +187,46 @@ export const DICTATION_FLAG_TEXTS: Record<DictationFlagCode, string> = {
   SHIPMENT_TYPE_UNSURE: 'Sendungsart prüfen',
   WRONG_FOR_SHIPMENT_TYPE: 'passt nicht zur Sendungsart',
   TOO_LONG: 'zu lang, gekürzt',
+  TARGET_CHOOSE: 'Eintrag wählen',
+  TARGET_NOT_FOUND: 'Kein passender Eintrag gefunden',
+  TARGET_GONE: 'Eintrag nicht mehr vorhanden',
+  TARGET_CHANGED: 'Eintrag inzwischen geändert, bitte prüfen',
+  TARGET_SAME: 'Derselbe Eintrag wie in einer Karte weiter oben',
+  OP_MISSING: 'Was soll geschehen?',
+  CHANGE_EMPTY: 'Keine Änderung erkannt',
+  NOT_FOR_KIND: 'Geht bei dieser Art nicht',
+  DELIVERY_WINDOW: 'Lieferfenster bei der Sendung entfernen',
+  SHIFT_ROUNDED: 'auf ganze Tage gerundet',
 }
 
 /** Graue Hinweise ohne Wertung. */
-export const DICTATION_HINT_CODES = ['RECURRENCE', 'TASK_TIME'] as const
+export const DICTATION_HINT_CODES = ['RECURRENCE', 'TASK_TIME', 'SERIES_ONLY_THIS'] as const
 export type DictationHintCode = (typeof DICTATION_HINT_CODES)[number]
 export const DICTATION_HINT_TEXTS: Record<DictationHintCode, string> = {
   RECURRENCE: 'Wiederholung in den Details einstellen',
   TASK_TIME: 'Uhrzeit im Kalender einplanen',
+  SERIES_ONLY_THIS: 'Nur dieser Termin; die ganze Serie im Kalender ändern',
 }
 
-export const DICTATION_COMMIT_STATUSES = ['CREATED', 'RELISTED', 'FAILED'] as const
+export const DICTATION_COMMIT_STATUSES = [
+  'CREATED',
+  'RELISTED',
+  'CHANGED',
+  'DONE',
+  'DELETED',
+  'FAILED',
+] as const
 export type DictationCommitStatus = (typeof DICTATION_COMMIT_STATUSES)[number]
+
+export const DICTATION_UNDO_STATUSES = [
+  'UNDONE',
+  'ALREADY',
+  'CONFLICT',
+  'GONE',
+  'EXPIRED',
+  'FAILED',
+] as const
+export type DictationUndoStatus = (typeof DICTATION_UNDO_STATUSES)[number]
 
 // ── Bausteine ────────────────────────────────────────────────────────────────
 
@@ -304,7 +360,137 @@ export const dictationShipmentDraftSchema = z.object({
 /** Art nicht erkannt: nur Titel und Satzteil, rot «Art wählen». */
 export const dictationUntypedDraftSchema = z.object({ kind: z.literal('UNTYPED'), ...draftCommon })
 
-/** Änderungswunsch an Bestehendem (Entscheid 23): kein Haken, kein Request. */
+// ── Änderungen an Bestehendem (`docs/spec-diktat-aendern.md`, 7) ─────────────
+
+const shopName = z.object({ shopId: z.string(), name: z.string().max(200) })
+
+/**
+ * Schnappschuss «vorher» eines bestehenden Eintrags, als Wanduhrzeit (Zürich)
+ * wie die Entwürfe. Gebaut von `taskSnapshot` usw. (`dictation/target-snapshot.ts`),
+ * damit Suche, Neuprüfung und Übernehmen dieselben Werte vergleichen. Ohne
+ * Beschreibung bzw. Notiz, Tags und Erinnerungen.
+ */
+export const dictationTargetSnapshotSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('TASK'),
+    title: z.string().max(500),
+    fromDate: plainDate.nullable(),
+    /** Der gemeinte Tag (inklusiv), nicht die exklusive Grenze. */
+    dueDate: plainDate.nullable(),
+    estimatedMinutes: z.number().int().nullable(),
+    priority: z.enum(TASK_PRIORITIES),
+    statusCategory: z.enum(STATUS_CATEGORIES),
+  }),
+  z.object({
+    kind: z.literal('EVENT'),
+    title: z.string().max(500),
+    allDay: z.boolean(),
+    date: plainDate,
+    /** Letzter Tag bzw. Tag des Endes; `null` = wie `date`. */
+    endDate: plainDate.nullable(),
+    startTime: timeOfDay.nullable(),
+    endTime: timeOfDay.nullable(),
+    location: z.string().max(500).nullable(),
+    status: z.enum(EVENT_STATUSES),
+    seriesId: z.string().nullable(),
+    /** Lieferfenster einer Sendung. */
+    deliveryWindow: z.boolean(),
+  }),
+  z.object({
+    kind: z.literal('ITEM'),
+    title: z.string().max(200),
+    quantity: z.string().max(50).nullable(),
+    neededBy: plainDate.nullable(),
+    shops: z.array(shopName).max(20),
+    acquired: z.boolean(),
+  }),
+  z.object({
+    kind: z.literal('SHIPMENT'),
+    title: z.string().max(300),
+    shipmentType: z.enum(DICTATION_SHIPMENT_KINDS),
+    done: z.boolean(),
+    expectedOn: plainDate.nullable(),
+    pickupUntil: plainDate.nullable(),
+    sendBy: plainDate.nullable(),
+    tracking: z.string().max(2000).nullable(),
+    merchant: shopName.nullable(),
+    pickupPlace: shopName.nullable(),
+  }),
+])
+export type DictationTargetSnapshot = z.infer<typeof dictationTargetSnapshotSchema>
+
+export const dictationTargetCandidateSchema = z.object({
+  entityKind: z.enum(DICTATION_ENTITY_KINDS),
+  /** UUID; bei gerechneten Serienvorkommen der Instanzschlüssel `<seriesId>@<ISO>`. */
+  entityId: z.string().max(120),
+  /** «Termin Physio, Do 03.12., 14:00» (wie die Duplikate). */
+  label: z.string().max(300),
+  score: z.number().min(0).max(2),
+  before: dictationTargetSnapshotSchema,
+})
+export type DictationTargetCandidate = z.infer<typeof dictationTargetCandidateSchema>
+
+/** Neue Werte, nur Gesagtes bzw. Bearbeitetes; `null` = unverändert. */
+export const dictationChangeValuesSchema = z.object({
+  title: z.string().max(500).nullable(),
+  // Termin
+  date: plainDate.nullable(),
+  endDate: plainDate.nullable(),
+  startTime: timeOfDay.nullable(),
+  endTime: timeOfDay.nullable(),
+  durationMinutes: z.number().int().positive().max(MAX_ESTIMATED_DURATION_MINUTES).nullable(),
+  allDay: z.literal(true).nullable(),
+  location: z.string().max(500).nullable(),
+  // Aufgabe
+  fromDate: plainDate.nullable(),
+  dueDate: plainDate.nullable(),
+  priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).nullable(),
+  // Besorgung
+  quantity: z.string().max(50).nullable(),
+  neededBy: plainDate.nullable(),
+  shops: z.array(dictationShopRefSchema).min(1).max(20).nullable(),
+  // Sendung
+  expectedOn: plainDate.nullable(),
+  pickupUntil: plainDate.nullable(),
+  sendBy: plainDate.nullable(),
+  tracking: z.string().max(2000).nullable(),
+  merchant: dictationShopRefSchema.nullable(),
+  pickupPlace: dictationShopRefSchema.nullable(),
+  ready: z.literal(true).nullable(),
+  // alle
+  noteAppend: z.string().max(2000).nullable(),
+  shiftMinutes: z.number().int().min(-525_600).max(525_600).nullable(),
+})
+export type DictationChangeValues = z.infer<typeof dictationChangeValuesSchema>
+
+export const dictationTargetQuerySchema = z.object({
+  title: z.string().max(200),
+  day: plainDate.nullable(),
+  /** Wochentag gesagt: auch der Tag eine Woche früher zählt. */
+  dayFlexible: z.boolean(),
+  time: timeOfDay.nullable(),
+  shop: z.string().max(100).nullable(),
+})
+export type DictationTargetQuery = z.infer<typeof dictationTargetQuerySchema>
+
+/** Änderungskarte: «vorher → nachher» wird immer aus `before` und `changes` gerechnet. */
+export const dictationChangeDraftSchema = z.object({
+  kind: z.literal('CHANGE'),
+  ...draftCommon,
+  /** `null` → rot «Was soll geschehen?». */
+  op: z.enum(DICTATION_CHANGE_OPS).nullable(),
+  /** `null` = über alle Arten gesucht. */
+  targetKind: z.enum(DICTATION_ENTITY_KINDS).nullable(),
+  query: dictationTargetQuerySchema,
+  candidates: z.array(dictationTargetCandidateSchema).max(DICTATION_TARGET_MAX_CANDIDATES),
+  targetState: z.enum(DICTATION_TARGET_STATES),
+  /** Gewählt: `entityId` eines Kandidaten oder `null`. */
+  targetId: z.string().max(120).nullable(),
+  changes: dictationChangeValuesSchema,
+})
+export type DictationChangeDraft = z.infer<typeof dictationChangeDraftSchema>
+
+/** Alte Hinweiskarte (Entscheid 23, abgelöst): nur noch lesend, kein Haken, kein Request. */
 export const dictationChangeNoticeDraftSchema = z.object({
   kind: z.literal('CHANGE_NOTICE'),
   title: z.string().max(500),
@@ -317,13 +503,23 @@ export const dictationDraftSchema = z.discriminatedUnion('kind', [
   dictationItemDraftSchema,
   dictationShipmentDraftSchema,
   dictationUntypedDraftSchema,
+  dictationChangeDraftSchema,
   dictationChangeNoticeDraftSchema,
 ])
+/** Was sich als neuer Eintrag anlegen lässt. */
 export const dictationCommittableDraftSchema = z.discriminatedUnion('kind', [
   dictationTaskDraftSchema,
   dictationEventDraftSchema,
   dictationItemDraftSchema,
   dictationShipmentDraftSchema,
+])
+/** Was das Übernehmen annimmt: neue Einträge und Änderungen. */
+export const dictationCommitDraftSchema = z.discriminatedUnion('kind', [
+  dictationTaskDraftSchema,
+  dictationEventDraftSchema,
+  dictationItemDraftSchema,
+  dictationShipmentDraftSchema,
+  dictationChangeDraftSchema,
 ])
 export type DictationTaskDraft = z.infer<typeof dictationTaskDraftSchema>
 export type DictationEventDraft = z.infer<typeof dictationEventDraftSchema>
@@ -333,6 +529,7 @@ export type DictationUntypedDraft = z.infer<typeof dictationUntypedDraftSchema>
 export type DictationChangeNoticeDraft = z.infer<typeof dictationChangeNoticeDraftSchema>
 export type DictationDraft = z.infer<typeof dictationDraftSchema>
 export type DictationCommittableDraft = z.infer<typeof dictationCommittableDraftSchema>
+export type DictationCommitDraft = z.infer<typeof dictationCommitDraftSchema>
 
 /** Eine Karte, wie sie der Server liefert und speichert. */
 export const dictationParsedCardSchema = z.object({
@@ -418,6 +615,43 @@ export const dictationDuplicatesResponseSchema = z.object({
 })
 export type DictationDuplicatesResponse = z.infer<typeof dictationDuplicatesResponseSchema>
 
+// ── Änderungen: Ziele neu prüfen (ohne KI, ohne Tageslimit) ──────────────────
+
+export const dictationTargetsRequestSchema = z.object({
+  entries: z
+    .array(
+      z.object({
+        entryId: z.uuid(),
+        op: z.enum(DICTATION_CHANGE_OPS).nullable(),
+        targetKind: z.enum(DICTATION_ENTITY_KINDS).nullable(),
+        query: dictationTargetQuerySchema,
+        targetId: z.string().max(120).nullable(),
+        /**
+         * «liegt bereit» (Sendung abholbar) — reiht wie beim Aufteilen
+         * erwartete Sendungen vor. Fehlt bei älteren Geräten: `false`.
+         */
+        ready: z.boolean().default(false),
+      }),
+    )
+    .min(1)
+    .max(DICTATION_TARGETS_MAX_ENTRIES),
+})
+export type DictationTargetsRequest = z.infer<typeof dictationTargetsRequestSchema>
+
+export const dictationTargetsResultSchema = z.object({
+  entryId: z.string(),
+  candidates: z.array(dictationTargetCandidateSchema),
+  targetState: z.enum(DICTATION_TARGET_STATES),
+  targetId: z.string().nullable(),
+  /** Der gewählte Eintrag ist weg (gelöscht, erledigt, anderer Mandant). */
+  targetGone: z.boolean(),
+})
+export type DictationTargetsResult = z.infer<typeof dictationTargetsResultSchema>
+export const dictationTargetsResponseSchema = z.object({
+  results: z.array(dictationTargetsResultSchema),
+})
+export type DictationTargetsResponse = z.infer<typeof dictationTargetsResponseSchema>
+
 // ── Übernehmen ───────────────────────────────────────────────────────────────
 
 /**
@@ -454,7 +688,7 @@ export const dictationCommitRequestSchema = z
 /** Der Typ, den das Frontend baut (strenger als der Rumpf). */
 export interface DictationCommitRequest {
   dictationId: string
-  entries: Array<{ entryId: string; dictatedAt: string; draft: DictationCommittableDraft }>
+  entries: Array<{ entryId: string; dictatedAt: string; draft: DictationCommitDraft }>
 }
 
 export const dictationCommitResultSchema = z.object({
@@ -462,9 +696,16 @@ export const dictationCommitResultSchema = z.object({
   status: z.enum(DICTATION_COMMIT_STATUSES),
   /** Bei einer Wiederholung die damals gespeicherte Art, auch wenn die Karte inzwischen anders ist. */
   kind: z.enum(DICTATION_ENTITY_KINDS).nullable(),
-  /** Angelegte bzw. wieder aufgelistete Kennung; bei Terminen die Zeilen-UUID. */
+  /**
+   * Angelegte bzw. wieder aufgelistete Kennung; bei Terminen die Zeilen-UUID.
+   * Bei Änderungen die Kennung des Eintrags (bei Serienvorkommen der Instanzschlüssel).
+   */
   id: z.string().nullable(),
   createdShopIds: z.array(z.string()),
+  /** Nur Änderungen: schon im Zielzustand, nichts geändert. */
+  noop: z.boolean().default(false),
+  /** Nur Änderungen: lässt sich mit `undo` zurücknehmen. */
+  undoable: z.boolean().default(false),
   error: z
     .object({ code: z.string(), message: z.string(), path: z.string().nullable() })
     .nullable(),
@@ -474,3 +715,31 @@ export const dictationCommitResponseSchema = z.object({
   results: z.array(dictationCommitResultSchema),
 })
 export type DictationCommitResponse = z.infer<typeof dictationCommitResponseSchema>
+
+// ── Rückgängig (nur Änderungen) ──────────────────────────────────────────────
+
+export const dictationUndoRequestSchema = z
+  .object({ entryIds: z.array(z.uuid()).min(1).max(DICTATION_UNDO_MAX_ENTRIES) })
+  .superRefine((value, ctx) => {
+    const seen = new Set<string>()
+    value.entryIds.forEach((id, index) => {
+      if (seen.has(id)) {
+        ctx.addIssue({ code: 'custom', path: ['entryIds', index], message: 'Doppelte Karte.' })
+      }
+      seen.add(id)
+    })
+  })
+export type DictationUndoRequest = z.infer<typeof dictationUndoRequestSchema>
+
+export const dictationUndoResultSchema = z.object({
+  entryId: z.string(),
+  status: z.enum(DICTATION_UNDO_STATUSES),
+  /** Titel des Eintrags (für die Meldung), nie Diktattext. */
+  title: z.string().nullable(),
+  message: z.string().nullable(),
+})
+export type DictationUndoResultDto = z.infer<typeof dictationUndoResultSchema>
+export const dictationUndoResponseSchema = z.object({
+  results: z.array(dictationUndoResultSchema),
+})
+export type DictationUndoResponse = z.infer<typeof dictationUndoResponseSchema>

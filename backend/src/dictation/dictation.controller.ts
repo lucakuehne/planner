@@ -8,22 +8,32 @@ import {
   dictationParseRequestSchema,
   dictationParseResponseSchema,
   dictationStatusSchema,
+  dictationTargetsRequestSchema,
+  dictationTargetsResponseSchema,
+  dictationUndoRequestSchema,
+  dictationUndoResponseSchema,
   type DictationCommitResponse,
   type DictationDuplicatesResponse,
   type DictationParseResponse,
   type DictationStatusDto,
+  type DictationTargetsResponse,
+  type DictationUndoResponse,
 } from '@planner/shared'
 import { Auth, type AuthContext } from '../auth/auth-context'
 import { ApiZodBody, ApiZodResponse } from '../common/api-zod'
 import { createZodDto } from '../common/zod-dto'
+import { DictationChangeService } from './dictation-change.service'
 import { DictationCommitService } from './dictation-commit.service'
 import { DictationDuplicatesService } from './dictation-duplicates.service'
 import { DictationParseService } from './dictation-parse.service'
 import { DictationRunsService } from './dictation-runs.service'
+import { DictationTargetsService } from './dictation-targets.service'
 
 class DictationParseDto extends createZodDto(dictationParseRequestSchema) {}
 class DictationDuplicatesDto extends createZodDto(dictationDuplicatesRequestSchema) {}
 class DictationCommitDto extends createZodDto(dictationCommitRequestSchema) {}
+class DictationTargetsDto extends createZodDto(dictationTargetsRequestSchema) {}
+class DictationUndoDto extends createZodDto(dictationUndoRequestSchema) {}
 
 /**
  * Diktat-Erfassung, Stufe 1 (`docs/spec-diktat.md`, 4.3).
@@ -40,6 +50,8 @@ export class DictationController {
     private readonly parser: DictationParseService,
     private readonly duplicates: DictationDuplicatesService,
     private readonly committer: DictationCommitService,
+    private readonly targets: DictationTargetsService,
+    private readonly changes: DictationChangeService,
   ) {}
 
   /** Jede Rolle, auch ohne Schlüssel (`enabled: false`). */
@@ -100,5 +112,39 @@ export class DictationController {
     @Body() body: DictationCommitDto,
   ): Promise<DictationCommitResponse> {
     return this.committer.commit(ctx, body)
+  }
+
+  /**
+   * Änderungskarten neu prüfen (`docs/spec-diktat-aendern.md`, 9.2): frische
+   * Kandidaten samt «vorher»; ein gewählter Eintrag bleibt gewählt. Ohne
+   * Claude und ohne Tageslimit; geht auch ohne Schlüssel.
+   */
+  @Post('targets')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Änderungskarten: gemeinte Einträge neu suchen' })
+  @ApiZodBody(DictationTargetsDto)
+  @ApiZodResponse(dictationTargetsResponseSchema)
+  async checkTargets(
+    @Auth() ctx: AuthContext,
+    @Body() body: DictationTargetsDto,
+  ): Promise<DictationTargetsResponse> {
+    return this.targets.recheck(ctx, body)
+  }
+
+  /**
+   * Übernommene Änderungen zurücknehmen (`docs/spec-diktat-aendern.md`, 12):
+   * je Karte UNDONE, ALREADY, CONFLICT, GONE, EXPIRED oder FAILED. Nur
+   * Änderungen, 24 Stunden lang; Angelegtes bleibt. Geht auch ohne Schlüssel.
+   */
+  @Post('undo')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Übernommene Änderungen zurücknehmen' })
+  @ApiZodBody(DictationUndoDto)
+  @ApiZodResponse(dictationUndoResponseSchema)
+  async undo(
+    @Auth() ctx: AuthContext,
+    @Body() body: DictationUndoDto,
+  ): Promise<DictationUndoResponse> {
+    return this.changes.undo(ctx, body.entryIds)
   }
 }

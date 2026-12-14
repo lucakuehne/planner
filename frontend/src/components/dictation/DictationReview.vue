@@ -54,6 +54,12 @@ const keyboardUp = computed(() => keyboardLikelyUp(inset.value))
 const dictation = injectDictation()
 const openCardId = ref<string | null>(null)
 const preview = ref<DictationExistingDuplicate | null>(null)
+/** Überschrift der Vorschau; ohne: «Mögliches Duplikat von». */
+const previewHeading = ref<string | undefined>(undefined)
+function showPreview(duplicate: DictationExistingDuplicate, heading?: string): void {
+  preview.value = duplicate
+  previewHeading.value = heading
+}
 /** Die Prüfliste selbst: Sprungziele nur hier suchen, nie in einer zweiten Instanz. */
 const root = ref<HTMLElement | null>(null)
 /** Das Feld «+ Noch etwas diktieren» (nach «Neu aufteilen» steht der Text dort). */
@@ -183,7 +189,14 @@ async function focusDetails(): Promise<void> {
 
 function openDetails(entryId: string): void {
   const card = cards.value.find((candidate) => candidate.entryId === entryId)
-  if (!card || card.draft.kind === 'UNTYPED' || card.draft.kind === 'CHANGE_NOTICE') return
+  if (
+    !card ||
+    card.draft.kind === 'UNTYPED' ||
+    card.draft.kind === 'CHANGE_NOTICE' ||
+    card.draft.kind === 'CHANGE'
+  ) {
+    return
+  }
   const active = document.activeElement
   detailsReturn = active instanceof HTMLElement ? active : null
   details.value = { entryId, draft: card.draft }
@@ -257,7 +270,12 @@ const shipmentDraft = computed(() =>
 
 function adopt(draft: DictationCommittableDraft): void {
   const opened = details.value
-  if (opened && opened.draft.kind !== 'UNTYPED' && opened.draft.kind !== 'CHANGE_NOTICE') {
+  if (
+    opened &&
+    opened.draft.kind !== 'UNTYPED' &&
+    opened.draft.kind !== 'CHANGE_NOTICE' &&
+    opened.draft.kind !== 'CHANGE'
+  ) {
     // Der Patch zählt gegenüber dem Stand beim Öffnen, nicht gegenüber dem
     // inzwischen neu geprüften Entwurf.
     dictation.adopt(opened.entryId, draft, opened.draft)
@@ -325,7 +343,7 @@ function finishClose(): void {
           :open="openCardId === card.entryId"
           @toggle-open="toggleOpen(card.entryId)"
           @details="openDetails(card.entryId)"
-          @show-duplicate="preview = $event"
+          @show-duplicate="showPreview"
           @jump-to="reveal"
         />
         <div class="flex justify-end">
@@ -397,7 +415,12 @@ function finishClose(): void {
   </div>
 
   <Teleport to="body">
-    <DictationDuplicatePreview v-if="preview" :duplicate="preview" @close="preview = null" />
+    <DictationDuplicatePreview
+      v-if="preview"
+      :duplicate="preview"
+      :heading="previewHeading"
+      @close="preview = null"
+    />
 
     <TaskDialog
       v-if="taskDraft"

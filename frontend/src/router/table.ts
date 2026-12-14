@@ -172,8 +172,8 @@ export const routes: RouteRecordRaw[] = [
       { path: 'kalender', redirect: (to) => ({ name: 'termine-kalender', query: to.query }) },
       // Besorgen: **eine** Route für Liste und Sendungen. Die Shell schlüsselt
       // ihre Ansicht nach `meta.art ?? name`; mit gemeinsamem Namen bleibt die
-      // Ansicht beim Reiterwechsel eingehängt, und eine halb getippte Eingabe
-      // im Erfassungsfeld geht nicht verloren. Kein Bereich im Sinne von
+      // Ansicht beim Reiterwechsel eingehängt (Auswahl und Aufgeklapptes
+      // bleiben). Kein Bereich im Sinne von
       // `AREAS` — keine Tags, keine Ansichtsumschaltung.
       {
         path: 'besorgen/:reiter(liste|sendungen)?',

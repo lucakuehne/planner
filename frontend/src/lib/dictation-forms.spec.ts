@@ -618,7 +618,7 @@ describe('Sendung', () => {
     })
   })
 
-  it('«einplanen» gilt nur, wo es die Kurzschrift auch kennt', () => {
+  it('«einplanen» gilt nur, wo es auch beim Anlegen von Hand gilt', () => {
     const form = {
       ...shipmentDraftToForm(shipment),
       shipmentType: 'RETURN' as const,

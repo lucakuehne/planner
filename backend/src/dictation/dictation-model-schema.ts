@@ -1,8 +1,10 @@
 import {
+  DICTATION_CHANGE_OPS_MODEL,
   DICTATION_DATE_BASES,
   DICTATION_DATE_FIELDS,
   DICTATION_ENTRY_KINDS,
   DICTATION_SHIPMENT_TYPES,
+  DICTATION_TARGET_KINDS_MODEL,
   DICTATION_TIME_BASES,
   DICTATION_TIME_FIELDS,
   DICTATION_UNSURE_FIELDS,
@@ -96,6 +98,17 @@ export const dictationWireEntrySchema = z.strictObject({
   merchant: z.string(),
   pickupPlace: z.string(),
   tracking: z.string(),
+  /*
+   * Änderungen an Bestehendem (`docs/spec-diktat-aendern.md`, 5): nur
+   * Skalare, keine neuen Objekte (das Grammatik-Limit wächst mit
+   * wiederholten Objekten). Das bisherige Datum bzw. die bisherige Uhrzeit
+   * stehen als `targetDate`/`targetTime` in den Listen `dates`/`times`.
+   */
+  changeOp: z.enum(DICTATION_CHANGE_OPS_MODEL),
+  targetKind: z.enum(DICTATION_TARGET_KINDS_MODEL),
+  targetTitle: z.string(),
+  targetShop: z.string(),
+  shiftMinutes: z.number().int(),
 })
 export type DictationWireEntry = z.infer<typeof dictationWireEntrySchema>
 

@@ -706,10 +706,10 @@ describe('Rücksendung, Folge 7 und plan-errand', () => {
 
 describe('Lieferfenster und Folge 4', () => {
   it('Termin PROVISIONAL, busy = false; COMPLETED erledigt; zurück öffnet; Löschen schreibt das Datum zurück', async () => {
-    const s = await createShipment(luca, { direction: 'IN', expectedOn: '2026-12-09' })
+    const s = await createShipment(luca, { direction: 'IN', expectedOn: '2099-12-09' })
     const id = s.shipment.id
-    const startsAt = new Date('2026-12-10T08:00:00+01:00').toISOString()
-    const endsAt = new Date('2026-12-10T12:00:00+01:00').toISOString()
+    const startsAt = new Date('2099-12-10T08:00:00+01:00').toISOString()
+    const endsAt = new Date('2099-12-10T12:00:00+01:00').toISOString()
     const set = await luca.client.post(`/procurement/shipments/${id}/delivery-window`, {
       startsAt,
       endsAt,
@@ -717,20 +717,20 @@ describe('Lieferfenster und Folge 4', () => {
     })
     expect(set.status, JSON.stringify(set.body)).toBe(200)
     expect(set.body.undo).toEqual({ kind: 'REMOVE_DELIVERY_WINDOW', shipmentId: id })
-    expect(set.body.shipment).toMatchObject({ expectedOn: null, date: '2026-12-10' })
+    expect(set.body.shipment).toMatchObject({ expectedOn: null, date: '2099-12-10' })
     const eventId = set.body.shipment.event.id
     const event = await luca.client.get(`/events/${eventId}`)
     expect(event.body).toMatchObject({ status: 'PROVISIONAL', busy: false })
 
     // Zweiter Aufruf ändert den Termin.
     const moved = await luca.client.post(`/procurement/shipments/${id}/delivery-window`, {
-      startsAt: new Date('2026-12-11T08:00:00+01:00').toISOString(),
-      endsAt: new Date('2026-12-11T10:00:00+01:00').toISOString(),
+      startsAt: new Date('2099-12-11T08:00:00+01:00').toISOString(),
+      endsAt: new Date('2099-12-11T10:00:00+01:00').toISOString(),
       confirmed: true,
     })
     expect(moved.status, JSON.stringify(moved.body)).toBe(200)
     expect(moved.body.undo).toBeNull()
-    expect(moved.body.shipment).toMatchObject({ date: '2026-12-11' })
+    expect(moved.body.shipment).toMatchObject({ date: '2099-12-11' })
     expect(moved.body.shipment.event).toMatchObject({ id: eventId, status: 'PLANNED' })
 
     // Folge 4.
@@ -744,24 +744,24 @@ describe('Lieferfenster und Folge 4', () => {
 
     // Den Termin im Kalender verschieben: das Datum der Sendung folgt.
     const shifted = await luca.client.patch(`/events/${eventId}`, {
-      startsAt: new Date('2026-12-12T08:00:00+01:00').toISOString(),
-      endsAt: new Date('2026-12-12T10:00:00+01:00').toISOString(),
+      startsAt: new Date('2099-12-12T08:00:00+01:00').toISOString(),
+      endsAt: new Date('2099-12-12T10:00:00+01:00').toISOString(),
     })
     expect(shifted.status, JSON.stringify(shifted.body)).toBe(200)
     expect(shifted.body.shipmentId).toBe(id)
-    expect((await luca.client.get(`/procurement/shipments/${id}`)).body.date).toBe('2026-12-12')
-    const covered = await luca.client.get('/calendar/window?from=2026-12-08&to=2026-12-14')
+    expect((await luca.client.get(`/procurement/shipments/${id}`)).body.date).toBe('2099-12-12')
+    const covered = await luca.client.get('/calendar/window?from=2099-12-08&to=2099-12-14')
     expect(covered.body.shipmentChips).toEqual([])
 
     // Termin anderswo löschen → Datum zurück nach expected_on, Marke wieder da.
     expect((await luca.client.delete(`/events/${eventId}`)).status).toBe(204)
     expect((await luca.client.get(`/procurement/shipments/${id}`)).body).toMatchObject({
-      expectedOn: '2026-12-12',
+      expectedOn: '2099-12-12',
       event: null,
     })
-    const chips = await luca.client.get('/calendar/window?from=2026-12-08&to=2026-12-14')
+    const chips = await luca.client.get('/calendar/window?from=2099-12-08&to=2099-12-14')
     expect(chips.body.shipmentChips).toEqual([
-      expect.objectContaining({ shipmentId: id, kind: 'EXPECTED', date: '2026-12-12' }),
+      expect.objectContaining({ shipmentId: id, kind: 'EXPECTED', date: '2099-12-12' }),
     ])
   })
 
@@ -769,8 +769,8 @@ describe('Lieferfenster und Folge 4', () => {
     const s = await createShipment(luca, { direction: 'IN' })
     const id = s.shipment.id
     const set = await luca.client.post(`/procurement/shipments/${id}/delivery-window`, {
-      startsAt: new Date('2026-12-10T08:00:00+01:00').toISOString(),
-      endsAt: new Date('2026-12-10T12:00:00+01:00').toISOString(),
+      startsAt: new Date('2099-12-10T08:00:00+01:00').toISOString(),
+      endsAt: new Date('2099-12-10T12:00:00+01:00').toISOString(),
       confirmed: true,
     })
     const eventId = set.body.shipment.event.id
@@ -794,14 +794,14 @@ describe('Lieferfenster und Folge 4', () => {
     const s = await createShipment(luca, { direction: 'IN' })
     const id = s.shipment.id
     const set = await luca.client.post(`/procurement/shipments/${id}/delivery-window`, {
-      startsAt: new Date('2026-12-14T08:00:00+01:00').toISOString(),
-      endsAt: new Date('2026-12-14T09:00:00+01:00').toISOString(),
+      startsAt: new Date('2099-12-14T08:00:00+01:00').toISOString(),
+      endsAt: new Date('2099-12-14T09:00:00+01:00').toISOString(),
       confirmed: true,
     })
     const eventId = set.body.shipment.event.id
     const removed = await luca.client.delete(`/procurement/shipments/${id}/delivery-window`)
     expect(removed.status, JSON.stringify(removed.body)).toBe(200)
-    expect(removed.body.shipment).toMatchObject({ expectedOn: '2026-12-14', event: null })
+    expect(removed.body.shipment).toMatchObject({ expectedOn: '2099-12-14', event: null })
     expect((await luca.client.get(`/events/${eventId}`)).status).toBe(404)
     const again = await luca.client.delete(`/procurement/shipments/${id}/delivery-window`)
     expect(again.body.undo).toBeNull()

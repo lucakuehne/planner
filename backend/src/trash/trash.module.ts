@@ -8,5 +8,7 @@ import { TrashService } from './trash.service'
   imports: [ProcurementCoreModule],
   controllers: [TrashController],
   providers: [TrashService],
+  // Für «Rückgängig» des Diktats (Wiederherstellen in dessen Transaktion).
+  exports: [TrashService],
 })
 export class TrashModule {}
