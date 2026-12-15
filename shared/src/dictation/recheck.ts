@@ -8,6 +8,7 @@ import type {
   DictationFlagField,
   DictationShopRef,
 } from '../contracts/dictation.js'
+import { MAX_TASK_PLACES } from '../contracts/tasks.js'
 import { addPlainDays } from '../procurement/plain-date.js'
 import { resolveShopQuery, shopNameFromQuery } from '../procurement/shop-query.js'
 import type { PlainDate } from '../time/timezone.js'
@@ -16,6 +17,7 @@ import { clockMinutesOf } from './dates.js'
 import { markRepeats } from './duplicates.js'
 import { addFlag, draftDates, isStickyInvalid } from './flags.js'
 import { validateChangeDraft } from './change.js'
+import { exactPlace } from './collector.js'
 
 /**
  * Neuprüfung beim Wiederöffnen und vor dem Übernehmen, Bearbeiten einer
@@ -105,6 +107,10 @@ function derivedInvalid(
         'fromDate',
         'FROM_AFTER_DUE',
       )
+      for (const ref of draft.places) {
+        for (const code of shopProblems(ref, shops)) need(true, 'places', code)
+      }
+      need(draft.places.length > MAX_TASK_PLACES, 'places', 'PLACES_TOO_MANY')
       break
     case 'EVENT': {
       need(titleEmpty, 'title', 'TITLE_MISSING')
@@ -233,11 +239,21 @@ export function recheckDraft(draft: DictationDraft, ctx: DictationRecheckContext
   }
   next = { ...next, flags }
 
-  // Läden und Tags.
+  // Orte und Tags.
   switch (next.kind) {
     case 'TASK':
+      next = {
+        ...next,
+        tagIds: next.tagIds.filter((id) => ctx.tagIds.includes(id)),
+        places: next.places.map((ref) => resolveRef(ref, ctx.shops)),
+      }
+      break
     case 'EVENT':
-      next = { ...next, tagIds: next.tagIds.filter((id) => ctx.tagIds.includes(id)) }
+      next = {
+        ...next,
+        tagIds: next.tagIds.filter((id) => ctx.tagIds.includes(id)),
+        ...eventPlace(next, ctx.shops),
+      }
       break
     case 'ITEM':
       next = { ...next, shops: next.shops.map((ref) => resolveRef(ref, ctx.shops)) }
@@ -263,9 +279,30 @@ export function recheckDraft(draft: DictationDraft, ctx: DictationRecheckContext
   return validateDraft(next, ctx.shops)
 }
 
+/**
+ * Der Ort eines Termins neu (Paket D1): ein inzwischen gelöschter Ort wird
+ * gelöst (der Text bleibt als freier Ort), ein genau so geschriebener Ort der
+ * Liste wird verknüpft und trägt dessen Schreibweise.
+ */
+function eventPlace(
+  draft: DictationEventDraft,
+  shops: ReadonlyArray<{ id: string; name: string }>,
+): Pick<DictationEventDraft, 'location' | 'placeId'> {
+  if (draft.placeId !== null) {
+    const place = shops.find((shop) => shop.id === draft.placeId)
+    if (!place) return { location: draft.location, placeId: null }
+    return { location: place.name, placeId: place.id }
+  }
+  const linked = exactPlace(draft.location, shops)
+  return linked
+    ? { location: linked.name, placeId: linked.id }
+    : { location: draft.location, placeId: null }
+}
+
 /** Feldnamen eines Entwurfs, unter denen seine Marken hängen. */
 function flagFieldOf(key: string): DictationFlagField | null {
   if (key === 'tagIds') return 'tags'
+  if (key === 'placeId') return 'location'
   if (key === 'relist' || key === 'planTask') return null
   return key as DictationFlagField
 }
@@ -309,6 +346,11 @@ export function applyDraftEdit<D extends DictationCommittableDraft>(
   })
 
   let next = { ...record, ...(patch as Record<string, unknown>) } as unknown as D
+
+  // Ein neuer Ortstext ohne Wahl aus der Liste: verknüpft nur bei genauem Namen.
+  if (next.kind === 'EVENT' && changed.includes('location') && !changed.includes('placeId')) {
+    next = { ...next, placeId: exactPlace(next.location, ctx.shops)?.id ?? null } as D
+  }
 
   /*
    * Ein Folgetag-Ende, das sich nur aus den Uhrzeiten ergab, rechnet mit:

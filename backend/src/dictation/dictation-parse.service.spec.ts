@@ -244,6 +244,7 @@ const PHYSIO_TARGET: TargetCandidateInput = {
     startTime: '14:00',
     endTime: '15:00',
     location: null,
+    placeId: null,
     status: 'PLANNED',
     seriesId: null,
     deliveryWindow: false,

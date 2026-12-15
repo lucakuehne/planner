@@ -21,7 +21,11 @@ import { type AuthContext } from '../auth/auth-context'
 import { AccessScopeService, type Scope } from '../common/access-scope.service'
 import { CONFIG, type AppConfig } from '../config/env'
 import { DICTATION_CLOCK, type DictationClock } from './dictation-clock'
-import { loadContextNames, type DictationContextNames } from './dictation-context-names'
+import {
+  contextPlaceName,
+  loadContextNames,
+  type DictationContextNames,
+} from './dictation-context-names'
 import { DictationDuplicatesService } from './dictation-duplicates.service'
 import { DictationTargetsService, type TargetSearch } from './dictation-targets.service'
 import { dictationDailyLimitMessage, dictationError } from './dictation-http-errors'
@@ -133,7 +137,8 @@ export class DictationParseService {
         buildDictationRequest({
           text: request.text,
           dictatedAt,
-          shops: names.shops.map((shop) => shop.name),
+          // Die 60 zuletzt benutzten Orte, Online-Orte mit «(online)» (Paket D1).
+          shops: names.recentShops.map(contextPlaceName),
           tags: names.tags.map((tag) => tag.name),
           model: this.config.dictation.model,
         }),
@@ -244,7 +249,7 @@ export class DictationParseService {
     })
   }
 
-  /** Läden (nicht gelöscht) und Tags des Mandanten, nach Name. */
+  /** Orte (nicht gelöscht; alle und die zuletzt benutzten) und Tags des Mandanten, nach Name. */
   private contextNames(workspaceId: string): Promise<DictationContextNames> {
     return loadContextNames(this.dataSource, workspaceId)
   }

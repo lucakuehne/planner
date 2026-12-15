@@ -211,6 +211,8 @@ export function taskFormToDraft(
     fromDate: day(form.earliestStartAt),
     dueDate: day(form.latestEndAt),
     estimatedMinutes,
+    // Die Orte bearbeitet die Karte selbst (Paket D1); der Dialog lässt sie stehen.
+    places: previous.places,
     tagIds: [...form.tagIds],
   }
   return finish(
@@ -243,6 +245,8 @@ export interface EventDraftForm {
    */
   endDay: string
   location: string
+  /** Der Ort aus der Liste zu `location` (Paket D1); `null` = freier Ort. */
+  placeId: string | null
   busy: boolean
   descriptionMd: string
   tagIds: string[]
@@ -270,6 +274,7 @@ export function eventDraftToForm(draft: DictationEventDraft): EventDraftForm {
     startTime: draft.startTime ?? '',
     endTime: draft.endTime ?? '',
     location: draft.location ?? '',
+    placeId: draft.placeId,
     busy: draft.busy,
     descriptionMd: draft.description ?? '',
     tagIds: [...draft.tagIds],
@@ -322,6 +327,7 @@ export function eventFormToDraft(
     startTime,
     endTime,
     location: text(form.location),
+    placeId: text(form.location) === null ? null : form.placeId,
     description: text(form.descriptionMd),
     busy: form.busy,
     tagIds: [...form.tagIds],

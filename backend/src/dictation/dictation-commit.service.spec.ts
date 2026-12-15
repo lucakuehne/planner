@@ -320,6 +320,7 @@ const taskDraft: DictationCommittableDraft = {
   fromDate: null,
   dueDate: '2026-12-04',
   estimatedMinutes: null,
+  places: [],
   tagIds: [],
 }
 const itemDraft: DictationCommittableDraft = {
@@ -664,6 +665,7 @@ describe('DictationCommitService.commit: Vorprüfung der Änderungskarten', () =
     startTime: '14:00',
     endTime: '15:00',
     location: null,
+    placeId: null,
     status: 'PLANNED' as const,
     seriesId: null,
     deliveryWindow: false,

@@ -81,6 +81,8 @@ interface TaskRow {
   estimated_duration_minutes: number | null
   category: StatusCategory
   created_at: Date
+  places: Array<{ shopId: string; name: string }>
+  errand: boolean
 }
 
 interface ItemRow {
@@ -111,8 +113,21 @@ interface ShipmentRow {
   created_at: Date
 }
 
+/*
+ * Mögliche Orte (Paket D1) samt Orten im Papierkorb (E12); ein Gang ist eine
+ * Aufgabe mit Gang-Ort ausserhalb des Papierkorbs (dann gibt es keine
+ * möglichen Orte, sonst löst der Dienst ihn).
+ */
 const TASK_SELECT = `SELECT t.id, t.title, t.earliest_start_at, t.latest_end_at,
-         t.estimated_duration_minutes, s.category, t.created_at
+         t.estimated_duration_minutes, s.category, t.created_at,
+         COALESCE(
+           (SELECT json_agg(json_build_object('shopId', sp.id, 'name', sp.name)
+                            ORDER BY lower(sp.name), sp.id)
+              FROM task_places tp JOIN shops sp ON sp.id = tp.shop_id
+             WHERE tp.task_id = t.id),
+           '[]'::json) AS places,
+         EXISTS (SELECT 1 FROM shops sg
+                  WHERE sg.id = t.shop_id AND sg.deleted_at IS NULL) AS errand
     FROM tasks t JOIN statuses s ON s.id = t.status_id`
 
 const ITEM_SELECT = `SELECT pi.id, pi.name, pi.quantity, pi.needed_by::text AS needed_by,
@@ -140,6 +155,8 @@ function taskInput(row: TaskRow, today: PlainDate): TargetCandidateInput {
     latestEndAt: row.latest_end_at ? new Date(row.latest_end_at) : null,
     estimatedMinutes: row.estimated_duration_minutes,
     statusCategory: row.category,
+    places: row.places ?? [],
+    errand: row.errand === true,
   })
   return {
     entityKind: 'TASK',
@@ -151,7 +168,8 @@ function taskInput(row: TaskRow, today: PlainDate): TargetCandidateInput {
     snapshot,
     days: [snapshot.fromDate, snapshot.dueDate].filter((d): d is PlainDate => d !== null),
     startTime: null,
-    shops: [],
+    // «das Autowaschen in Hinwil»: die Orte helfen beim Finden.
+    shops: snapshot.places.map((place) => place.name),
     seriesId: null,
     startsAt: null,
     createdAt: toIso(row.created_at),
@@ -229,6 +247,7 @@ export function eventInput(event: EventDto, today: PlainDate): TargetCandidateIn
     startsAt,
     endsAt: new Date(event.endsAt),
     location: event.location,
+    placeId: event.placeId,
     status: event.status,
     seriesId: event.seriesId,
     deliveryWindow: event.shipmentId !== null,
@@ -253,7 +272,7 @@ export function eventInput(event: EventDto, today: PlainDate): TargetCandidateIn
     snapshot,
     days: touched,
     startTime: event.isAllDay ? null : localTimeOf(startsAt),
-    shops: [],
+    shops: event.location ? [event.location] : [],
     seriesId: event.seriesId,
     startsAt: event.startsAt,
     createdAt: toIso(event.createdAt),

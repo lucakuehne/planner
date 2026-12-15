@@ -40,6 +40,7 @@ function eventCandidate(
     startTime: '14:00',
     endTime: '15:00',
     location: null,
+    placeId: null,
     status: 'PLANNED',
     seriesId: extra.seriesId ?? null,
     deliveryWindow: false,

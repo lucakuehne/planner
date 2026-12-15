@@ -112,6 +112,57 @@ Fast jedes Paket hier stiesse sonst auf Konflikte.
 >   als vorhanden (E12); die Formularzeile folgt dabei dem Server.
 > - **Nachbesserung Ladenmodus:** «Aufgaben hier» zeigt in der Ortsangabe den aktuellen Ort zuerst
 >   («Ort B +2» statt «Ort A +2»; `placesInOrder`, `TaskRow` mit `currentPlaceId`).
+>
+> **Umsetzung D1 (15.12.2026):** Gebaut sind die Orte im Diktat (10.2). Wire-Schema: `shop` wird
+> die Textliste `places`, `targetShop` heisst `targetPlace`, neu die Textliste `removePlaces` (am
+> Ende, nach `shiftMinutes`); 26 statt 25 Eigenschaften, 2570 statt 2466 Zeichen, weiter 5 Objekte
+> und 52 Enum-Werte (Prüfsumme in `dictation-model-schema.spec.ts`). **Gegen die API noch nicht
+> gemessen.** Prompt: «Läden» heisst überall «Orte», eigener Abschnitt «Orte (places, location,
+> merchant, pickupPlace)», Beispiel 12 (zwei Orte, neuer Online-Ort, Ort hinzufügen und entfernen).
+> Abweichungen und Präzisierungen:
+>
+> - **Online-Orte ohne eigenes Feld:** Die KI hängt einem neuen Ort «(online)» an, wenn
+>   ausdrücklich online bestellt wird (Website, Onlineshop, «online») oder es offensichtlich ein
+>   Versandhändler ist; «bestellen» allein reicht nicht (`placeText`, `shopRef`). Die Ortsliste im
+>   Kontext markiert Online-Orte ebenso. Personen und private Orte («bei Mama») sind bei Aufgaben
+>   keine Orte. Der Bewerter der Messreihe zählt ein überzähliges «(online)» an einem neuen Ort als
+>   Fehler (d51, d52).
+>   Ein neuer Ort trägt dann `online: true` (Ortsbezug `NEW`, Request `{ newShop, online }`) und wird
+>   als `ONLINE` angelegt, nie als Abholort (E11). Ein bekannter Ort behält seine Art.
+> - **Kontext:** die 60 zuletzt benutzten Orte (angelegt, an einer Besorgung, Aufgabe, als Gang,
+>   Termin oder Sendung), nach Name; aufgelöst werden die gesagten Namen aber gegen **alle** Orte.
+>   Die Stichwörter des Mikrofon-Diktats nehmen dieselben 60.
+> - **Änderungswerte:** `shops` heisst «genannte Orte»: Besorgung ersetzt (wie bisher), Aufgabe fügt
+>   hinzu, Termin nimmt den ersten als Ort, wenn `location` fehlt. Neu `removePlaces` (Aufgabe,
+>   Besorgung; ein unbekannter Name trifft den einen Ort der Liste, der ihn enthält, «nicht in
+>   Uster» → «Waschanlage Uster») und `placeId` zu `location` (Termin). Neue Codes
+>   `PLACES_ERRAND` (Gang) und `PLACES_TOO_MANY` (> 10), neues Markenfeld `places`.
+> - **Aufgaben:** ein Ort in `location` (sollte die KI ihn dort nennen) wird nur dann ein möglicher
+>   Ort, wenn es ihn genau so gibt; sonst bleibt er die Zeile «Ort: …» der Beschreibung (kein
+>   Wegwerf-Ort). Diktierte Aufgaben sind nie Gänge. «Details …» lässt die Orte unverändert; sie
+>   werden in der Karte bearbeitet (`DictationPlacesField` um `PlacePicker`).
+> - **Termine:** verknüpft wird nur ein **genauer** Name (Gross/Klein, Leerraum, «ä» = «ae» egal),
+>   beim Aufteilen, beim Neuprüfen auf dem Gerät, beim Bearbeiten und beim Übernehmen (dort auch,
+>   wenn die Karte keinen Ort verknüpft hatte); ein gelöschter Ort wird gelöst, sein Name bleibt
+>   frei. Karte und Dialog aus dem Diktat nutzen `PlaceCombo`. Eine Änderung, deren neuer Ort
+>   inzwischen im Papierkorb liegt, setzt seinen Namen als freien Ort; nennt die KI den Ort nur in
+>   `places`, übernimmt der Server den Namen aus der Liste (auch für «nachher» beim Rückgängig).
+> - **Besorgungen in der Prüfliste:** Hauptort und jeder weitere Ort je als eigene Wahl; «entfernen»
+>   nimmt nur diesen Ort weg.
+> - **Rückgängig:** Aufgaben über `places` im Schnappschuss (Orte im Papierkorb, die die Aufgabe
+>   noch trägt, bleiben erlaubt; ein entfernter Ort im Papierkorb → «inzwischen geändert»), Termine
+>   mit `placeId` (ein alter Ort im Papierkorb wird freier Text). Ältere Angaben ohne `placeId`
+>   stellen nur den Text her.
+> - **Altbestand:** `storedModelEntrySchema` liest `shop`/`targetShop` als `places`/`targetPlace`;
+>   Karten und Schnappschüsse ohne `places`, `placeId`, `errand`, `removePlaces` bekommen Vorgaben.
+>   Eine ältere Änderungskarte einer Aufgabe **mit** Orten kann beim Neuprüfen gelb «inzwischen
+>   geändert» zeigen (ihr «vorher» kannte die Orte nicht); bis 24 Stunden bzw. 7 Tage.
+> - **Messreihe:** Datensatz Version 5 mit 50 Fällen (d45 bis d50: Aufgabe an zwei Orten, Termin am
+>   bekannten bzw. freien Ort, Besorgungen online, Ort hinzufügen, Ort entfernen), Kontext mit
+>   Online-Orten; der Bewerter vergleicht Ortslisten. Live-Lauf steht aus (nur mit Ja).
+> - **Offen:** Der Hinweis «Reihenfolge bitte in der Liste ändern» fehlt (das Schema hat dafür kein
+>   Feld, und ein eigenes wäre neu zu messen); «ganz nach oben» landet wie bisher in der Notiz bzw.
+>   wird übergangen.
 
 Aufbau wie bei den anderen Entwürfen: Zuerst kommt, wie es sich für dich anfühlt. Danach folgen
 Entscheide und Begriffe. Das Technische steht gesammelt am Schluss, zuletzt die offenen Entscheide.

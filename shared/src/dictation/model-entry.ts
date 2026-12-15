@@ -26,7 +26,7 @@ import { z } from 'zod'
 /**
  * `CHANGE`: ein Änderungswunsch an etwas Bestehendem («verschieb den Zahnarzt
  * auf Freitag»). Die KI beschreibt nur, welcher Eintrag gemeint ist
- * (`targetKind`, `targetTitle`, `targetDate`, `targetTime`, `targetShop`) und
+ * (`targetKind`, `targetTitle`, `targetDate`, `targetTime`, `targetPlace`) und
  * was sich ändert (`changeOp`, neue Werte in den gewohnten Feldern); den
  * Eintrag sucht der Server (`docs/spec-diktat-aendern.md`, löst Entscheid 23
  * ab).
@@ -148,7 +148,8 @@ export const DICTATION_UNSURE_FIELDS = [
   'showAsFree',
   'location',
   'quantity',
-  'shop',
+  'places',
+  'removePlaces',
   'shipmentType',
   'merchant',
   'pickupPlace',
@@ -216,8 +217,15 @@ export const dictationModelEntrySchema = z.strictObject({
   // Besorgen
   /** Menge wie gesagt, etwa «2 Liter», «6 Stück». */
   quantity: z.string(),
-  /** Laden, nur für Dinge im selben Satzteil. */
-  shop: z.string(),
+  /**
+   * Orte (bisher ein Laden `shop`, Paket D1 des Entwurfs Orte): Aufgaben
+   * mögliche Orte, auch mehrere; Besorgungen ihre Orte (der erste ist der
+   * Hauptort); bei Änderungen die neuen Orte. Ein angehängtes «(online)»
+   * kennzeichnet einen Online-Ort. Mit Vorgabe für ältere gespeicherte Formen.
+   */
+  places: z.array(z.string()).default([]),
+  /** Nur bei CHANGE: Orte, die eine Aufgabe bzw. Besorgung nicht mehr hat. */
+  removePlaces: z.array(z.string()).default([]),
   neededBy: dateField,
 
   // Sendung
@@ -239,8 +247,8 @@ export const dictationModelEntrySchema = z.strictObject({
   targetKind: z.enum(DICTATION_TARGET_KINDS_MODEL).default('NONE'),
   /** Stichworte zum bestehenden Eintrag, in den Worten des Diktats. */
   targetTitle: z.string().default(''),
-  /** Laden bzw. Händler, mit dem der bestehende Eintrag beschrieben wird. */
-  targetShop: z.string().default(''),
+  /** Ort bzw. Händler, mit dem der bestehende Eintrag beschrieben wird (bisher `targetShop`). */
+  targetPlace: z.string().default(''),
   /** Relative Verschiebung in Minuten («eine Stunde später» 60), sonst 0. */
   shiftMinutes: z.number().int().default(0),
   targetDate: dateField.default({ ...EMPTY_MODEL_DATE }),
@@ -259,16 +267,26 @@ export type DictationModelEntryInput = z.input<typeof dictationModelEntrySchema>
  * R1a) trug jeder Eintrag `priority`, und `unsure` konnte `priority`
  * nennen. Die strenge Form lehnte beides ab, und ein ganzes gespeichertes
  * Ergebnis gälte als verloren. Hier fällt beides vor der Prüfung weg.
+ *
+ * Vor den Orten im Diktat (Paket D1) hiess `places` noch `shop` (ein Text)
+ * und `targetPlace` noch `targetShop`: Sie werden hier umbenannt
+ * (`shop: 'Coop'` → `places: ['Coop']`), auch in `unsure`.
  * Entfernen im Aufräumpaket A1.
  */
 export const storedModelEntrySchema = z.preprocess(withoutLegacyFields, dictationModelEntrySchema)
 
 function withoutLegacyFields(value: unknown): unknown {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return value
-  const { priority: _priority, ...rest } = value as Record<string, unknown>
+  const { priority: _priority, shop, targetShop, ...rest } = value as Record<string, unknown>
   void _priority
+  if (!('places' in rest) && typeof shop === 'string') {
+    rest.places = shop.trim() === '' ? [] : [shop]
+  }
+  if (!('targetPlace' in rest) && typeof targetShop === 'string') rest.targetPlace = targetShop
   if (Array.isArray(rest.unsure)) {
-    rest.unsure = rest.unsure.filter((field) => field !== 'priority')
+    rest.unsure = rest.unsure
+      .filter((field) => field !== 'priority')
+      .map((field) => (field === 'shop' ? 'places' : field))
   }
   return rest
 }

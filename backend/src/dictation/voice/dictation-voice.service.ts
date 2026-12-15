@@ -134,7 +134,7 @@ export class DictationVoiceService {
     try {
       const names = await loadContextNames(this.dataSource, scope.workspaceId)
       const keyterms = selectKeyterms({
-        shops: names.shops.map((shop) => shop.name),
+        shops: names.recentShops.map((shop) => shop.name),
         tags: names.tags.map((tag) => tag.name),
       })
       const token = await this.client.grant()

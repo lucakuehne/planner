@@ -9,8 +9,10 @@ import {
   type DictationTaskDraft,
   type ShopDto,
 } from '@planner/shared'
-import { computed, useId } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
+import PlaceCombo from '@/components/place/PlaceCombo.vue'
 import Button from '@/components/ui/Button.vue'
+import DictationPlacesField from './DictationPlacesField.vue'
 import { injectDictation } from '@/composables/useDictation'
 import type { DictationCard } from '@/lib/dictation-drafts'
 
@@ -75,6 +77,36 @@ function editTitle(event: Event): void {
   }
 }
 
+// ── Ort eines Termins ────────────────────────────────────────────────────────
+
+/*
+ * Das Feld führt Text und Verknüpfung lokal; in die Karte geht der Ort erst,
+ * wenn ein Ort gewählt wird oder das Feld den Fokus verliert (nicht bei jedem
+ * Tastendruck, wie die übrigen Felder mit `change`).
+ */
+const placeText = ref('')
+const placeLink = ref<string | null>(null)
+watch(
+  () => (draft.value.kind === 'EVENT' ? [draft.value.location, draft.value.placeId] : null),
+  (value) => {
+    if (!value) return
+    placeText.value = value[0] ?? ''
+    placeLink.value = value[1] ?? null
+  },
+  { immediate: true },
+)
+watch(placeLink, (id, before) => {
+  if (id !== null && id !== before) commitPlace()
+})
+
+function commitPlace(): void {
+  if (draft.value.kind !== 'EVENT') return
+  const location = placeText.value.trim() || null
+  const placeId = location === null ? null : placeLink.value
+  if (location === draft.value.location && placeId === draft.value.placeId) return
+  editEvent({ location, placeId })
+}
+
 function toggleAllDay(event: Event): void {
   const allDay = (event.target as HTMLInputElement).checked
   editEvent(allDay ? { allDay, startTime: null, endTime: null } : { allDay })
@@ -112,7 +144,10 @@ function shopOptions(
   const options: Array<{ value: string; label: string; disabled?: boolean }> = [
     { value: '', label: 'ohne Ort' },
   ]
-  if (ref?.kind === 'NEW') options.push({ value: 'new', label: `${ref.newShop} · neuer Ort` })
+  if (ref?.kind === 'NEW') {
+    const word = ref.online ? 'neuer Online-Ort' : 'neuer Ort'
+    options.push({ value: 'new', label: `${ref.newShop} · ${word}` })
+  }
   if (ref?.kind === 'AMBIGUOUS') {
     options.push({ value: 'ambiguous', label: `«${ref.query}»: Ort wählen`, disabled: true })
     for (const shopId of ref.shopIds) {
@@ -132,11 +167,14 @@ function shopOptions(
   return options
 }
 
-function editItemShop(event: Event): void {
+/** Ein Ort einer Besorgung (der erste ist der Hauptort); «ohne Ort» entfernt ihn. */
+function editItemShop(index: number, event: Event): void {
   if (draft.value.kind !== 'ITEM') return
-  const [first = null, ...rest] = draft.value.shops
-  const next = refFromValue(valueOf(event), first)
-  editItem({ shops: next ? [next, ...rest] : rest })
+  const shops = [...draft.value.shops]
+  const next = refFromValue(valueOf(event), shops[index] ?? null)
+  if (next) shops[index] = next
+  else shops.splice(index, 1)
+  editItem({ shops })
 }
 
 function editShipmentShop(field: 'merchant' | 'pickupPlace', event: Event): void {
@@ -198,28 +236,40 @@ const shipmentDateField = computed(() => {
     </div>
 
     <!-- Aufgabe -->
-    <div v-if="draft.kind === 'TASK'" class="grid grid-cols-2 gap-2">
-      <div class="min-w-0 space-y-1">
-        <label :for="fieldId('from')" class="text-xs text-muted-foreground">ab</label>
-        <input
-          :id="fieldId('from')"
-          type="date"
-          :value="draft.fromDate ?? ''"
-          :class="INPUT"
-          @change="editTask({ fromDate: dateOrNull($event) })"
-        />
+    <template v-if="draft.kind === 'TASK'">
+      <div class="grid grid-cols-2 gap-2">
+        <div class="min-w-0 space-y-1">
+          <label :for="fieldId('from')" class="text-xs text-muted-foreground">ab</label>
+          <input
+            :id="fieldId('from')"
+            type="date"
+            :value="draft.fromDate ?? ''"
+            :class="INPUT"
+            @change="editTask({ fromDate: dateOrNull($event) })"
+          />
+        </div>
+        <div class="min-w-0 space-y-1">
+          <label :for="fieldId('due')" class="text-xs text-muted-foreground">bis</label>
+          <input
+            :id="fieldId('due')"
+            type="date"
+            :value="draft.dueDate ?? ''"
+            :class="INPUT"
+            @change="editTask({ dueDate: dateOrNull($event) })"
+          />
+        </div>
       </div>
       <div class="min-w-0 space-y-1">
-        <label :for="fieldId('due')" class="text-xs text-muted-foreground">bis</label>
-        <input
-          :id="fieldId('due')"
-          type="date"
-          :value="draft.dueDate ?? ''"
-          :class="INPUT"
-          @change="editTask({ dueDate: dateOrNull($event) })"
+        <span :id="fieldId('places-label')" class="text-xs text-muted-foreground"> Orte </span>
+        <DictationPlacesField
+          :id="fieldId('places')"
+          :model-value="draft.places"
+          :shops="shops"
+          :aria-labelledby="fieldId('places-label')"
+          @update:model-value="editTask({ places: $event })"
         />
       </div>
-    </div>
+    </template>
 
     <!-- Termin -->
     <template v-else-if="draft.kind === 'EVENT'">
@@ -273,14 +323,14 @@ const shipmentDateField = computed(() => {
           </div>
         </template>
       </div>
-      <div class="min-w-0 space-y-1">
+      <!-- Ort aus der Liste oder freier Text in einem Feld (Paket D1). -->
+      <div class="min-w-0 space-y-1" @focusout="commitPlace">
         <label :for="fieldId('location')" class="text-xs text-muted-foreground">Ort</label>
-        <input
+        <PlaceCombo
           :id="fieldId('location')"
-          :value="draft.location ?? ''"
-          :class="INPUT"
-          maxlength="500"
-          @change="editEvent({ location: textOrNull($event) })"
+          v-model:location="placeText"
+          v-model:place-id="placeLink"
+          placeholder="Ort aus der Liste oder z.B. bei Anna"
         />
       </div>
     </template>
@@ -312,12 +362,14 @@ const shipmentDateField = computed(() => {
         </div>
       </div>
       <div class="min-w-0 space-y-1">
-        <label :for="fieldId('shop')" class="text-xs text-muted-foreground">Ort</label>
+        <label :for="fieldId('shop')" class="text-xs text-muted-foreground">
+          {{ draft.shops.length > 1 ? 'Hauptort' : 'Ort' }}
+        </label>
         <select
           :id="fieldId('shop')"
           :value="shopValue(draft.shops[0] ?? null)"
           :class="INPUT"
-          @change="editItemShop"
+          @change="editItemShop(0, $event)"
         >
           <option
             v-for="option in shopOptions(draft.shops[0] ?? null)"
@@ -328,9 +380,31 @@ const shipmentDateField = computed(() => {
             {{ option.label }}
           </option>
         </select>
-        <p v-if="draft.shops.length > 1" class="text-xs text-muted-foreground">
-          Weitere Orte in den Details.
-        </p>
+      </div>
+      <!-- Weitere Orte (Paket D1): je eine Wahl, «ohne Ort» entfernt den Ort. -->
+      <div
+        v-for="(extra, index) in draft.shops.slice(1)"
+        :key="`shop-${index + 1}`"
+        class="min-w-0 space-y-1"
+      >
+        <label :for="fieldId(`shop-${index + 1}`)" class="text-xs text-muted-foreground">
+          Weiterer Ort
+        </label>
+        <select
+          :id="fieldId(`shop-${index + 1}`)"
+          :value="shopValue(extra)"
+          :class="INPUT"
+          @change="editItemShop(index + 1, $event)"
+        >
+          <option
+            v-for="option in shopOptions(extra)"
+            :key="option.value"
+            :value="option.value"
+            :disabled="option.disabled"
+          >
+            {{ option.value === '' ? 'entfernen' : option.label }}
+          </option>
+        </select>
       </div>
     </template>
 

@@ -1,5 +1,19 @@
 # Spezifikation: Bestehendes per Diktat ändern; Erfassen ohne Kurzschrift
 
+> **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, D1):** Orte lassen sich
+> per Diktat ändern. Bei **Aufgaben** kommen genannte Orte dazu («geht auch bei …»), `removePlaces`
+> nimmt Orte weg («nicht mehr bei …»; auch über einen Teil des Namens, wenn genau ein Ort passt);
+> die Karte zeigt «Orte: vorher → nachher» und bearbeitet sie mit der Ortsauswahl. Ein Gang
+> (Gang-Ort) bekommt keine Orte (rot «Ein Einkaufsgang hat genau einen Ort»), mehr als 10 Orte
+> sind rot. Bei **Besorgungen** ersetzen genannte Orte die Liste wie bisher, `removePlaces` nimmt
+> einen Ort weg. Bei **Terminen** setzt `location` den Ort; ein genau so geschriebener Ort der
+> Liste wird verknüpft (`placeId`), sonst ist er frei. Der Schnappschuss «vorher» trägt bei
+> Aufgaben `places` und `errand`, bei Terminen `placeId`; **Rückgängig** stellt die Orte einer
+> Aufgabe und Ort samt Verknüpfung eines Termins wieder her (liegt der alte Ort inzwischen im
+> Papierkorb, bleibt sein Name als freier Ort; ein entfernter Ort im Papierkorb ergibt
+> «inzwischen geändert»). Ältere Karten und Rückgängig-Angaben ohne diese Felder bleiben lesbar
+> (dann nur der Text). Die Suche zieht die Orte einer Aufgabe und den Ort eines Termins mit heran.
+
 > **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, R1a):** Aufgaben haben
 > keine Priorität mehr; die eigene Reihenfolge der Aufgabenliste sagt, was wichtiger ist.
 > «Priorität» ist kein änderbares Feld mehr (`change.ts`, `target-snapshot.ts`, Ziele, Karte

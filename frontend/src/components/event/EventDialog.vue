@@ -328,7 +328,6 @@ watch(
         status: 'PLANNED',
         blocksCapacity: false,
         reminderOffsets: [],
-        placeId: null,
         ...eventDraftToForm(draft),
       }
       recurrence.value = null
@@ -691,15 +690,9 @@ async function save(scope: SeriesEditScope): Promise<void> {
         />
 
         <FormField id="location" label="Ort" :error="fieldErrors.location">
-          <Input
-            v-if="draftMode"
-            id="location"
-            v-model="form.location"
-            placeholder="z.B. Coiffeur Meier, Bern"
-          />
-          <!-- Liste und freier Text in einem Feld (Entwurf Orte, 7.7). -->
+          <!-- Liste und freier Text in einem Feld (Entwurf Orte, 7.7), auch für
+               Karten aus dem Diktat (Paket D1). -->
           <PlaceCombo
-            v-else
             id="location"
             v-model:location="form.location"
             v-model:place-id="form.placeId"

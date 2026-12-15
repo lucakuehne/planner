@@ -25,6 +25,7 @@ function task(extra: Partial<DictationTaskDraft> = {}): DictationTaskDraft {
     fromDate: null,
     dueDate: '2026-12-04',
     estimatedMinutes: null,
+    places: [],
     tagIds: [],
     ...extra,
   }
@@ -40,6 +41,7 @@ function event(extra: Partial<DictationEventDraft> = {}): DictationEventDraft {
     startTime: '14:30',
     endTime: '15:30',
     location: 'Bern',
+    placeId: null,
     description: null,
     busy: true,
     tagIds: ['tag-familie'],

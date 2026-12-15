@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import {
   DICTATION_DATE_FIELDS,
   DICTATION_TIME_FIELDS,
-  dictationModelEntrySchema,
+  storedModelEntrySchema,
   type DictationEventDraft,
   type DictationItemDraft,
   type DictationModelEntry,
@@ -75,7 +75,11 @@ interface DatasetFile {
 let run: RunFile | null = null
 let dataset: DatasetFile | null = null
 
-/** Liest gespeicherte Einträge über die flache Form (ältere ohne Änderungsfelder bekommen Platzhalter). */
+/**
+ * Liest gespeicherte Einträge über die flache Form, wie gespeicherte Ergebnisse
+ * gelesen werden (ältere ohne Änderungsfelder bekommen Platzhalter, `shop` wird
+ * `places`, `targetShop` wird `targetPlace`).
+ */
 function readRunFile(file: string): RunFile {
   const raw = JSON.parse(readFileSync(file, 'utf8')) as RunFile
   return {
@@ -83,7 +87,7 @@ function readRunFile(file: string): RunFile {
     cases: raw.cases.map((c) => ({
       ...c,
       output: c.output
-        ? { entries: c.output.entries.map((e) => dictationModelEntrySchema.parse(e)) }
+        ? { entries: c.output.entries.map((e) => storedModelEntrySchema.parse(e)) }
         : null,
     })),
   }
@@ -144,7 +148,7 @@ export function flatToWire(entry: DictationModelEntry): DictationWireEntry {
     showAsFree: entry.showAsFree,
     location: entry.location,
     quantity: entry.quantity,
-    shop: entry.shop,
+    places: entry.places,
     shipmentType: entry.shipmentType,
     merchant: entry.merchant,
     pickupPlace: entry.pickupPlace,
@@ -152,8 +156,9 @@ export function flatToWire(entry: DictationModelEntry): DictationWireEntry {
     changeOp: entry.changeOp,
     targetKind: entry.targetKind,
     targetTitle: entry.targetTitle,
-    targetShop: entry.targetShop,
+    targetPlace: entry.targetPlace,
     shiftMinutes: entry.shiftMinutes,
+    removePlaces: entry.removePlaces,
   }
 }
 
@@ -272,6 +277,7 @@ export function taskDraft(over: Partial<DictationTaskDraft> = {}): DictationTask
     fromDate: null,
     dueDate: null,
     estimatedMinutes: null,
+    places: [],
     tagIds: [],
     ...over,
   }
@@ -288,6 +294,7 @@ export function eventDraft(over: Partial<DictationEventDraft> = {}): DictationEv
     startTime: '14:30',
     endTime: '15:30',
     location: null,
+    placeId: null,
     description: null,
     busy: true,
     tagIds: [],

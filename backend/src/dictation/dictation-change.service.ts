@@ -294,7 +294,27 @@ export class DictationChangeService {
           return {}
         }
         if (action.op !== 'UPDATE') return {}
-        const update: Record<string, unknown> = { ...action.update }
+        const { places, ...rest } = action.update
+        const update: Record<string, unknown> = { ...rest }
+        if (places !== undefined) {
+          // Mögliche Orte nachher (Paket D1): bestehende, neue legt der Commit an.
+          // Orte, die die Aufgabe schon trägt, bleiben auch aus dem Papierkorb
+          // erlaubt (E12) — die Prüfung macht `TasksService` (`usablePlaceIds`).
+          const current = await db.query<Array<{ shop_id: string }>>(
+            `SELECT shop_id FROM task_places WHERE task_id = $1`,
+            [key],
+          )
+          const kept = new Set(current.map((row) => row.shop_id.toLowerCase()))
+          const ids: string[] = []
+          for (const input of places) {
+            const id =
+              'shopId' in input && kept.has(input.shopId.toLowerCase())
+                ? input.shopId
+                : await resolveShop(input, 'places')
+            if (!ids.includes(id)) ids.push(id)
+          }
+          update.placeIds = ids
+        }
         if (action.noteAppend) {
           const rows = await db.query<Array<{ description_md: string | null }>>(
             `SELECT description_md FROM tasks WHERE id = $1`,
@@ -333,6 +353,31 @@ export class DictationChangeService {
         }
         if (action.op !== 'UPDATE') return {}
         const update: Record<string, unknown> = { ...action.update }
+        const placeBefore = now.kind === 'EVENT' ? (now.placeId ?? null) : null
+        if (typeof update.placeId === 'string' && update.placeId !== placeBefore) {
+          /*
+           * Neu verknüpfter Ort (Paket D1): liegt er inzwischen im Papierkorb,
+           * bleibt sein Name als freier Ort (wie beim Anlegen); sonst trägt
+           * `location` seinen Namen. «Nachher» für Rückgängig entsprechend,
+           * denn Termine werden nach dem Ändern nicht neu gelesen.
+           */
+          const rows = /^[0-9a-f-]{36}$/i.test(update.placeId)
+            ? await db.query<Array<{ name: string }>>(
+                `SELECT name FROM shops WHERE id = $1 AND deleted_at IS NULL`,
+                [update.placeId],
+              )
+            : []
+          const place = rows[0]
+          if (place) update.location = place.name
+          else update.placeId = null
+          if (undo.after?.kind === 'EVENT') {
+            undo.after = {
+              ...undo.after,
+              placeId: update.placeId as string | null,
+              location: place ? place.name : undo.after.location,
+            }
+          }
+        }
         if (action.noteAppend) {
           const event = await this.events.get(ctx, key)
           update.descriptionMd = appendNote(event.descriptionMd, action.noteAppend)
@@ -695,12 +740,20 @@ export class DictationChangeService {
     switch (action.kind) {
       case 'TASK':
         if (restoredNote !== undefined) update.descriptionMd = restoredNote
+        if (update.places !== undefined) {
+          update.placeIds = await this.revertPlaceIds(db, key, update.places, data.before.title)
+          delete update.places
+        }
         if (Object.keys(update).length > 0) {
           await this.tasks.updateWithin(ctx, wc, key, validated(updateTaskSchema, update))
         }
         break
       case 'EVENT':
         if (restoredNote !== undefined) update.descriptionMd = restoredNote
+        // Der Ort vorher liegt inzwischen im Papierkorb bzw. ist weg: sein Name bleibt als freier Ort.
+        if (typeof update.placeId === 'string' && !(await this.placeAlive(db, update.placeId))) {
+          update.placeId = null
+        }
         if (Object.keys(update).length > 0) {
           await this.events.updateOccurrenceWithin(
             ctx,
@@ -752,6 +805,42 @@ export class DictationChangeService {
       }
     }
     return 'UNDONE'
+  }
+
+  /**
+   * Die möglichen Orte vorher (Rückgängig, Paket D1). Ein Ort, den die
+   * Änderung entfernt hat und der seither im Papierkorb liegt bzw. weg ist,
+   * liesse sich nicht wieder verknüpfen: dann «inzwischen geändert». Orte, die
+   * die Aufgabe noch trägt, bleiben auch aus dem Papierkorb erlaubt (E12).
+   */
+  private async revertPlaceIds(
+    db: Pick<EntityManager, 'query'>,
+    taskId: string,
+    places: unknown,
+    title: string,
+  ): Promise<string[]> {
+    const wanted = (Array.isArray(places) ? places : [])
+      .map((input: DictationChangeShopInput) => ('shopId' in input ? input.shopId : null))
+      .filter((id): id is string => id !== null)
+    if (wanted.length === 0) return []
+    const usable = await db.query<Array<{ id: string }>>(
+      `SELECT s.id FROM shops s
+        WHERE s.id = ANY($1::uuid[])
+          AND (s.deleted_at IS NULL
+               OR EXISTS (SELECT 1 FROM task_places tp WHERE tp.task_id = $2 AND tp.shop_id = s.id))`,
+      [wanted, taskId],
+    )
+    if (usable.length !== new Set(wanted).size) throw new UndoConflict(title)
+    return wanted
+  }
+
+  private async placeAlive(db: Pick<EntityManager, 'query'>, id: string): Promise<boolean> {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return false
+    const rows = await db.query<Array<{ id: string }>>(
+      `SELECT id FROM shops WHERE id = $1 AND deleted_at IS NULL`,
+      [id],
+    )
+    return rows.length > 0
   }
 
   private async noteOf(

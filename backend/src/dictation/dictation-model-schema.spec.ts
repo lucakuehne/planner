@@ -37,6 +37,17 @@ const SCHEMA_OHNE_PRIORITAET_SHA256 =
   '8233e14b74552223c16e362d64f6c3d68560c6445b13afd718b845cf4cc5a259'
 const SCHEMA_OHNE_PRIORITAET_LENGTH = 2466
 
+/**
+ * Orte im Diktat (Paket D1, Entwurf Orte 10.2): `shop` wird die Textliste
+ * `places`, `targetShop` heisst `targetPlace`, neu die Textliste
+ * `removePlaces`. 26 Eigenschaften je Eintrag, weiter 5 Objekte und
+ * 52 Enum-Werte, 104 Zeichen mehr als ohne Priorität. Listen von Texten gab es
+ * schon (`tags`, `unsure`); kein neues Objekt. **Noch nicht gegen die API
+ * gemessen; die Messreihe läuft nach Ja des Nutzers.**
+ */
+const SCHEMA_ORTE_SHA256 = 'a40eac9d16a1889245ed34825c38632731429bab343904e218098b9aa82f579d'
+const SCHEMA_ORTE_LENGTH = 2570
+
 type Node = Record<string, unknown>
 
 /** Alle Teilschemas mit ihrem Pfad. */
@@ -73,7 +84,7 @@ const sampleEntry: DictationModelEntry = {
   showAsFree: false,
   location: '',
   quantity: '',
-  shop: '',
+  places: [],
   neededBy: NONE_DATE,
   shipmentType: 'NONE',
   merchant: '',
@@ -85,8 +96,9 @@ const sampleEntry: DictationModelEntry = {
   changeOp: 'NONE',
   targetKind: 'NONE',
   targetTitle: '',
-  targetShop: '',
+  targetPlace: '',
   shiftMinutes: 0,
+  removePlaces: [],
   targetDate: NONE_DATE,
   targetTime: NONE_TIME,
 }
@@ -108,7 +120,7 @@ const sampleWire: DictationWireEntry = {
   showAsFree: false,
   location: '',
   quantity: '',
-  shop: '',
+  places: [],
   shipmentType: 'NONE',
   merchant: '',
   pickupPlace: '',
@@ -116,8 +128,9 @@ const sampleWire: DictationWireEntry = {
   changeOp: 'NONE',
   targetKind: 'NONE',
   targetTitle: '',
-  targetShop: '',
+  targetPlace: '',
   shiftMinutes: 0,
+  removePlaces: [],
 }
 
 describe('dictationJsonSchema', () => {
@@ -166,20 +179,28 @@ describe('dictationJsonSchema', () => {
   it('beschreibt die Wire-Form (Daten und Uhrzeiten als Listen)', () => {
     const entry = (schema.properties as Record<string, Node>).entries!.items as Node
     expect(Object.keys(entry.properties as Node).sort()).toEqual(Object.keys(sampleWire).sort())
-    expect(Object.keys(entry.properties as Node)).toHaveLength(25)
+    expect(Object.keys(entry.properties as Node)).toHaveLength(26)
     expect(entry.properties).not.toHaveProperty('priority')
   })
 
-  it('Änderungen: nur Skalare am Ende, bisheriges Datum und Uhrzeit in den Listen', () => {
+  it('Änderungen: Skalare und eine Textliste am Ende, bisheriges Datum und Uhrzeit in den Listen', () => {
     const entry = (schema.properties as Record<string, Node>).entries!.items as Node
     const keys = Object.keys(entry.properties as Node)
-    expect(keys.slice(-5)).toEqual([
+    expect(keys.slice(-6)).toEqual([
       'changeOp',
       'targetKind',
       'targetTitle',
-      'targetShop',
+      'targetPlace',
       'shiftMinutes',
+      'removePlaces',
     ])
+    const props = entry.properties as Record<string, Node>
+    // Orte als Liste von Texten (wie tags und unsure), kein neues Objekt.
+    for (const key of ['places', 'removePlaces', 'tags', 'unsure']) {
+      expect(props[key], key).toEqual({ type: 'array', items: { type: 'string' } })
+    }
+    expect(props).not.toHaveProperty('shop')
+    expect(props).not.toHaveProperty('targetShop')
     const text = JSON.stringify(schema)
     expect(text).toContain('"targetDate"')
     expect(text).toContain('"targetTime"')
@@ -195,18 +216,21 @@ describe('dictationJsonSchema', () => {
    * Schema `MESSREIHE_2026_12_02_*`. Die Erweiterung um Änderungen
    * (14.12.2026) ändert, was die KI bekommt: +343 Zeichen, keine neuen
    * Objekte. Der Wegfall der Priorität (R1a) nimmt wieder 87 Zeichen und
-   * 5 Enum-Werte weg. Beides noch nicht gegen die API gemessen; vor dem
+   * 5 Enum-Werte weg; die Orte (D1) bringen 104 Zeichen und eine Textliste
+   * dazu. Alles noch nicht gegen die API gemessen; vor dem
    * Produktivbetrieb Messreihe nach Ja des Nutzers. Ändert sich das Schema
    * erneut, gehört wieder eine Messung dazu, und erst danach eine neue
    * Prüfsumme.
    */
-  it('Schema an die KI ist bytegleich zum Stand ohne Priorität (ungemessen)', () => {
+  it('Schema an die KI ist bytegleich zum Stand mit Orten (ungemessen)', () => {
     const text = JSON.stringify(dictationJsonSchema())
-    expect(text).toHaveLength(SCHEMA_OHNE_PRIORITAET_LENGTH)
-    expect(createHash('sha256').update(text).digest('hex')).toBe(SCHEMA_OHNE_PRIORITAET_SHA256)
-    expect(SCHEMA_2026_12_14_LENGTH - text.length).toBe(87)
-    expect(text.length - MESSREIHE_2026_12_02_LENGTH).toBe(256)
-    expect(MESSREIHE_2026_12_02_SHA256).not.toBe(SCHEMA_OHNE_PRIORITAET_SHA256)
+    expect(text).toHaveLength(SCHEMA_ORTE_LENGTH)
+    expect(createHash('sha256').update(text).digest('hex')).toBe(SCHEMA_ORTE_SHA256)
+    expect(text.length - SCHEMA_OHNE_PRIORITAET_LENGTH).toBe(104)
+    expect(SCHEMA_2026_12_14_LENGTH - SCHEMA_OHNE_PRIORITAET_LENGTH).toBe(87)
+    expect(text.length - MESSREIHE_2026_12_02_LENGTH).toBe(360)
+    expect(SCHEMA_OHNE_PRIORITAET_SHA256).not.toBe(SCHEMA_ORTE_SHA256)
+    expect(MESSREIHE_2026_12_02_SHA256).not.toBe(SCHEMA_ORTE_SHA256)
   })
 })
 
@@ -256,7 +280,7 @@ describe('toFlatEntry: Änderungen', () => {
       changeOp: 'UPDATE',
       targetKind: 'EVENT',
       targetTitle: 'Physio',
-      targetShop: '',
+      targetPlace: '',
       shiftMinutes: 60,
       dates: [
         { field: 'targetDate', value: '2026-12-03', basis: 'WEEKDAY', weekday: 4, offset: 0 },
@@ -291,10 +315,11 @@ describe('dictationModelSchema', () => {
       changeOp: _a,
       targetKind: _b,
       targetTitle: _c,
-      targetShop: _d,
+      targetPlace: _d,
       shiftMinutes: _e,
       targetDate: _f,
       targetTime: _g,
+      removePlaces: _h,
       ...old
     } = sampleEntry
     const parsed = dictationModelSchema.parse({ entries: [old] })

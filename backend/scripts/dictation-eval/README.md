@@ -1,13 +1,13 @@
 # Messreihe Diktat-Erfassung: Datensatz
 
-`dataset.json` enthält 44 **erfundene** Diktate (Version 4; d31 bis d44 sind Änderungsfälle, siehe unten) für die Messreihe aus Paket 0 von `docs/entwurf-diktat.md` (Entscheid 22). Zu jedem Diktat steht das erwartete Ergebnis im **Modellschema** (Abschnitt «PROMPT UND MODELLSCHEMA»), nicht im Draft-Schema der App. Personen, Firmen und Sendungsnummern sind ausgedacht.
+`dataset.json` enthält 52 **erfundene** Diktate (Version 5; d31 bis d44 sind Änderungsfälle, d45 bis d52 Ortsfälle, siehe unten) für die Messreihe aus Paket 0 von `docs/entwurf-diktat.md` (Entscheid 22). Zu jedem Diktat steht das erwartete Ergebnis im **Modellschema** (Abschnitt «PROMPT UND MODELLSCHEMA»), nicht im Draft-Schema der App. Personen, Firmen und Sendungsnummern sind ausgedacht.
 
 Die Texte sind so geschrieben, wie das iPhone mit «Deutsch (Schweiz)» sie aufschreibt: mit Satzzeichen, Zahlen teils als Ziffern, vereinzelt mit Erkennungsfehlern («Rüben Lee», «Nasen Spray»).
 
 ## Fester Kontext (für alle Fälle)
 
 - Diktiert am `2026-12-02T09:15:00+01:00`, Mittwoch, Zone `Europe/Zurich`.
-- Läden: Coop, Migros, Coop City, Coop Bahnhof, Post Bahnhof, Galaxus, Zalando, Apotheke.
+- Orte: Coop, Migros, Coop City, Coop Bahnhof, Post Bahnhof, Galaxus, Zalando, Apotheke, Digitec, Physio Zentrum, Waschanlage Uster, Waschanlage Wetzikon. Online-Orte (`onlineShops`, im Kontext mit «(online)»): Galaxus, Zalando, Digitec.
 - Tags: Arbeit, Familie, Haus.
 
 Bestehende Einträge gibt es keine. Duplikate gegen den Planer prüft die App selbst, ohne KI; der Datensatz prüft nur, dass zweimal Genanntes zweimal erscheint (d16).
@@ -28,14 +28,15 @@ Pro erwartetem Eintrag: `kind` (TASK, EVENT, PURCHASE, SHIPMENT, UNKNOWN, CHANGE
 - **Uhrzeitfelder** `{ value: HH:MM, basis, basisAny? }`: Wert und Basis des Modells. Bei `BARE` ist `value` schon nach der Faustregel gerechnet («um drei» = 15:00, «um acht» = 08:00); eine Endzeit `BARE` ist die erste passende Uhrzeit nach dem Beginn.
 - **Feldalternativen:** Ein Schlüssel wie `onDate|dueDate` ist erfüllt, wenn eines der Felder passt (nur bei Aufgaben, deren Wortlaut «am» und «bis» offenlässt).
 - **Wertvergleiche:** einfacher Wert = gleich (Text ohne Gross/Klein und Rand-Leerzeichen); `{ any: [...] }`; `{ contains: [...] }`; `{ empty: true }` = Platzhalter; `{ nonEmpty: true }`; Liste = gleiche Menge.
-- **Läden** (`shop`, `merchant`, `pickupPlace`): Der Wert des Modells wird wie `resolveShopQuery` aufgelöst (exakter Name vor eindeutigem Präfix). «beim Coop» muss also «Coop» ergeben, nicht «Coop City» oder «Coop Bahnhof»; ein unbekannter Laden («Landi») bleibt als neuer Laden stehen.
+- **Orte** (`merchant`, `pickupPlace`, `targetPlace`, je Eintrag von `places` und `removePlaces`): Der Wert des Modells wird wie `resolveShopQuery` aufgelöst (exakter Name vor eindeutigem Präfix), der Zusatz «(online)» zählt dabei nicht. «beim Coop» muss also «Coop» ergeben, nicht «Coop City» oder «Coop Bahnhof»; ein unbekannter Ort («Landi») bleibt als neuer Ort stehen. Verlangt die Erwartung «(online)» («Interdiscount (online)»), muss das Modell den Ort so markieren.
+- **Ortslisten** (`places`, `removePlaces`): gleiche Anzahl, und jeder erwartete Ort entspricht einem gelieferten (Reihenfolge egal); ein einzelner Text heisst genau ein Ort. Läufe von vor Version 5 (`shop`, `targetShop`) liest der Bewerter als `places` bzw. `targetPlace`.
 - **Sendungsnummern** werden nur über Buchstaben und Ziffern verglichen («99 00 1234 5678» = «99.00.1234.5678»).
 - **`unsureAny`:** Mindestens einer dieser Feldnamen steht in `unsure` des Modells.
 - **Schreibung:** In keinem Textfeld darf ein Eszett stehen.
 
 ## Feldnamen
 
-Die Erwartungen benutzen die Namen des Modellschemas (`backend/src/dictation/dictation-model-schema.ts`): `startTime`, `endTime`, `durationMinutes` (bei Terminen die gesagte Dauer, bei Aufgaben die gesagte geschätzte), `allDay`, `showAsFree`, `location`, `tags`, `quantity` (Text wie gesagt, etwa «2 Liter»), `shop`, `note`, `recurrence` und die Sendungsfelder.
+Die Erwartungen benutzen die Namen des Modellschemas (`backend/src/dictation/dictation-model-schema.ts`): `startTime`, `endTime`, `durationMinutes` (bei Terminen die gesagte Dauer, bei Aufgaben die gesagte geschätzte), `allDay`, `showAsFree`, `location`, `tags`, `quantity` (Text wie gesagt, etwa «2 Liter»), `places` (Liste), `note`, `recurrence` und die Sendungsfelder.
 
 Einige Erwartungen sind kürzer geschrieben; der Bewerter bildet sie auf das Schema ab (`conventions.scorerAliases` in `dataset.json`):
 
@@ -50,9 +51,13 @@ Fehlt ein Feld im Schema ganz, ist das eine Lücke im Schema und kein Fehler des
 Seit 14.12.2026 kann das Diktat Bestehendes ändern (`docs/spec-diktat-aendern.md`). Die Fälle d31 bis d44 prüfen das (Schwerpunkte `aenderung verschieben`, `aenderung relativ`, `aenderung erledigt`, `aenderung loeschen`, `aenderung inhalt`, `abgrenzung neu/aenderung`, `korrektur in aenderung`); der Bewerter weist sie zusätzlich als eigene Zeile «Änderungen» aus.
 
 - Bei einer erwarteten Änderung (`kind` CHANGE) vergleicht `titleAny` mit **`targetTitle`** (Rückfall `title`); auch die Zuordnung der Einträge nutzt dann `targetTitle`.
-- Neue Feldnamen: `changeOp` (UPDATE, DONE, DELETE, NONE), `targetKind` (TASK, EVENT, PURCHASE, SHIPMENT, NONE), `targetShop` (wie die Läden über `resolveShopQuery`), `targetDate` (wie die Datumsfelder, Rolle «Anfang»), `targetTime` (wie die Uhrzeitfelder), `shiftMinutes` (Zahl, auch `{ any: [...] }`).
+- Neue Feldnamen: `changeOp` (UPDATE, DONE, DELETE, NONE), `targetKind` (TASK, EVENT, PURCHASE, SHIPMENT, NONE), `targetPlace` (bis Version 4 `targetShop`; wie die Orte über `resolveShopQuery`), `removePlaces` (Liste), `targetDate` (wie die Datumsfelder, Rolle «Anfang»), `targetTime` (wie die Uhrzeitfelder), `shiftMinutes` (Zahl, auch `{ any: [...] }`).
 - Die neuen Werte stehen in den gewohnten Feldern (`date`, `startTime`, `dueDate`, `quantity`, `location`, `sendBy` …).
 - Bewertet wurde bisher nur gegen von Hand geschriebene Antworten (`backend/test/fixtures/aenderungen-von-hand.json`); eine echte Messung der Änderungsfälle steht aus und braucht ein Ja des Nutzers.
+
+## Ortsfälle
+
+Seit 15.12.2026 kennt das Diktat Orte (Paket D1, `docs/entwurf-orte-reihenfolge-nachfragen.md`, 10.2). Die Fälle d45 bis d52 (Schwerpunkt `orte`) prüfen: Aufgabe an zwei Orten (`places` mit zwei Orten, `location` leer), Termin an einem bekannten Ort (`location` genau wie in der Liste, `places` leer), Termin an einem freien Ort («bei Anna»), Besorgungen bei einem bekannten und einem neuen Online-Ort, einen Ort einer Aufgabe hinzufügen und einen entfernen, «bestellen» bei einem neuen Ort vor Ort ohne «(online)» (d51) und eine Aufgabe bei einer Person ohne Ort (d52). Der Bewerter zählt ein «(online)» an einem neuen Ort, das die Erwartung nicht verlangt, als Fehler. Gemessen ist das noch nicht; ein Live-Lauf braucht ein Ja des Nutzers.
 
 ## Anleitung und Datensatz getrennt halten
 
@@ -61,7 +66,7 @@ Die Beispiele in der Anleitung (`DICTATION_SYSTEM_PROMPT`) zeigen dieselben Rege
 ## Lauf
 
 - Trockenlauf (Standard, kein Netzwerk): `pnpm --filter @planner/backend run eval:dictation`. Er zeigt auch die Grösse des Schemas an die KI (Zeichen, Eigenschaften je Eintrag, Objekte, Enum-Werte); die Grammatik von Structured Outputs wächst mit wiederholten Objekten.
-- Live, einmal und nur nach Freigabe: `--live` **und** `DICTATION_EVAL_CONFIRM=yes` aus der Shell. Der Schlüssel muss aus der `.env` kommen; steht `ANTHROPIC_API_KEY` schon in der Shell, verweigert das Skript den Live-Lauf.
+- Live, einmal und nur nach Freigabe: `--live` **und** `DICTATION_EVAL_CONFIRM=yes` aus der Shell. Der Schlüssel muss aus der `.env` kommen; steht `ANTHROPIC_API_KEY` schon in der Shell, verweigert das Skript den Live-Lauf. In PowerShell: `$env:DICTATION_EVAL_CONFIRM='yes'; pnpm --filter @planner/backend run eval:dictation -- --live; Remove-Item Env:DICTATION_EVAL_CONFIRM`.
 - Kostendeckel `--max-usd` (Standard 0.90, höchstens 0.95): Vor jedem Aufruf muss die bisherige Summe plus der Höchstwert dieses Aufrufs (Antwort bis `max_tokens`) unter dem Deckel liegen, sonst bricht der Lauf ab. Ein 400 bricht sofort ab, weil alle Fälle dieselbe Anfrageform haben.
 - Bewertung: `pnpm --filter @planner/backend run eval:dictation:score`. Sie zeigt auch die Denk-Tokens (`thinking_tokens`, Ø und max), als Grundlage für den Entscheid über `between_tools`.
 

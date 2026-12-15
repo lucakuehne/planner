@@ -11,6 +11,7 @@ const before: Extract<DictationTargetSnapshot, { kind: 'EVENT' }> = {
   startTime: '14:00',
   endTime: '15:00',
   location: null,
+  placeId: null,
   status: 'PLANNED',
   seriesId: null,
   deliveryWindow: false,
@@ -46,6 +47,8 @@ describe('undoDecision', () => {
       fromDate: null,
       dueDate: null,
       estimatedMinutes: null,
+      places: [],
+      errand: false,
       statusCategory: 'DONE',
     }
     expect(
@@ -66,6 +69,8 @@ describe('undoDecision', () => {
       fromDate: null,
       dueDate: '2026-12-31',
       estimatedMinutes: null,
+      places: [],
+      errand: false,
       statusCategory: 'OPEN',
     }
     const legacy = ['priority', 'title'] as unknown as TouchedField[]

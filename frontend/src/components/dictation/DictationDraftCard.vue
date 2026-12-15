@@ -82,6 +82,7 @@ const FIELD_WORDS: Record<DictationFlagField, string> = {
   quantity: 'Menge',
   neededBy: 'bis',
   shops: 'Ort',
+  places: 'Orte',
   shipmentType: 'Sendungsart',
   merchant: 'Händler',
   pickupPlace: 'Abholort',
@@ -114,12 +115,16 @@ const day = (date: PlainDate) => formatDictationDay(date, props.today)
 
 function shopLabel(ref: DictationShopRef): { label: string; tone?: 'new' } {
   switch (ref.kind) {
-    case 'MATCH':
-      return {
-        label: props.shops.find((shop) => shop.id === ref.shopId)?.name ?? 'Ort gelöscht',
-      }
+    case 'MATCH': {
+      const shop = props.shops.find((entry) => entry.id === ref.shopId)
+      if (!shop) return { label: 'Ort gelöscht' }
+      return { label: shop.kind === 'ONLINE' ? `${shop.name} · online` : shop.name }
+    }
     case 'NEW':
-      return { label: `${ref.newShop} · neuer Ort`, tone: 'new' }
+      return {
+        label: `${ref.newShop} · ${ref.online ? 'neuer Online-Ort' : 'neuer Ort'}`,
+        tone: 'new',
+      }
     case 'AMBIGUOUS':
       return { label: ref.query }
   }
@@ -148,6 +153,15 @@ function valueChips(): Chip[] {
         if (d.dueDate)
           push({ key: 'due', prefix: 'bis', label: day(d.dueDate), fields: ['dueDate'] })
       }
+      // Mögliche Orte (Paket D1): einer oder mehrere, kein Termin.
+      d.places.forEach((place, index) =>
+        push({
+          key: `place-${index}`,
+          prefix: index === 0 ? 'Ort' : 'oder',
+          ...shopLabel(place),
+          fields: index === 0 ? ['places'] : [],
+        }),
+      )
       if (d.estimatedMinutes) {
         push({
           key: 'duration',

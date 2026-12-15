@@ -122,7 +122,7 @@ export function wireEntry(partial: Partial<DictationWireEntry> = {}): DictationW
     showAsFree: false,
     location: '',
     quantity: '',
-    shop: '',
+    places: [],
     shipmentType: 'NONE',
     merchant: '',
     pickupPlace: '',
@@ -130,8 +130,9 @@ export function wireEntry(partial: Partial<DictationWireEntry> = {}): DictationW
     changeOp: 'NONE',
     targetKind: 'NONE',
     targetTitle: '',
-    targetShop: '',
+    targetPlace: '',
     shiftMinutes: 0,
+    removePlaces: [],
     ...partial,
   }
 }

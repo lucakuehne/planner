@@ -91,7 +91,8 @@ export const dictationWireEntrySchema = z.strictObject({
   showAsFree: z.boolean(),
   location: z.string(),
   quantity: z.string(),
-  shop: z.string(),
+  /* Orte als Liste (Paket D1, Entwurf Orte 10.2): Aufgabe mehrere, Besorgung Hauptort zuerst. */
+  places: z.array(z.string()),
   shipmentType: z.enum(DICTATION_SHIPMENT_TYPES),
   merchant: z.string(),
   pickupPlace: z.string(),
@@ -105,8 +106,10 @@ export const dictationWireEntrySchema = z.strictObject({
   changeOp: z.enum(DICTATION_CHANGE_OPS_MODEL),
   targetKind: z.enum(DICTATION_TARGET_KINDS_MODEL),
   targetTitle: z.string(),
-  targetShop: z.string(),
+  targetPlace: z.string(),
   shiftMinutes: z.number().int(),
+  /* Nur bei CHANGE: Orte, die wegfallen («nicht in Wetzikon»). */
+  removePlaces: z.array(z.string()),
 })
 export type DictationWireEntry = z.infer<typeof dictationWireEntrySchema>
 

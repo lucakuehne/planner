@@ -1,5 +1,11 @@
 # Spezifikation: Erfassen – ein Ort für Diktat und «+ Neu»
 
+> **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, D1):** In der
+> Diktat-Prüfliste haben Aufgaben-Karten das Feld **«Orte»** (dieselbe Ortsauswahl wie das
+> Formular, dazu gelbe Marken für Orte, die erst das Übernehmen anlegt, und eine Auswahl bei
+> mehrdeutigen); Termin-Karten und der Termin-Dialog aus dem Diktat haben das **Kombi-Feld «Ort»**
+> (Liste oder freier Text). «Details …» einer Aufgabe lässt die Orte unverändert.
+
 > **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, V1):** Beim Erfassen
 > erscheint nichts zu fehlenden Angaben. Erst das Formular eines **bestehenden** Eintrags (Aufgabe,
 > Termin, Besorgung) zeigt über «Beschreibung» bzw. unter den Orten die graue Zeile «Fehlt noch:

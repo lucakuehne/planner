@@ -46,7 +46,7 @@ const MILCH = modelEntry({
   title: 'Milch',
   fragment: 'zwei Liter Milch im Coop bis morgen',
   quantity: '2 l',
-  shop: 'Coop',
+  places: ['Coop'],
   note: 'laktosefrei',
   neededBy: said('2026-12-03', 'TODAY_OFFSET', { offset: 1 }),
 })
@@ -170,20 +170,23 @@ describe('convertDraft: Aufgabe', () => {
 })
 
 describe('convertDraft: Besorgen', () => {
-  it('→ Aufgabe: Name wird Titel, Menge, Laden, Notiz als Zeilen', () => {
+  it('→ Aufgabe: Name wird Titel, Orte werden mögliche Orte, Menge und Notiz als Zeilen', () => {
     expect(convert(MILCH, 'TASK')).toMatchObject({
       title: 'Milch',
       dueDate: '2026-12-03',
       fromDate: null,
-      description: 'Menge: 2 l\nOrt: Coop\nlaktosefrei',
+      places: [{ kind: 'MATCH', shopId: 'shop-coop' }],
+      description: 'Menge: 2 l\nlaktosefrei',
     })
   })
 
-  it('→ Termin: Datum, Zeiten leer und rot', () => {
+  it('→ Termin: Datum, Zeiten leer und rot, der Hauptort wird der Ort', () => {
     const d = convert(MILCH, 'EVENT')
     expect(d).toMatchObject({
       date: '2026-12-03',
-      description: 'Menge: 2 l\nOrt: Coop\nlaktosefrei',
+      location: 'Coop',
+      placeId: 'shop-coop',
+      description: 'Menge: 2 l\nlaktosefrei',
     })
     expect(marks(d)).toEqual(['startTime INVALID START_MISSING', 'endTime INVALID END_MISSING'])
   })
@@ -257,7 +260,7 @@ describe('convertDraft: Karte ohne Art und Hinweiskarte', () => {
     fragment: 'Versicherung bis Freitag',
     unsure: ['kind'],
     dueDate: said('2026-12-04', 'WEEKDAY', { weekday: 5 }),
-    shop: 'Coop',
+    places: ['Coop'],
     shipmentType: 'NONE',
   })
 
@@ -354,7 +357,7 @@ describe('switchCardKind', () => {
   })
 
   it('Karte ohne Art bekommt die Art aus dem Modelleintrag', () => {
-    const unklar = card(modelEntry({ kind: 'UNKNOWN', title: 'Brot', shop: 'Migros' }))
+    const unklar = card(modelEntry({ kind: 'UNKNOWN', title: 'Brot', places: ['Migros'] }))
     const asItem = switchCardKind(unklar, 'ITEM', ctx)
     expect(asItem.draft).toMatchObject({
       kind: 'ITEM',

@@ -146,27 +146,71 @@ function fieldOf(entry: Entry, name: string): { value: unknown; gap: boolean } {
     case 'description':
       if ('description' in entry) return { value: entry.description, gap: false }
       return { value: entry.note, gap: !('note' in entry) }
+    // Läufe vor den Orten im Diktat (Paket D1) kannten nur einen Laden.
+    case 'places':
+      if ('places' in entry) return { value: entry.places, gap: false }
+      if (typeof entry.shop === 'string') {
+        return { value: entry.shop.trim() === '' ? [] : [entry.shop], gap: false }
+      }
+      return { value: undefined, gap: true }
+    case 'targetPlace':
+      if ('targetPlace' in entry) return { value: entry.targetPlace, gap: false }
+      return { value: entry.targetShop, gap: !('targetShop' in entry) }
     default:
       return { value: entry[name], gap: !(name in entry) }
   }
 }
 
-const SHOP_FIELDS = new Set(['shop', 'merchant', 'pickupPlace', 'targetShop'])
+const SHOP_FIELDS = new Set(['shop', 'merchant', 'pickupPlace', 'targetShop', 'targetPlace'])
+/** Listen von Orten (Paket D1): jeder erwartete Ort muss einem gelieferten entsprechen. */
+const PLACE_LIST_FIELDS = new Set(['places', 'removePlaces'])
+const ONLINE_MARK = /\s*\(\s*online\s*\)\s*$/i
 const TIME_FIELDS = new Set(['startTime', 'endTime', 'targetTime'])
 
 function makeShopMatcher(shopNames: readonly string[]) {
   const shops = shopNames.map((name) => ({ id: name, name }))
-  return (got: unknown, expected: string): boolean => {
-    if (typeof got !== 'string' || got.trim() === '') return false
+  return (raw: unknown, expectedRaw: string): boolean => {
+    // Der Zusatz «(online)» (Paket D1) gehört nicht zum Namen.
+    if (typeof raw !== 'string') return false
+    const gotOnline = ONLINE_MARK.test(raw)
+    const wantOnline = ONLINE_MARK.test(expectedRaw)
+    const got = raw.replace(ONLINE_MARK, '')
+    const expected = expectedRaw.replace(ONLINE_MARK, '')
+    if (got.trim() === '') return false
+    // Verlangt die Erwartung «(online)», muss das Modell den Ort so markieren.
+    if (wantOnline && !gotOnline) return false
     const want = resolveShopQuery(expected, shops)
     const have = resolveShopQuery(got, shops)
     if (want.kind === 'MATCH') return have.kind === 'MATCH' && have.shopId === want.shopId
+    // Ein neuer Ort mit «(online)», den die Erwartung nicht so kennt, würde als
+    // Online-Ort angelegt: falsch. Bei bekannten Orten behält die App die Art.
+    if (gotOnline && !wantOnline) return false
     if (want.kind === 'NEW') return have.kind === 'NEW' && norm(got) === norm(expected)
     return have.kind === 'AMBIGUOUS' && norm(got) === norm(expected)
   }
 }
 
 type ShopMatcher = ReturnType<typeof makeShopMatcher>
+
+/**
+ * Ein Ort einer Liste: Name wie die Läden aufgelöst, samt Prüfung des
+ * Zusatzes «(online)» (siehe `makeShopMatcher`).
+ */
+function placeEquals(got: unknown, expected: string, shopEq: ShopMatcher): boolean {
+  return shopEq(got, expected)
+}
+
+/** Gleiche Anzahl, und jeder erwartete Ort findet einen eigenen gelieferten. */
+function placeListEquals(got: unknown, expected: readonly string[], shopEq: ShopMatcher) {
+  if (!Array.isArray(got) || got.length !== expected.length) return false
+  const left = [...got]
+  for (const want of expected) {
+    const index = left.findIndex((value) => placeEquals(value, want, shopEq))
+    if (index < 0) return false
+    left.splice(index, 1)
+  }
+  return true
+}
 
 function scalarEquals(field: string, got: unknown, expected: unknown, shopEq: ShopMatcher) {
   if (SHOP_FIELDS.has(field) && typeof expected === 'string') return shopEq(got, expected)
@@ -179,6 +223,16 @@ function scalarEquals(field: string, got: unknown, expected: unknown, shopEq: Sh
 }
 
 function matchValue(field: string, got: unknown, expected: unknown, shopEq: ShopMatcher): boolean {
+  if (PLACE_LIST_FIELDS.has(field)) {
+    const one = (option: unknown) =>
+      typeof option === 'string'
+        ? placeListEquals(got, [option], shopEq)
+        : Array.isArray(option) && placeListEquals(got, option.map(String), shopEq)
+    if (isObject(expected) && Array.isArray(expected.any)) return expected.any.some(one)
+    if (isObject(expected) && expected.empty === true) return isPlaceholder(got)
+    if (isObject(expected) && expected.nonEmpty === true) return !isPlaceholder(got)
+    return one(expected)
+  }
   if (Array.isArray(expected)) {
     if (!Array.isArray(got)) return false
     const a = new Set(got.map((v) => norm(String(v))))
@@ -610,7 +664,7 @@ function scoreCase(evalCase: EvalCase, result: CaseResult | undefined, env: Scor
         continue
       }
       const { value, gap } = fieldOf(entry, key)
-      const type = SHOP_FIELDS.has(key) ? 'shop' : key
+      const type = SHOP_FIELDS.has(key) || PLACE_LIST_FIELDS.has(key) ? 'shop' : key
       checks.push({
         type,
         label,

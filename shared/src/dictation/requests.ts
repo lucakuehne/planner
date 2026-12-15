@@ -31,11 +31,18 @@ import { validateDraft } from './recheck.js'
  * oder Sendungs-`items`.
  */
 
-/** Ein Laden im Request: bestehend oder neu (legt der Server beim Übernehmen an). */
-export type DictationShopInput = { shopId: string } | { newShop: string }
+/**
+ * Ein Ort im Request: bestehend oder neu (legt der Server beim Übernehmen an;
+ * `online`, wenn die KI ihn als Online-Ort erkannt hat).
+ */
+export type DictationShopInput = { shopId: string } | { newShop: string; online?: boolean }
 
 export type DictationCreateRequest =
-  | { kind: 'TASK'; request: CreateTaskRequest }
+  | {
+      kind: 'TASK'
+      /** `places` statt `placeIds`: neue Orte legt erst der Server an (Paket D1). */
+      request: Omit<CreateTaskRequest, 'placeIds'> & { places?: DictationShopInput[] }
+    }
   | { kind: 'EVENT'; request: CreateEventRequest }
   | {
       kind: 'ITEM'
@@ -60,7 +67,23 @@ const ITEM_NAME_MAX = 200
 
 function shopInput(ref: DictationShopRef | null): DictationShopInput | null {
   if (ref === null || ref.kind === 'AMBIGUOUS') return null
-  return ref.kind === 'MATCH' ? { shopId: ref.shopId } : { newShop: ref.newShop }
+  if (ref.kind === 'MATCH') return { shopId: ref.shopId }
+  return ref.online ? { newShop: ref.newShop, online: true } : { newShop: ref.newShop }
+}
+
+/** Orte ohne Doppel: gleiche Id bzw. gleicher Name (ohne Gross/Klein, ä = ae). */
+function shopInputs(refs: readonly DictationShopRef[]): DictationShopInput[] {
+  const out: DictationShopInput[] = []
+  const seen = new Set<string>()
+  for (const ref of refs) {
+    const input = shopInput(ref)
+    if (input === null) continue
+    const key = 'shopId' in input ? `id:${input.shopId}` : `new:${foldGerman(input.newShop.trim())}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(input)
+  }
+  return out
 }
 
 function wallClock(date: PlainDate, time: string): Date {
@@ -100,11 +123,14 @@ function taskRequest(draft: DictationTaskDraft): DictationRequestResult {
       })),
     }
   }
+  const places = shopInputs(draft.places)
   return {
     ok: true,
     value: {
       kind: 'TASK',
       request: {
+        // Mögliche Orte (Paket D1); diktierte Aufgaben werden nie Gänge (kein `shopId`).
+        ...(places.length > 0 ? { places } : {}),
         title: draft.title.trim(),
         descriptionMd: draft.description,
         // Nicht schon exklusiv: `normalizeTaskDate` macht auf dem Server den Folgetag daraus.
@@ -148,6 +174,8 @@ function eventRequest(draft: DictationEventDraft): DictationRequestResult {
         title: draft.title.trim(),
         descriptionMd: draft.description,
         location: draft.location,
+        // Ein Ort aus der Liste; der Server setzt `location` auf seinen Namen.
+        ...(draft.location !== null && draft.placeId !== null ? { placeId: draft.placeId } : {}),
         ...timing,
         travelBeforeMinutes: 0,
         travelAfterMinutes: 0,
@@ -168,17 +196,7 @@ function itemRequest(draft: DictationItemDraft): DictationRequestResult {
       ],
     }
   }
-  const shops: DictationShopInput[] = []
-  const seen = new Set<string>()
-  for (const ref of draft.shops) {
-    const input = shopInput(ref)
-    if (input === null) continue
-    // Doppelte fallen weg: gleiche Id bzw. gleicher Name (ohne Gross/Klein, ä = ae).
-    const key = 'shopId' in input ? `id:${input.shopId}` : `new:${foldGerman(input.newShop.trim())}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    shops.push(input)
-  }
+  const shops = shopInputs(draft.shops)
   return {
     ok: true,
     value: {

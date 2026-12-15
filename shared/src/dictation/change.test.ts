@@ -54,6 +54,7 @@ const physio: Extract<DictationTargetSnapshot, { kind: 'EVENT' }> = {
   startTime: '14:00',
   endTime: '15:00',
   location: 'Praxis',
+  placeId: null,
   status: 'PLANNED',
   seriesId: null,
   deliveryWindow: false,
@@ -73,6 +74,8 @@ const offerte: Extract<DictationTargetSnapshot, { kind: 'TASK' }> = {
   fromDate: null,
   dueDate: '2026-12-04',
   estimatedMinutes: null,
+  places: [],
+  errand: false,
   statusCategory: 'OPEN',
 }
 const eier: Extract<DictationTargetSnapshot, { kind: 'ITEM' }> = {
@@ -112,19 +115,19 @@ describe('flache Form', () => {
       changeOp,
       targetKind,
       targetTitle,
-      targetShop,
+      targetPlace,
       shiftMinutes,
       targetDate,
       targetTime,
       ...old
     } = modelEntry({ kind: 'TASK', title: 'Alt' })
-    void [changeOp, targetKind, targetTitle, targetShop, shiftMinutes, targetDate, targetTime]
+    void [changeOp, targetKind, targetTitle, targetPlace, shiftMinutes, targetDate, targetTime]
     const parsed = dictationModelEntrySchema.parse(old)
     expect(parsed).toMatchObject({
       changeOp: 'NONE',
       targetKind: 'NONE',
       targetTitle: '',
-      targetShop: '',
+      targetPlace: '',
       shiftMinutes: 0,
       targetDate: { basis: 'NONE' },
       targetTime: { basis: 'NONE' },
@@ -465,6 +468,12 @@ describe('Anzeige', () => {
     const sameDay = applyChange(physio, 'UPDATE', ch({ startTime: '15:00' }))
     expect(changeSummary(physio, 'UPDATE', sameDay, HEUTE)).toEqual([
       { label: null, from: 'Do 03.12., 14:00–15:00', to: '15:00–16:00' },
+    ])
+    // Nur die Verknüpfung ändert sich: die Zeile sagt es (Paket D1).
+    const frei = { ...physio, location: 'Physio Zentrum', placeId: null }
+    const linked = applyChange(frei, 'UPDATE', ch({ location: 'Physio Zentrum', placeId: 'p1' }))
+    expect(changeSummary(frei, 'UPDATE', linked, HEUTE)).toEqual([
+      { label: 'Ort', from: 'Physio Zentrum (freier Ort)', to: 'Physio Zentrum (aus der Liste)' },
     ])
     const qty = applyChange(eier, 'UPDATE', ch({ quantity: '12 Stück', noteAppend: 'Bio' }))
     expect(changeSummary(eier, 'UPDATE', qty, HEUTE)).toEqual([

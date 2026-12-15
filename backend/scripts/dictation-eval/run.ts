@@ -16,6 +16,7 @@ import {
   average,
   type CallErrorRecord,
   type CaseResult,
+  contextShops,
   costOf,
   EVAL_MODEL,
   type EvalCase,
@@ -117,7 +118,7 @@ function requestFor(dataset: EvalDataset, evalCase: EvalCase) {
   const request = buildDictationRequest({
     text: evalCase.text,
     dictatedAt: new Date(dataset.context.dictatedAt),
-    shops: dataset.context.shops,
+    shops: contextShops(dataset.context),
     tags: dataset.context.tags,
     model: EVAL_MODEL,
   })

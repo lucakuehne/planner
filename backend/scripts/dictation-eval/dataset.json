@@ -1,6 +1,6 @@
 {
-  "version": 4,
-  "description": "Messreihe Diktat-Erfassung (Paket 0, docs/entwurf-diktat.md): 30 erfundene Diktate mit erwartetem Modellergebnis. Keine echten Personendaten. Ab Version 4 (14.12.2026) dazu Änderungen an Bestehendem: d31 und d32 umgeschrieben, d33 bis d44 neu (docs/spec-diktat-aendern.md, 17).",
+  "version": 5,
+  "description": "Messreihe Diktat-Erfassung (Paket 0, docs/entwurf-diktat.md): 30 erfundene Diktate mit erwartetem Modellergebnis. Keine echten Personendaten. Ab Version 4 (14.12.2026) dazu Änderungen an Bestehendem: d31 und d32 umgeschrieben, d33 bis d44 neu (docs/spec-diktat-aendern.md, 17). Ab Version 5 (15.12.2026) Orte im Diktat (Paket D1, docs/entwurf-orte-reihenfolge-nachfragen.md 10.2): shop heisst places (Liste), targetShop heisst targetPlace, neu removePlaces; d45 bis d52 neu.",
   "context": {
     "dictatedAt": "2026-12-02T09:15:00+01:00",
     "timezone": "Europe/Zurich",
@@ -14,9 +14,14 @@
       "Post Bahnhof",
       "Galaxus",
       "Zalando",
-      "Apotheke"
+      "Apotheke",
+      "Digitec",
+      "Physio Zentrum",
+      "Waschanlage Uster",
+      "Waschanlage Wetzikon"
     ],
-    "tags": ["Arbeit", "Familie", "Haus"]
+    "tags": ["Arbeit", "Familie", "Haus"],
+    "onlineShops": ["Galaxus", "Zalando", "Digitec"]
   },
   "conventions": {
     "kinds": ["TASK", "EVENT", "PURCHASE", "SHIPMENT", "UNKNOWN", "CHANGE"],
@@ -41,10 +46,10 @@
       "durationMinutes": "Dauer in Minuten (Termin: gesagte Dauer; Aufgabe: gesagte geschaetzte Dauer), 0 = Platzhalter",
       "allDay": "boolean",
       "showAsFree": "boolean, true bei Geburtstagen und Aehnlichem",
-      "location": "Text",
+      "location": "Text; nur Termine (bei Aufgaben leer, dort places)",
       "tags": "Liste von Tag-Namen",
       "quantity": "Text wie gesagt (\"2 Liter\"), \"\" = Platzhalter",
-      "shop": "Ladenname, wie gesagt bzw. aus der Ladenliste",
+      "places": "Liste von Ortsnamen: Aufgabe moegliche Orte (mehrere), Besorgung Orte (der erste ist der Hauptort), Aenderung neue Orte; neuer Online-Ort mit Zusatz (online)",
       "note": "Text (alle Arten, auch Beschreibung einer Aufgabe)",
       "recurrence": "Text, gesagte Wiederholung (\"jeden Montag\")",
       "shipmentType": "EXPECTED | READY | RETURN | SEND | NONE",
@@ -54,7 +59,8 @@
       "changeOp": "UPDATE | DONE | DELETE | NONE (nur bei CHANGE)",
       "targetKind": "TASK | EVENT | PURCHASE | SHIPMENT | NONE: Art des bestehenden Eintrags",
       "targetTitle": "Stichworte zum bestehenden Eintrag; bei CHANGE vergleicht titleAny damit (Rueckfall title)",
-      "targetShop": "Laden bzw. Haendler zur Beschreibung des bestehenden Eintrags (wie Laeden aufgeloest)",
+      "targetPlace": "Ort bzw. Haendler zur Beschreibung des bestehenden Eintrags (wie Orte aufgeloest)",
+      "removePlaces": "nur CHANGE: Orte, die wegfallen (Liste)",
       "shiftMinutes": "relative Verschiebung in Minuten, frueher negativ; 0 = Platzhalter",
       "targetDate": "bisheriges Datum des bestehenden Eintrags (Datumsfeld)",
       "targetTime": "bisherige Uhrzeit des bestehenden Eintrags (Uhrzeitfeld)"
@@ -74,7 +80,7 @@
       "array": "Menge gleich (Reihenfolge egal, ohne Gross/Klein)"
     },
     "fieldKeyAlternatives": "Ein Feldschluessel \"onDate|dueDate\" ist erfuellt, wenn eines der Felder passt.",
-    "shopRule": "Laden-, Haendler- und Abholort-Werte des Modells werden wie resolveShopQuery aufgeloest: exakter Name > eindeutiger Praefix > mehrdeutig; kein Treffer = neuer Laden. \"Coop\" trifft damit exakt den Laden \"Coop\", nicht \"Coop City\" oder \"Coop Bahnhof\".",
+    "shopRule": "Orts-, Haendler- und Abholort-Werte des Modells werden wie resolveShopQuery aufgeloest: exakter Name > eindeutiger Praefix > mehrdeutig; kein Treffer = neuer Ort. \"Coop\" trifft damit exakt den Ort \"Coop\", nicht \"Coop City\" oder \"Coop Bahnhof\". Ein Zusatz \"(online)\" zaehlt beim Aufloesen nicht; verlangt die Erwartung ihn, muss das Modell ihn liefern.",
     "trackingRule": "Sendungsnummern nur Buchstaben und Ziffern, klein (trackingKey).",
     "entryExtras": {
       "unsureAny": "mindestens einer dieser Feldnamen steht in unsure des Modells",
@@ -85,7 +91,8 @@
       "countExact": "true: genau so viele Eintraege; false: mindestens die gelisteten",
       "maxEntries": "hoechstens so viele Eintraege",
       "forbiddenTitles": "kein Eintrag enthaelt eines dieser Woerter im Titel"
-    }
+    },
+    "placeListRule": "places und removePlaces: gleiche Anzahl, jeder erwartete Ort entspricht einem gelieferten (Reihenfolge egal). Ein einzelner Text als Erwartung heisst genau dieser eine Ort."
   },
   "cases": [
     {
@@ -124,21 +131,21 @@
             "kind": "PURCHASE",
             "titleAny": ["Milch"],
             "fields": {
-              "shop": "Coop"
+              "places": ["Coop"]
             }
           },
           {
             "kind": "PURCHASE",
             "titleAny": ["Brot"],
             "fields": {
-              "shop": "Coop"
+              "places": ["Coop"]
             }
           },
           {
             "kind": "PURCHASE",
             "titleAny": ["Eier"],
             "fields": {
-              "shop": "Coop"
+              "places": ["Coop"]
             }
           },
           {
@@ -198,7 +205,7 @@
               "unit": {
                 "any": ["l", "Liter"]
               },
-              "shop": {
+              "places": {
                 "empty": true
               }
             }
@@ -208,7 +215,7 @@
             "titleAny": ["Eier"],
             "fields": {
               "quantity": 6,
-              "shop": {
+              "places": {
                 "empty": true
               }
             }
@@ -217,7 +224,7 @@
             "kind": "PURCHASE",
             "titleAny": ["Waschmittel"],
             "fields": {
-              "shop": "Migros"
+              "places": ["Migros"]
             }
           }
         ]
@@ -507,7 +514,7 @@
             "kind": "PURCHASE",
             "titleAny": ["Butter"],
             "fields": {
-              "shop": {
+              "places": {
                 "empty": true
               }
             }
@@ -516,7 +523,7 @@
             "kind": "PURCHASE",
             "titleAny": ["Milch"],
             "fields": {
-              "shop": {
+              "places": {
                 "empty": true
               }
             }
@@ -614,21 +621,21 @@
             "kind": "PURCHASE",
             "titleAny": ["Milch"],
             "fields": {
-              "shop": "Coop"
+              "places": ["Coop"]
             }
           },
           {
             "kind": "PURCHASE",
             "titleAny": ["Brot"],
             "fields": {
-              "shop": "Coop"
+              "places": ["Coop"]
             }
           },
           {
             "kind": "PURCHASE",
             "titleAny": ["Milch"],
             "fields": {
-              "shop": {
+              "places": {
                 "empty": true
               }
             }
@@ -648,7 +655,7 @@
             "kind": "PURCHASE",
             "titleAny": ["Vogelfutter"],
             "fields": {
-              "shop": "Landi"
+              "places": ["Landi"]
             }
           }
         ]
@@ -1142,7 +1149,7 @@
             "titleAny": ["Eier"],
             "fields": {
               "quantity": 6,
-              "shop": "Coop Bahnhof"
+              "places": ["Coop Bahnhof"]
             }
           },
           {
@@ -1153,7 +1160,7 @@
               "unit": {
                 "any": ["kg", "Kilo", "Kilogramm"]
               },
-              "shop": "Coop Bahnhof"
+              "places": ["Coop Bahnhof"]
             }
           },
           {
@@ -1164,28 +1171,28 @@
               "unit": {
                 "any": ["l", "Liter"]
               },
-              "shop": "Coop Bahnhof"
+              "places": ["Coop Bahnhof"]
             }
           },
           {
             "kind": "PURCHASE",
             "titleAny": ["Waschmittel"],
             "fields": {
-              "shop": "Migros"
+              "places": ["Migros"]
             }
           },
           {
             "kind": "PURCHASE",
             "titleAny": ["Zahnpasta"],
             "fields": {
-              "shop": "Migros"
+              "places": ["Migros"]
             }
           },
           {
             "kind": "PURCHASE",
             "titleAny": ["Nasenspray", "Nasen Spray"],
             "fields": {
-              "shop": "Apotheke",
+              "places": ["Apotheke"],
               "neededBy": {
                 "value": "2026-12-03",
                 "basis": "TODAY_OFFSET",
@@ -1291,14 +1298,14 @@
             "kind": "PURCHASE",
             "titleAny": ["Geschenkpapier"],
             "fields": {
-              "shop": "Coop City"
+              "places": ["Coop City"]
             }
           },
           {
             "kind": "PURCHASE",
             "titleAny": ["Kerze"],
             "fields": {
-              "shop": "Coop City"
+              "places": ["Coop City"]
             }
           },
           {
@@ -1309,7 +1316,7 @@
               "unit": {
                 "any": ["kg", "Kilo", "Kilogramm"]
               },
-              "shop": "Migros"
+              "places": ["Migros"]
             }
           },
           {
@@ -1408,7 +1415,7 @@
             "titleAny": ["Butter"],
             "fields": {
               "quantity": 4,
-              "shop": "Coop"
+              "places": ["Coop"]
             }
           },
           {
@@ -1501,7 +1508,7 @@
             "kind": "PURCHASE",
             "titleAny": ["Brot"],
             "fields": {
-              "shop": "Coop"
+              "places": ["Coop"]
             }
           }
         ]
@@ -1623,7 +1630,7 @@
             "fields": {
               "changeOp": "DONE",
               "targetKind": "PURCHASE",
-              "targetShop": "Coop"
+              "targetPlace": "Coop"
             }
           }
         ]
@@ -1820,6 +1827,196 @@
                 "contains": ["Schulhaus Halde"]
               }
             }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d45-aufgabe-zwei-orte",
+      "title": "Aufgabe mit zwei moeglichen Orten",
+      "text": "Bis Samstag das Auto waschen, in der Waschanlage Uster oder in der Waschanlage Wetzikon.",
+      "focus": ["orte", "aufgabe mehrere orte"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "TASK",
+            "titleAny": ["Auto wasch", "Auto"],
+            "fields": {
+              "dueDate": {
+                "value": "2026-12-05",
+                "basis": "WEEKDAY",
+                "weekday": "SA"
+              },
+              "places": ["Waschanlage Uster", "Waschanlage Wetzikon"]
+            },
+            "mustNotHave": ["location"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d46-termin-bekannter-ort",
+      "title": "Termin an einem bekannten Ort",
+      "text": "Am Montag um 10 Uhr Physio im Physio Zentrum.",
+      "focus": ["orte", "termin ort aus der liste"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "EVENT",
+            "titleAny": ["Physio"],
+            "fields": {
+              "date": {
+                "value": "2026-12-07",
+                "basis": "WEEKDAY",
+                "weekday": "MO"
+              },
+              "startTime": {
+                "value": "10:00",
+                "basis": "BARE",
+                "basisAny": ["BARE", "EXACT"]
+              },
+              "location": "Physio Zentrum"
+            },
+            "mustNotHave": ["places", "endTime", "durationMinutes"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d47-termin-freier-ort",
+      "title": "Termin an einem freien Ort",
+      "text": "Freitagabend um sieben Znacht bei Anna und Marco.",
+      "focus": ["orte", "termin freier ort"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "EVENT",
+            "titleAny": ["Znacht", "Abendessen"],
+            "fields": {
+              "date": {
+                "value": "2026-12-04",
+                "basis": "WEEKDAY",
+                "weekday": "FR"
+              },
+              "startTime": {
+                "value": "19:00",
+                "basis": "EXACT",
+                "basisAny": ["EXACT", "BARE", "DAYPART"]
+              },
+              "location": {
+                "contains": ["Anna"]
+              }
+            },
+            "mustNotHave": ["places"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d48-besorgung-online",
+      "title": "Besorgungen bei Online-Orten",
+      "text": "Druckerpapier bei Digitec bestellen und neue Kopfhörer online bei Interdiscount.",
+      "focus": ["orte", "online-ort bekannt", "online-ort neu"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "PURCHASE",
+            "titleAny": ["Druckerpapier"],
+            "fields": {
+              "places": ["Digitec"]
+            }
+          },
+          {
+            "kind": "PURCHASE",
+            "titleAny": ["Kopfhörer"],
+            "fields": {
+              "places": ["Interdiscount (online)"]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d49-ort-hinzufuegen",
+      "title": "Ort einer Aufgabe hinzufuegen",
+      "text": "Das Autowaschen geht übrigens auch bei der Waschanlage Wetzikon.",
+      "focus": ["orte", "aenderung inhalt", "ort hinzufuegen"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "CHANGE",
+            "titleAny": ["Auto"],
+            "fields": {
+              "changeOp": "UPDATE",
+              "targetKind": {
+                "any": ["TASK", "NONE"]
+              },
+              "places": ["Waschanlage Wetzikon"]
+            },
+            "mustNotHave": ["removePlaces"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d50-ort-entfernen",
+      "title": "Ort einer Aufgabe entfernen",
+      "text": "Beim Autowaschen fällt die Waschanlage Uster weg, die hat zu.",
+      "focus": ["orte", "aenderung inhalt", "ort entfernen"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "CHANGE",
+            "titleAny": ["Auto"],
+            "fields": {
+              "changeOp": "UPDATE",
+              "targetKind": {
+                "any": ["TASK", "NONE"]
+              },
+              "removePlaces": ["Waschanlage Uster"]
+            },
+            "mustNotHave": ["places"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d51-bestellen-vor-ort",
+      "title": "Bestellen bei einem neuen Ort vor Ort, nicht online",
+      "text": "Beim Beck Huber einen Zopf für Sonntag bestellen.",
+      "focus": ["orte", "bestellen ohne online"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "PURCHASE",
+            "titleAny": ["Zopf"],
+            "fields": {
+              "places": ["Beck Huber"]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d52-aufgabe-privater-ort",
+      "title": "Aufgabe bei einer Person: kein Ort",
+      "text": "Bei Mama noch die neue Lampe montieren.",
+      "focus": ["orte", "kein wegwerf-ort"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "TASK",
+            "titleAny": ["Lampe"],
+            "fields": {},
+            "mustNotHave": ["places", "location"]
           }
         ]
       }

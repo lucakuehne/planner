@@ -27,8 +27,17 @@ export interface EvalContext {
   timezone: string
   today: string
   todayWeekday: string
+  /** Die Orte (bisher Läden), wie die App sie kennt. */
   shops: string[]
+  /** Davon Online-Orte (Paket D1): sie gehen mit «(online)» in den Kontext. */
+  onlineShops?: string[]
   tags: string[]
+}
+
+/** Die Orte für den Kontext an Claude, Online-Orte mit «(online)» (wie `contextPlaceName`). */
+export function contextShops(context: EvalContext): string[] {
+  const online = new Set(context.onlineShops ?? [])
+  return context.shops.map((name) => (online.has(name) ? `${name} (online)` : name))
 }
 
 export interface ExpectedEntry {

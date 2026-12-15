@@ -38,6 +38,7 @@ function eventDraft(extra: Partial<DictationEventDraft> = {}): DictationEventDra
     startTime: '22:00',
     endTime: '01:00',
     location: null,
+    placeId: null,
     description: null,
     busy: true,
     tagIds: [],
@@ -338,6 +339,7 @@ describe('Lens 1, Nr. 9 und Lens 3, Nr. 5: Art-Wechsel ohne stillen Verlust', ()
       fromDate: '2026-12-07',
       dueDate: '2026-12-13',
       estimatedMinutes: null,
+      places: [],
       tagIds: [],
     }
     const shipment = convertDraft(task, 'SHIPMENT', { modelEntry: modelEntry({}) }, ctx)

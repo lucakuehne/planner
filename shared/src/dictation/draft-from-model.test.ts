@@ -663,9 +663,9 @@ describe('Unsicherheiten der KI (Regel 11)', () => {
         unsure: ['showAsFree', 'dueDate'],
       }),
     ).toEqual(['busy UNSURE MODEL_UNSURE', 'date UNSURE MODEL_UNSURE'])
-    expect(flagsOf({ kind: 'PURCHASE', title: 'Brot', shop: 'Coop', unsure: ['shop'] })).toEqual([
-      'shops UNSURE MODEL_UNSURE',
-    ])
+    expect(
+      flagsOf({ kind: 'PURCHASE', title: 'Brot', places: ['Coop'], unsure: ['places'] }),
+    ).toEqual(['shops UNSURE MODEL_UNSURE'])
   })
 
   it('nicht abbildbar → an der Karte', () => {

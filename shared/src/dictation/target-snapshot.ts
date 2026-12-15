@@ -32,6 +32,10 @@ export function taskSnapshot(row: {
   latestEndAt: Date | null
   estimatedMinutes: number | null
   statusCategory: StatusCategory
+  /** Mögliche Orte (auch im Papierkorb); die Reihenfolge rechnet der Schnappschuss. */
+  places?: ReadonlyArray<{ shopId: string; name: string }>
+  /** Gang-Ort gesetzt (Einkaufsgang). */
+  errand?: boolean
 }): TaskSnapshot {
   const due = deadlineDayStart(row.latestEndAt)
   return {
@@ -41,6 +45,11 @@ export function taskSnapshot(row: {
     dueDate: due ? localDateOf(due) : null,
     estimatedMinutes: row.estimatedMinutes,
     statusCategory: row.statusCategory,
+    places: [...(row.places ?? [])]
+      .slice(0, 20)
+      .map(({ shopId, name }) => ({ shopId, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'de-CH') || a.shopId.localeCompare(b.shopId)),
+    errand: row.errand ?? false,
   }
 }
 
@@ -52,6 +61,8 @@ export function eventSnapshot(event: {
   startsAt: Date
   endsAt: Date
   location: string | null
+  /** Der verknüpfte Ort (Paket D1). */
+  placeId?: string | null
   status: EventStatus
   seriesId: string | null
   deliveryWindow: boolean
@@ -60,6 +71,7 @@ export function eventSnapshot(event: {
     kind: 'EVENT' as const,
     title: event.title,
     location: event.location,
+    placeId: event.placeId ?? null,
     status: event.status,
     seriesId: event.seriesId,
     deliveryWindow: event.deliveryWindow,

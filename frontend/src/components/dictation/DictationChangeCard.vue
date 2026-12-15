@@ -13,16 +13,19 @@ import {
   type DictationEntityKind,
   type DictationExistingDuplicate,
   type DictationFlag,
+  type DictationShopRef,
   type PlainDate,
   type ShopDto,
 } from '@planner/shared'
 import { CalendarClock, Check, CircleCheck, Info, PencilLine, Trash2, X } from 'lucide-vue-next'
-import { computed, ref, useId } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
+import PlaceCombo from '@/components/place/PlaceCombo.vue'
 import Button from '@/components/ui/Button.vue'
 import { injectDictation } from '@/composables/useDictation'
 import type { DictationCard } from '@/lib/dictation-drafts'
 import { isRed } from '@/lib/dictation-review'
 import DictationKindPicker from './DictationKindPicker.vue'
+import DictationPlacesField from './DictationPlacesField.vue'
 import DictationTargetPicker from './DictationTargetPicker.vue'
 
 /**
@@ -181,6 +184,103 @@ function shopSelectValue(): string {
 function editShop(event: Event): void {
   const value = valueOf(event)
   if (value.startsWith('id:')) edit({ shops: [{ kind: 'MATCH', shopId: value.slice(3) }] })
+}
+
+// ── Orte (Paket D1) ──────────────────────────────────────────────────────────
+
+const beforePlaces = computed(() =>
+  selected.value?.before.kind === 'TASK' ? (selected.value.before.places ?? []) : [],
+)
+
+/**
+ * Mögliche Orte einer Aufgabe nachher, als Ortsbezüge für das Feld. Ein
+ * mehrdeutiger genannter Ort lässt «nachher» auf dem Stand von vorher; dann
+ * zeigt das Feld vorher ohne die wegfallenden plus die genannten Bezüge, damit
+ * man unter den Kandidaten wählen kann.
+ */
+const taskPlaceRefs = computed<DictationShopRef[]>(() => {
+  if (after.value?.kind !== 'TASK') return []
+  const named = draft.value.changes.shops ?? []
+  if (named.some((ref) => ref.kind === 'AMBIGUOUS')) {
+    const removed = new Set(
+      (draft.value.changes.removePlaces ?? []).flatMap((ref) =>
+        ref.kind === 'MATCH' ? [ref.shopId] : [],
+      ),
+    )
+    const kept = beforePlaces.value
+      .filter((place) => !removed.has(place.shopId))
+      .map((place): DictationShopRef => ({ kind: 'MATCH', shopId: place.shopId }))
+    const keptIds = new Set(beforePlaces.value.map((place) => place.shopId))
+    return [...kept, ...named.filter((ref) => ref.kind !== 'MATCH' || !keptIds.has(ref.shopId))]
+  }
+  return (after.value.places ?? []).map((place) =>
+    place.shopId === ''
+      ? ({
+          kind: 'NEW',
+          newShop: place.name,
+          ...(place.online ? { online: true } : {}),
+        } as const)
+      : ({ kind: 'MATCH', shopId: place.shopId } as const),
+  )
+})
+const beforePlaceNames = computed(() =>
+  Object.fromEntries(beforePlaces.value.map((place) => [place.shopId, place.name])),
+)
+
+/** Gewählte Orte → «kommen dazu» und «fallen weg» gegenüber vorher. */
+function editTaskPlaces(refs: DictationShopRef[]): void {
+  const beforeIds = new Set(beforePlaces.value.map((place) => place.shopId))
+  const keptIds = new Set(refs.flatMap((ref) => (ref.kind === 'MATCH' ? [ref.shopId] : [])))
+  const added = refs.filter((ref) => ref.kind !== 'MATCH' || !beforeIds.has(ref.shopId))
+  const removed = beforePlaces.value
+    .filter((place) => !keptIds.has(place.shopId))
+    .map((place): DictationShopRef => ({ kind: 'MATCH', shopId: place.shopId }))
+  edit({
+    shops: added.length > 0 ? added : null,
+    removePlaces: removed.length > 0 ? removed : null,
+    // Ein als Ort aus der Liste genannter Ort (`location` mit `placeId`) steckt
+    // jetzt in den Bezügen oben; sonst käme er zurück bzw. würde zur Notiz.
+    ...(draft.value.changes.placeId !== null ? { location: null, placeId: null } : {}),
+  })
+}
+
+/* Ort eines Termins: lokal geführt, in die Karte beim Wählen bzw. Verlassen des Felds. */
+const placeText = ref('')
+const placeLink = ref<string | null>(null)
+watch(
+  () => (after.value?.kind === 'EVENT' ? [after.value.location, after.value.placeId] : null),
+  (value) => {
+    if (!value) return
+    placeText.value = value[0] ?? ''
+    placeLink.value = value[1] ?? null
+  },
+  { immediate: true },
+)
+watch(placeLink, (id, before) => {
+  if (id !== null && id !== before) commitPlace()
+})
+
+function commitPlace(): void {
+  const current = after.value
+  if (current?.kind !== 'EVENT') return
+  const location = placeText.value.trim() || null
+  if (location === null) {
+    // Leer heisst «bleibt»: die diktierte Ortsänderung verwerfen und wieder
+    // den Ort zeigen, der dann gilt.
+    const ch = draft.value.changes
+    if (ch.location !== null || ch.placeId !== null || ch.shops !== null) {
+      edit({ location: null, placeId: null, shops: null })
+    }
+    const next = after.value
+    if (next?.kind === 'EVENT') {
+      placeText.value = next.location ?? ''
+      placeLink.value = next.placeId ?? null
+    }
+    return
+  }
+  const placeId = placeLink.value
+  if (location === current.location && placeId === (current.placeId ?? null)) return
+  edit({ location, placeId })
 }
 
 function openInPlanner(): void {
@@ -418,42 +518,54 @@ function createInstead(toKind: DictationEntityKind): void {
               </div>
             </template>
           </div>
-          <div class="min-w-0 space-y-1">
+          <!-- Ort aus der Liste oder freier Text (Paket D1); leer = bleibt. -->
+          <div class="min-w-0 space-y-1" @focusout="commitPlace">
             <label :for="fieldId('location')" class="text-xs text-muted-foreground">Ort</label>
-            <input
+            <PlaceCombo
               :id="fieldId('location')"
-              :value="after.location ?? ''"
-              :class="INPUT"
-              maxlength="500"
+              v-model:location="placeText"
+              v-model:place-id="placeLink"
               placeholder="leer = bleibt"
-              @change="edit({ location: textOrNull($event) })"
             />
           </div>
         </template>
 
         <!-- Aufgabe -->
-        <div v-else-if="after.kind === 'TASK'" class="grid grid-cols-2 gap-2">
-          <div class="min-w-0 space-y-1">
-            <label :for="fieldId('from')" class="text-xs text-muted-foreground">ab</label>
-            <input
-              :id="fieldId('from')"
-              type="date"
-              :value="after.fromDate ?? ''"
-              :class="INPUT"
-              @change="edit({ fromDate: dateOrNull($event) })"
-            />
+        <template v-else-if="after.kind === 'TASK'">
+          <div class="grid grid-cols-2 gap-2">
+            <div class="min-w-0 space-y-1">
+              <label :for="fieldId('from')" class="text-xs text-muted-foreground">ab</label>
+              <input
+                :id="fieldId('from')"
+                type="date"
+                :value="after.fromDate ?? ''"
+                :class="INPUT"
+                @change="edit({ fromDate: dateOrNull($event) })"
+              />
+            </div>
+            <div class="min-w-0 space-y-1">
+              <label :for="fieldId('due')" class="text-xs text-muted-foreground">bis</label>
+              <input
+                :id="fieldId('due')"
+                type="date"
+                :value="after.dueDate ?? ''"
+                :class="INPUT"
+                @change="edit({ dueDate: dateOrNull($event) })"
+              />
+            </div>
           </div>
           <div class="min-w-0 space-y-1">
-            <label :for="fieldId('due')" class="text-xs text-muted-foreground">bis</label>
-            <input
-              :id="fieldId('due')"
-              type="date"
-              :value="after.dueDate ?? ''"
-              :class="INPUT"
-              @change="edit({ dueDate: dateOrNull($event) })"
+            <span :id="fieldId('places-label')" class="text-xs text-muted-foreground">Orte</span>
+            <DictationPlacesField
+              :id="fieldId('places')"
+              :aria-labelledby="fieldId('places-label')"
+              :model-value="taskPlaceRefs"
+              :shops="shops"
+              :names="beforePlaceNames"
+              @update:model-value="editTaskPlaces"
             />
           </div>
-        </div>
+        </template>
 
         <!-- Besorgung -->
         <div v-else-if="after.kind === 'ITEM'" class="grid grid-cols-2 gap-2">
@@ -490,7 +602,8 @@ function createInstead(toKind: DictationEntityKind): void {
             >
               <option value="" disabled>Ort wählen</option>
               <option v-if="draft.changes.shops?.[0]?.kind === 'NEW'" value="new">
-                {{ draft.changes.shops[0].newShop }} · neuer Ort
+                {{ draft.changes.shops[0].newShop }} ·
+                {{ draft.changes.shops[0].online ? 'neuer Online-Ort' : 'neuer Ort' }}
               </option>
               <option v-for="shop in shops" :key="shop.id" :value="`id:${shop.id}`">
                 {{ shop.name }}

@@ -40,7 +40,15 @@ import type {
 } from './model-entry.js'
 import { validateDraft } from './recheck.js'
 import { changeDraftFromModel, changeInitiallyChecked, withTargets } from './change.js'
-import { Collector, shopRef, type Picked, roleOf } from './collector.js'
+import {
+  Collector,
+  exactPlace,
+  placeRefs,
+  placeText,
+  shopRef,
+  type Picked,
+  roleOf,
+} from './collector.js'
 import { markSameTarget, rankTargets, type TargetCandidateInput } from './targets.js'
 import { startOfLocalDay } from '../time/timezone.js'
 
@@ -104,6 +112,7 @@ const UNSURE_TARGETS: Record<
     endTime: 'description',
     durationMinutes: 'estimatedMinutes',
     location: 'description',
+    places: 'places',
     tags: 'tags',
     note: 'description',
   },
@@ -115,10 +124,11 @@ const UNSURE_TARGETS: Record<
     allDay: 'allDay',
     showAsFree: 'busy',
     location: 'location',
+    places: 'location',
     tags: 'tags',
     note: 'description',
   },
-  ITEM: { title: 'title', quantity: 'quantity', shop: 'shops', note: 'note' },
+  ITEM: { title: 'title', quantity: 'quantity', places: 'shops', note: 'note' },
   SHIPMENT: {
     title: 'title',
     shipmentType: 'shipmentType',
@@ -194,11 +204,23 @@ function taskDraft(c: Collector, ctx: DictationDraftContext): DictationTaskDraft
     estimatedMinutes = e.durationMinutes
   }
 
+  /*
+   * Mögliche Orte (Paket D1). Nennt die KI trotzdem einen Ort in `location`,
+   * gilt er als möglicher Ort, wenn es ihn genau so in der Ortsliste gibt;
+   * sonst bleibt er wie bisher eine Zeile der Beschreibung (kein Wegwerf-Ort).
+   */
+  const places = placeRefs(e.places, ctx.shops)
+  c.place('places', ['places'])
   const location = replaceEszett(e.location).trim()
+  const known = places.length === 0 ? exactPlace(location, ctx.shops) : null
+  if (known) {
+    places.push({ kind: 'MATCH', shopId: known.id })
+    c.place('location', ['places'])
+  }
   const description = joinLines([
     replaceEszett(e.note),
     timeLine,
-    location === '' ? null : `Ort: ${location}`,
+    location === '' || known ? null : `Ort: ${location}`,
   ])
 
   return {
@@ -212,6 +234,7 @@ function taskDraft(c: Collector, ctx: DictationDraftContext): DictationTaskDraft
     fromDate,
     dueDate,
     estimatedMinutes,
+    places,
     tagIds: tagIdsOf(e.tags, ctx.tags),
   }
 }
@@ -298,6 +321,19 @@ function eventDraft(c: Collector, ctx: DictationDraftContext): DictationEventDra
   }
 
   const description = replaceEszett(e.note).trim()
+  /*
+   * Der Ort (Paket D1): Steht er genau so in der Ortsliste, wird er verknüpft
+   * und trägt dessen Schreibweise; sonst ist er ein freier Ort. Ein
+   * unbekannter Ort legt keinen neuen an. Nennt die KI ihn nur in `places`,
+   * gilt der erste.
+   */
+  let location = c.text(placeText(e.location).name, LOCATION_MAX, 'location')
+  if (location === null && e.places.length > 0) {
+    location = c.text(placeText(e.places[0]!).name, LOCATION_MAX, 'location')
+    if (location !== null) c.place('places', ['location'])
+  }
+  const linked = exactPlace(location, ctx.shops)
+  if (linked) location = linked.name
   return {
     kind: 'EVENT',
     title: c.title(TITLE_MAX.EVENT),
@@ -310,7 +346,8 @@ function eventDraft(c: Collector, ctx: DictationDraftContext): DictationEventDra
     endDate,
     startTime,
     endTime,
-    location: c.text(e.location, LOCATION_MAX, 'location'),
+    location,
+    placeId: linked?.id ?? null,
     description: description === '' ? null : c.text(description, DESCRIPTION_MAX, 'description'),
     busy: !e.showAsFree,
     tagIds: tagIdsOf(e.tags, ctx.tags),
@@ -333,7 +370,8 @@ function itemDraft(c: Collector, ctx: DictationDraftContext): DictationItemDraft
     ]),
     ['neededBy'],
   )
-  const shop = shopRef(e.shop, ctx.shops)
+  // Orte in Reihenfolge, der erste ist der Hauptort; «(online)» bei neuen Online-Orten.
+  const shops = placeRefs(e.places, ctx.shops)
   return {
     kind: 'ITEM',
     title: c.title(TITLE_MAX.ITEM),
@@ -344,7 +382,7 @@ function itemDraft(c: Collector, ctx: DictationDraftContext): DictationItemDraft
     quantity: c.text(e.quantity, QUANTITY_MAX, 'quantity'),
     note: c.text(e.note, ITEM_NOTE_MAX, 'note'),
     neededBy,
-    shops: shop ? [shop] : [],
+    shops,
     relist: false,
   }
 }
@@ -425,7 +463,9 @@ function shipmentDraft(c: Collector, ctx: DictationDraftContext): DictationShipm
   }
 
   const merchant = shopRef(e.merchant, ctx.shops)
-  const pickupPlace = shopRef(e.pickupPlace, ctx.shops)
+  // Abholen heisst hingehen: ein neuer Abholort ist nie online (Entwurf Orte, E11).
+  const said = shopRef(e.pickupPlace, ctx.shops)
+  const pickupPlace = said?.kind === 'NEW' ? { kind: 'NEW' as const, newShop: said.newShop } : said
   const tracking = clipText(e.tracking.trim(), TRACKING_MAX)
   if (tracking.clipped) c.mark(['tracking'], [{ level: 'UNSURE', code: 'TOO_LONG', detail: null }])
 

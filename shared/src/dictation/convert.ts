@@ -108,6 +108,25 @@ function shopsLine(
   return `${names.length === 1 ? labels[0] : labels[1]}: ${names.join(', ')}`
 }
 
+/** Der Ort eines Termins als Ortsbezug, wenn er aus der Liste ist (Paket D1). */
+function eventPlaceRefs(draft: DictationEventDraft): DictationShopRef[] {
+  return draft.placeId !== null ? [{ kind: 'MATCH', shopId: draft.placeId }] : []
+}
+
+/** Der erste Ort als Ort eines Termins, die weiteren als Zeile. */
+function placeForEvent(
+  refs: readonly DictationShopRef[],
+  ctx: DraftContextLite,
+): { location: string | null; placeId: string | null; rest: string | null } {
+  const [first, ...rest] = refs
+  if (first === undefined) return { location: null, placeId: null, rest: null }
+  return {
+    location: shopName(first, ctx),
+    placeId: first.kind === 'MATCH' ? first.shopId : null,
+    rest: shopsLine(rest, ctx, ['Weiterer Ort', 'Weitere Orte']),
+  }
+}
+
 /** «Bis: So 06.12.», wenn ein Termin über mehrere Tage geht (die Zielart kennt kein Ende). */
 function endDateLine(draft: DictationEventDraft, ctx: DraftContextLite): string | null {
   if (draft.endDate === null || draft.endDate === draft.date) return null
@@ -162,13 +181,21 @@ function toTask(draft: Committable, ctx: DraftContextLite): DictationTaskDraft {
   let lines: Array<string | null> = []
   let tagIds: string[] = []
   let hints: DictationHint[] = []
+  let places: DictationShopRef[] = []
   switch (draft.kind) {
     case 'EVENT':
       fromDate = draft.date
       dueDate = draft.endDate ?? draft.date
       map.date = draft.endDate === null ? ['fromDate', 'dueDate'] : ['fromDate']
       map.endDate = ['dueDate']
-      lines = [draft.description, timeLine(draft), line('Ort', draft.location)]
+      // Ein Ort aus der Liste wird ein möglicher Ort, ein freier eine Zeile.
+      places = eventPlaceRefs(draft)
+      if (places.length > 0) map.location = ['places']
+      lines = [
+        draft.description,
+        timeLine(draft),
+        places.length > 0 ? null : line('Ort', draft.location),
+      ]
       tagIds = draft.tagIds
       if (!draft.allDay && draft.startTime !== null) {
         hints = [{ code: 'TASK_TIME', detail: draft.startTime }]
@@ -177,7 +204,9 @@ function toTask(draft: Committable, ctx: DraftContextLite): DictationTaskDraft {
     case 'ITEM':
       dueDate = draft.neededBy
       map.neededBy = ['dueDate']
-      lines = [line('Menge', draft.quantity), shopsLine(draft.shops, ctx), draft.note]
+      places = [...draft.shops]
+      map.shops = ['places']
+      lines = [line('Menge', draft.quantity), draft.note]
       break
     case 'SHIPMENT':
       if (draft.pickupUntil !== null || draft.sendBy !== null) {
@@ -211,6 +240,7 @@ function toTask(draft: Committable, ctx: DraftContextLite): DictationTaskDraft {
     fromDate,
     dueDate,
     estimatedMinutes: null,
+    places,
     tagIds,
   }
 }
@@ -230,24 +260,35 @@ function toEvent(draft: Committable, ctx: DraftContextLite): DictationEventDraft
   let date: string | null = null
   let endDate: string | null = null
   let location: string | null = null
+  let placeId: string | null = null
   let lines: Array<string | null> = []
   let tagIds: string[] = []
   switch (draft.kind) {
-    case 'TASK':
+    case 'TASK': {
       date = draft.fromDate ?? draft.dueDate
       map[draft.fromDate !== null ? 'fromDate' : 'dueDate'] = ['date']
       if (draft.fromDate !== null && draft.dueDate !== null && draft.fromDate < draft.dueDate) {
         endDate = draft.dueDate
         map.dueDate = ['endDate']
       }
-      lines = [draft.description, ...taskExtraLines(draft)]
+      const place = placeForEvent(draft.places, ctx)
+      location = place.location
+      placeId = place.placeId
+      map.places = ['location']
+      lines = [draft.description, ...taskExtraLines(draft), place.rest]
       tagIds = draft.tagIds
       break
-    case 'ITEM':
+    }
+    case 'ITEM': {
       date = draft.neededBy
       map.neededBy = ['date']
-      lines = [line('Menge', draft.quantity), shopsLine(draft.shops, ctx), draft.note]
+      const place = placeForEvent(draft.shops, ctx)
+      location = place.location
+      placeId = place.placeId
+      map.shops = ['location']
+      lines = [line('Menge', draft.quantity), place.rest, draft.note]
       break
+    }
     case 'SHIPMENT': {
       date = draft.expectedOn ?? draft.pickupUntil ?? draft.sendBy
       const source =
@@ -259,6 +300,7 @@ function toEvent(draft: Committable, ctx: DraftContextLite): DictationEventDraft
       map[source] = ['date']
       map.pickupPlace = ['location']
       location = shopName(draft.pickupPlace, ctx)
+      placeId = draft.pickupPlace?.kind === 'MATCH' ? draft.pickupPlace.shopId : null
       lines = [
         line('Händler', shopName(draft.merchant, ctx)),
         line('Sendungsnummer', draft.tracking),
@@ -282,6 +324,7 @@ function toEvent(draft: Committable, ctx: DraftContextLite): DictationEventDraft
     startTime: null,
     endTime: null,
     location: place.text,
+    placeId: place.text === null ? null : placeId,
     description: description.text,
     busy: true,
     tagIds,
@@ -297,16 +340,20 @@ function toItem(draft: Committable, ctx: DraftContextLite): DictationItemDraft {
     case 'EVENT':
       neededBy = draft.date
       map.date = ['neededBy']
+      shops = eventPlaceRefs(draft)
+      if (shops.length > 0) map.location = ['shops']
       lines = [
         timeLine(draft),
         endDateLine(draft, ctx),
-        line('Ort', draft.location),
+        shops.length > 0 ? null : line('Ort', draft.location),
         draft.description,
       ]
       break
     case 'TASK':
       neededBy = draft.dueDate ?? draft.fromDate
       map[draft.dueDate !== null ? 'dueDate' : 'fromDate'] = ['neededBy']
+      shops = [...draft.places]
+      map.places = ['shops']
       lines = [draft.description, ...taskExtraLines(draft)]
       break
     case 'SHIPMENT':
@@ -369,7 +416,12 @@ function toShipment(draft: Committable, ctx: DraftContextLite): DictationShipmen
         expectedOn = draft.fromDate
         map.fromDate = ['expectedOn']
       }
-      lines = [draft.description, fromDateLine(draft, ctx), ...taskExtraLines(draft)]
+      lines = [
+        draft.description,
+        fromDateLine(draft, ctx),
+        ...taskExtraLines(draft),
+        shopsLine(draft.places, ctx),
+      ]
       break
     case 'ITEM':
       expectedOn = draft.neededBy
@@ -605,7 +657,8 @@ function asNewEntry(entry: DictationModelEntry, toKind: DictationEntityKind): Di
     changeOp: 'NONE',
     targetKind: 'NONE',
     targetTitle: '',
-    targetShop: '',
+    targetPlace: '',
+    removePlaces: [],
     shiftMinutes: 0,
     targetDate: { value: '', basis: 'NONE', weekday: 0, offset: 0 },
     targetTime: { value: '', basis: 'NONE' },
@@ -624,11 +677,15 @@ function asNewEntry(entry: DictationModelEntry, toKind: DictationEntityKind): Di
   if (entry.startTime.basis === 'NONE' && entry.targetTime.basis !== 'NONE') {
     next.startTime = entry.targetTime
   }
-  if (toKind === 'ITEM' && entry.shop.trim() === '' && entry.targetShop.trim() !== '') {
-    next.shop = entry.targetShop
+  if (
+    (toKind === 'ITEM' || toKind === 'TASK') &&
+    entry.places.length === 0 &&
+    entry.targetPlace.trim() !== ''
+  ) {
+    next.places = [entry.targetPlace]
   }
-  if (toKind === 'SHIPMENT' && entry.merchant.trim() === '' && entry.targetShop.trim() !== '') {
-    next.merchant = entry.targetShop
+  if (toKind === 'SHIPMENT' && entry.merchant.trim() === '' && entry.targetPlace.trim() !== '') {
+    next.merchant = entry.targetPlace
   }
   return next
 }

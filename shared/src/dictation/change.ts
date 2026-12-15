@@ -13,11 +13,12 @@ import {
   type DictationTargetSnapshot,
 } from '../contracts/dictation.js'
 import { addPlainDays, plainDaysBetween } from '../procurement/plain-date.js'
+import { MAX_TASK_PLACES } from '../contracts/tasks.js'
 import { MAX_ESTIMATED_DURATION_MINUTES } from '../tasks/dates.js'
-import { replaceEszett } from '../text/fold.js'
+import { foldGerman, replaceEszett } from '../text/fold.js'
 import { localDateOf, startOfLocalDay, type PlainDate } from '../time/timezone.js'
 import { resolveWallClock, wallClockOf } from '../time/wall-clock.js'
-import { Collector, shopRef } from './collector.js'
+import { Collector, exactPlace, placeRefs, placeText, shopRef } from './collector.js'
 import {
   clockMinutesOf,
   clockTimeOf,
@@ -64,6 +65,8 @@ export const TOUCHED_FIELDS = [
   'quantity',
   'neededBy',
   'shops',
+  /** Mögliche Orte einer Aufgabe (Paket D1). */
+  'places',
   'expectedOn',
   'pickupUntil',
   'sendBy',
@@ -85,11 +88,13 @@ export const EMPTY_CHANGE_VALUES: DictationChangeValues = {
   durationMinutes: null,
   allDay: null,
   location: null,
+  placeId: null,
   fromDate: null,
   dueDate: null,
   quantity: null,
   neededBy: null,
   shops: null,
+  removePlaces: null,
   expectedOn: null,
   pickupUntil: null,
   sendBy: null,
@@ -158,7 +163,8 @@ const UNSURE_CHANGE: Partial<Record<DictationUnsureField, DictationFlagField>> =
   allDay: 'allDay',
   location: 'location',
   quantity: 'quantity',
-  shop: 'shops',
+  places: 'shops',
+  removePlaces: 'shops',
   merchant: 'merchant',
   pickupPlace: 'pickupPlace',
   tracking: 'tracking',
@@ -183,7 +189,7 @@ export function changeDraftFromModel(
 
   const targetDay = resolveModelDate(entry.targetDate, 'start', ctx.today).date
   const targetTime = resolveModelTime(entry.targetTime).time
-  const shopText = replaceEszett(entry.targetShop).trim()
+  const shopText = placeText(entry.targetPlace).name
 
   // Neue Werte, nur Gesagtes.
   const date = c.land(c.pick('start', ['date']), ['date'])
@@ -214,7 +220,14 @@ export function changeDraftFromModel(
     entry.durationMinutes > 0 && entry.durationMinutes <= MAX_ESTIMATED_DURATION_MINUTES
       ? entry.durationMinutes
       : null
-  const shop = shopRef(entry.shop, ctx.shops)
+  // Orte (Paket D1): genannte Orte und wegfallende; was sie bewirken, hängt
+  // von der Art des gewählten Eintrags ab (`applyChange`).
+  const places = placeRefs(entry.places, ctx.shops)
+  const removed = placeRefs(entry.removePlaces, ctx.shops)
+  // Ein Ort eines Termins verknüpft nur bei genauem Namen (wie beim Anlegen).
+  let location = c.text(placeText(entry.location).name, 500, 'location')
+  const linked = exactPlace(location, ctx.shops)
+  if (linked) location = linked.name
   const renamed =
     saidTitle !== '' && duplicateKey(saidTitle) !== duplicateKey(queryTitle)
       ? (c.text(saidTitle, TITLE_MAX, 'title') ?? null)
@@ -230,12 +243,14 @@ export function changeDraftFromModel(
     endTime: end?.time ?? null,
     durationMinutes: duration,
     allDay: entry.allDay ? true : null,
-    location: c.text(entry.location, 500, 'location'),
+    location,
+    placeId: linked?.id ?? null,
     fromDate,
     dueDate,
     quantity: c.text(entry.quantity, 50, 'quantity'),
     neededBy,
-    shops: shop ? [shop] : null,
+    shops: places.length > 0 ? places : null,
+    removePlaces: removed.length > 0 ? removed : null,
     expectedOn,
     pickupUntil,
     sendBy,
@@ -414,6 +429,8 @@ export interface AppliedChange {
 }
 
 type ShopNames = ReadonlyArray<{ id: string; name?: string }>
+/** Ein Ort im Schnappschuss (`shopId` leer = neu). */
+type PlaceName = { shopId: string; name: string; online?: boolean }
 
 class Marks {
   flags: DictationFlag[] = []
@@ -473,7 +490,12 @@ function noteLines(lines: ReadonlyArray<string | null>): string | null {
   return kept.length === 0 ? null : clipText(kept.join('\n'), 2000).text
 }
 
-function applyEvent(b: EventSnapshot, ch: DictationChangeValues, m: Marks): EventSnapshot {
+function applyEvent(
+  b: EventSnapshot,
+  ch: DictationChangeValues,
+  m: Marks,
+  shops: ShopNames,
+): EventSnapshot {
   const a: EventSnapshot = { ...b }
   let newDate = ch.date
   if (newDate === null) {
@@ -566,14 +588,104 @@ function applyEvent(b: EventSnapshot, ch: DictationChangeValues, m: Marks): Even
     }
   }
   if (ch.title !== null) a.title = ch.title
-  if (ch.location !== null) a.location = ch.location
+  /*
+   * Der Ort (Paket D1): `location` mit `placeId` = Ort aus der Liste, ohne =
+   * freier Ort. Nennt die KI den Ort nur als Ort (`shops`), gilt der erste;
+   * ein unbekannter bleibt ein freier Ort (Termine legen keine Orte an).
+   */
+  if (ch.location !== null) {
+    a.location = ch.location
+    a.placeId = ch.placeId ?? null
+  } else if (ch.shops !== null && ch.shops[0]) {
+    const first = ch.shops[0]
+    if (first.kind === 'AMBIGUOUS') {
+      m.add('location', 'INVALID', 'SHOP_AMBIGUOUS')
+    } else if (first.kind === 'MATCH') {
+      a.location = shops.find((s) => s.id === first.shopId)?.name ?? a.location
+      a.placeId = first.shopId
+    } else {
+      a.location = first.newShop
+      a.placeId = null
+    }
+  }
   return a
+}
+
+/** Ein Ort aus der Liste bzw. ein neuer, als Eintrag im Schnappschuss. */
+function namedPlace(ref: DictationShopRef, shops: ShopNames): PlaceName | null {
+  return shopNameOf(ref, shops)
+}
+
+const placeKey = (place: PlaceName) =>
+  place.shopId !== '' ? `id:${place.shopId}` : `neu:${foldGerman(place.name.trim())}`
+
+function byName(a: PlaceName, b: PlaceName): number {
+  return a.name.localeCompare(b.name, 'de-CH') || a.shopId.localeCompare(b.shopId)
+}
+
+/**
+ * Wegfallende Orte (`removePlaces`) in einer Liste finden: ein bekannter Ort
+ * über seine Kennung, ein mehrdeutiger über die Kandidaten, die die Liste
+ * trägt, ein unbekannter Name («nicht in Wetzikon») über den einen Ort der
+ * Liste, dessen Name ihn enthält. Was nicht eindeutig passt, bleibt.
+ */
+function withoutPlaces(
+  list: readonly PlaceName[],
+  removed: readonly DictationShopRef[] | null,
+): PlaceName[] {
+  if (removed === null) return [...list]
+  let out = [...list]
+  for (const ref of removed) {
+    let hits: PlaceName[]
+    if (ref.kind === 'MATCH') hits = out.filter((p) => p.shopId === ref.shopId)
+    else if (ref.kind === 'AMBIGUOUS') hits = out.filter((p) => ref.shopIds.includes(p.shopId))
+    else {
+      const wanted = foldGerman(ref.newShop.trim())
+      hits = out.filter((p) => foldGerman(p.name).includes(wanted))
+    }
+    if (hits.length === 1) out = out.filter((p) => p !== hits[0])
+  }
+  return out
+}
+
+/**
+ * Mögliche Orte einer Aufgabe ändern (Entscheid 12): genannte kommen dazu,
+ * `removePlaces` fallen weg. Ein Ort eines Termins aus der Liste
+ * (`location` mit `placeId`) gilt bei einer Aufgabe als genannter Ort.
+ */
+function applyTaskPlaces(
+  b: TaskSnapshot,
+  ch: DictationChangeValues,
+  m: Marks,
+  shops: ShopNames,
+): PlaceName[] {
+  const added: DictationShopRef[] = [...(ch.shops ?? [])]
+  if (added.length === 0 && ch.location !== null && ch.placeId) {
+    added.push({ kind: 'MATCH', shopId: ch.placeId })
+  }
+  const current = b.places ?? []
+  if (added.length === 0 && ch.removePlaces === null) return current
+  if (added.some((ref) => ref.kind === 'AMBIGUOUS')) {
+    m.add('places', 'INVALID', 'SHOP_AMBIGUOUS')
+    return current
+  }
+  const next = withoutPlaces(current, ch.removePlaces)
+  for (const ref of added) {
+    const named = namedPlace(ref, shops)
+    if (named && !next.some((p) => placeKey(p) === placeKey(named))) next.push(named)
+  }
+  next.sort(byName)
+  const changed = canonical(placeIdsOf(next)) !== canonical(placeIdsOf(current))
+  if (changed && b.errand) m.add('places', 'INVALID', 'PLACES_ERRAND')
+  if (next.length > MAX_TASK_PLACES) m.add('places', 'INVALID', 'PLACES_TOO_MANY')
+  return next
 }
 
 function applyTask(
   b: TaskSnapshot,
   ch: DictationChangeValues,
   m: Marks,
+  shops: ShopNames,
 ): {
   after: TaskSnapshot
   note: string | null
@@ -608,7 +720,9 @@ function applyTask(
   }
   if (ch.durationMinutes !== null) a.estimatedMinutes = ch.durationMinutes
   if (ch.title !== null) a.title = ch.title
-  // Uhrzeit und Ort einer Aufgabe: als Zeilen in die Beschreibung (wie beim Anlegen).
+  a.places = applyTaskPlaces(b, ch, m, shops)
+  const placeAsLocation = ch.location !== null && ch.placeId !== null && ch.shops === null
+  // Uhrzeit und ein freier Ort einer Aufgabe: als Zeilen in die Beschreibung (wie beim Anlegen).
   let timeLine: string | null = null
   if (ch.startTime !== null) {
     timeLine = ch.endTime ? `um ${ch.startTime} bis ${ch.endTime}` : `um ${ch.startTime}`
@@ -617,19 +731,20 @@ function applyTask(
   const note = noteLines([
     ch.noteAppend,
     timeLine,
-    ch.location !== null ? `Ort: ${ch.location}` : null,
+    ch.location !== null && !placeAsLocation ? `Ort: ${ch.location}` : null,
   ])
   return { after: a, note }
 }
 
-function shopNameOf(
-  ref: DictationShopRef,
-  shops: ShopNames,
-): { shopId: string; name: string } | null {
+function shopNameOf(ref: DictationShopRef, shops: ShopNames): PlaceName | null {
   if (ref.kind === 'MATCH') {
     return { shopId: ref.shopId, name: shops.find((s) => s.id === ref.shopId)?.name ?? '' }
   }
-  if (ref.kind === 'NEW') return { shopId: '', name: ref.newShop }
+  if (ref.kind === 'NEW') {
+    return ref.online
+      ? { shopId: '', name: ref.newShop, online: true }
+      : { shopId: '', name: ref.newShop }
+  }
   return null
 }
 
@@ -658,7 +773,7 @@ function applyItem(
     if (ch.shops.some((ref) => ref.kind === 'AMBIGUOUS')) {
       m.add('shops', 'INVALID', 'SHOP_AMBIGUOUS')
     } else {
-      const next: Array<{ shopId: string; name: string }> = []
+      const next: PlaceName[] = []
       for (const ref of ch.shops) {
         const named = shopNameOf(ref, shops)
         if (named && !next.some((s) => s.shopId === named.shopId && s.name === named.name)) {
@@ -668,6 +783,8 @@ function applyItem(
       a.shops = next
     }
   }
+  // «nicht bei der Migros» (Paket D1): der Ort fällt weg, die Reihenfolge bleibt.
+  if (ch.removePlaces !== null) a.shops = withoutPlaces(a.shops, ch.removePlaces)
   return a
 }
 
@@ -738,6 +855,11 @@ function canonical(value: unknown): string {
   )
 }
 
+/** Orte zum Vergleich: Kennung bzw. Name eines neuen, ohne Reihenfolge (fehlt bei älteren: leer). */
+function placeIdsOf(places: readonly PlaceName[] | undefined): string[] {
+  return (places ?? []).map(placeKey).sort()
+}
+
 /** Welche Felder sich zwischen zwei Schnappschüssen derselben Art unterscheiden. */
 function diffTouched(b: DictationTargetSnapshot, a: DictationTargetSnapshot): TouchedField[] {
   const out: TouchedField[] = []
@@ -745,11 +867,14 @@ function diffTouched(b: DictationTargetSnapshot, a: DictationTargetSnapshot): To
   if (a.title !== b.title) out.push('title')
   if (a.kind === 'EVENT' && b.kind === 'EVENT') {
     if (!sameTiming(a, b)) out.push('timing')
-    if (a.location !== b.location) out.push('location')
+    if (a.location !== b.location || (a.placeId ?? null) !== (b.placeId ?? null)) {
+      out.push('location')
+    }
   }
   if (a.kind === 'TASK' && b.kind === 'TASK') {
     if (a.fromDate !== b.fromDate || a.dueDate !== b.dueDate) out.push('dates')
     if (a.estimatedMinutes !== b.estimatedMinutes) out.push('estimatedMinutes')
+    if (differs(placeIdsOf(a.places), placeIdsOf(b.places))) out.push('places')
   }
   if (a.kind === 'ITEM' && b.kind === 'ITEM') {
     if (a.quantity !== b.quantity) out.push('quantity')
@@ -835,10 +960,10 @@ export function applyChange(
   let note = changes.noteAppend
   switch (before.kind) {
     case 'EVENT':
-      after = applyEvent(before, changes, m)
+      after = applyEvent(before, changes, m, shops)
       break
     case 'TASK': {
-      const applied = applyTask(before, changes, m)
+      const applied = applyTask(before, changes, m, shops)
       after = applied.after
       note = applied.note
       break
@@ -907,8 +1032,8 @@ export function alreadyDone(snapshot: DictationTargetSnapshot): boolean {
 
 // ── Requests an die Fachdienste ──────────────────────────────────────────────
 
-/** Ein Laden im Request: bestehend oder neu (legt der Server an). */
-export type DictationChangeShopInput = { shopId: string } | { newShop: string }
+/** Ein Ort im Request: bestehend oder neu (legt der Server an, online nur wenn erkannt). */
+export type DictationChangeShopInput = { shopId: string } | { newShop: string; online?: boolean }
 
 export interface TaskChangeUpdate {
   title?: string
@@ -916,10 +1041,14 @@ export interface TaskChangeUpdate {
   /** Beginn des gemeinten Tages; `normalizeTaskDate` macht auf dem Server die exklusive Grenze daraus. */
   latestEndAt?: string | null
   estimatedDurationMinutes?: number | null
+  /** Die möglichen Orte nachher, ganz (der Server macht daraus `placeIds`). */
+  places?: DictationChangeShopInput[]
 }
 export interface EventChangeUpdate {
   title?: string
   location?: string | null
+  /** Nur mit `location`: der Ort aus der Liste bzw. `null` = freier Ort. */
+  placeId?: string | null
   isAllDay?: boolean
   startsAt?: string | null
   endsAt?: string | null
@@ -965,11 +1094,10 @@ export type ChangeRequestResult =
     }
   | { ok: false; issues: Array<{ path: string; message: string }> }
 
-function shopInputOf(
-  named: { shopId: string; name: string } | null,
-): DictationChangeShopInput | null {
+function shopInputOf(named: PlaceName | null): DictationChangeShopInput | null {
   if (named === null) return null
-  return named.shopId === '' ? { newShop: named.name } : { shopId: named.shopId }
+  if (named.shopId !== '') return { shopId: named.shopId }
+  return named.online ? { newShop: named.name, online: true } : { newShop: named.name }
 }
 
 /** Update-Request, der die berührten Felder auf die Werte von `target` setzt. */
@@ -990,12 +1118,21 @@ function updateFor(
         update.latestEndAt = target.dueDate ? startOfLocalDay(target.dueDate).toISOString() : null
       }
       if (has('estimatedMinutes')) update.estimatedDurationMinutes = target.estimatedMinutes
+      if (has('places')) {
+        update.places = (target.places ?? [])
+          .map((p) => shopInputOf(p))
+          .filter((p): p is DictationChangeShopInput => p !== null)
+      }
       return { kind: 'TASK', op: 'UPDATE', update, noteAppend }
     }
     case 'EVENT': {
       const update: EventChangeUpdate = {}
       if (has('title')) update.title = target.title
-      if (has('location')) update.location = target.location
+      if (has('location')) {
+        update.location = target.location
+        // Ältere Rückgängig-Angaben kennen `placeId` nicht: dann nur der Text.
+        if (target.placeId !== undefined) update.placeId = target.placeId
+      }
       if (has('timing')) {
         if (target.allDay) {
           Object.assign(update, {
@@ -1137,12 +1274,14 @@ const EVENT_STATUS_TEXT: Record<EventSnapshot['status'], string> = {
   NOT_COMPLETED: 'nicht durchgeführt',
 }
 
-const shopsText = (shops: ReadonlyArray<{ shopId: string; name: string }>) =>
-  shops.length === 0
+const newPlaceText = (s: PlaceName) =>
+  s.online ? `${s.name} (neuer Online-Ort)` : `${s.name} (neuer Ort)`
+const shopsText = (shops: readonly PlaceName[] | undefined) =>
+  !shops || shops.length === 0
     ? '–'
-    : shops.map((s) => (s.shopId === '' ? `${s.name} (neuer Ort)` : s.name)).join(', ')
-const shopText = (shop: { shopId: string; name: string } | null) =>
-  shop === null ? '–' : shop.shopId === '' ? `${shop.name} (neuer Ort)` : shop.name
+    : shops.map((s) => (s.shopId === '' ? newPlaceText(s) : s.name)).join(', ')
+const shopText = (shop: PlaceName | null) =>
+  shop === null ? '–' : shop.shopId === '' ? newPlaceText(shop) : shop.name
 const text = (value: string | null) => (value === null || value === '' ? '–' : value)
 
 /** Löschen eines Serienvorkommens: kein Papierkorb (siehe `changeSummary`). */
@@ -1186,8 +1325,21 @@ export function changeSummary(
           : { label: null, from: eventTiming(before, today), to: eventTiming(a, today) },
       )
     }
-    if (has('location'))
-      lines.push({ label: 'Ort', from: text(before.location), to: text(a.location) })
+    if (has('location')) {
+      // Gleicher Text, nur die Verknüpfung ändert sich: sagen, was sich ändert.
+      const linkOnly = (before.location ?? '') === (a.location ?? '') && a.location !== null
+      const mark = (placeId: string | null | undefined) =>
+        placeId ? ' (aus der Liste)' : ' (freier Ort)'
+      lines.push(
+        linkOnly
+          ? {
+              label: 'Ort',
+              from: text(before.location) + mark(before.placeId),
+              to: text(a.location) + mark(a.placeId),
+            }
+          : { label: 'Ort', from: text(before.location), to: text(a.location) },
+      )
+    }
   }
   if (before.kind === 'TASK' && a.kind === 'TASK') {
     if (has('dates')) {
@@ -1215,6 +1367,9 @@ export function changeSummary(
           })
         }
       }
+    }
+    if (has('places')) {
+      lines.push({ label: 'Orte', from: shopsText(before.places), to: shopsText(a.places) })
     }
     if (has('estimatedMinutes')) {
       const minutes = (v: number | null) => (v === null ? '–' : `${v} Min.`)

@@ -91,7 +91,7 @@ function modelEntry(): DictationModelEntry {
     showAsFree: false,
     location: '',
     quantity: '',
-    shop: '',
+    places: [],
     neededBy: date,
     shipmentType: 'NONE',
     merchant: '',
@@ -103,7 +103,8 @@ function modelEntry(): DictationModelEntry {
     changeOp: 'NONE',
     targetKind: 'NONE',
     targetTitle: '',
-    targetShop: '',
+    targetPlace: '',
+    removePlaces: [],
     shiftMinutes: 0,
     targetDate: date,
     targetTime: time,
@@ -122,6 +123,7 @@ function taskDraft(): DictationTaskDraft {
     fromDate: null,
     dueDate: '2026-12-03',
     estimatedMinutes: null,
+    places: [],
     tagIds: [],
   }
 }

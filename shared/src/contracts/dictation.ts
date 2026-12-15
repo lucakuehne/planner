@@ -112,6 +112,8 @@ export const DICTATION_FLAG_FIELDS = [
   'quantity',
   'neededBy',
   'shops',
+  /** Mögliche Orte einer Aufgabe (Paket D1). */
+  'places',
   'shipmentType',
   'merchant',
   'pickupPlace',
@@ -163,6 +165,9 @@ export const DICTATION_FLAG_CODES = [
   'NOT_FOR_KIND',
   'DELIVERY_WINDOW',
   'SHIFT_ROUNDED',
+  /** Ein Einkaufsgang hat genau einen Ort (Entwurf Orte, E3). */
+  'PLACES_ERRAND',
+  'PLACES_TOO_MANY',
 ] as const
 export type DictationFlagCode = (typeof DICTATION_FLAG_CODES)[number]
 
@@ -202,6 +207,8 @@ export const DICTATION_FLAG_TEXTS: Record<DictationFlagCode, string> = {
   NOT_FOR_KIND: 'Geht bei dieser Art nicht',
   DELIVERY_WINDOW: 'Lieferfenster bei der Sendung entfernen',
   SHIFT_ROUNDED: 'auf ganze Tage gerundet',
+  PLACES_ERRAND: 'Ein Einkaufsgang hat genau einen Ort',
+  PLACES_TOO_MANY: 'Höchstens 10 Orte je Aufgabe',
 }
 
 /** Graue Hinweise ohne Wertung. */
@@ -264,10 +271,18 @@ export const dictationHintSchema = z.object({
 })
 export type DictationHint = z.infer<typeof dictationHintSchema>
 
-/** Ein Laden aus dem Diktat: bekannt, neu (wird beim Übernehmen angelegt) oder mehrdeutig. */
+/**
+ * Ein Ort aus dem Diktat: bekannt, neu (wird beim Übernehmen angelegt) oder
+ * mehrdeutig. Ein neuer Ort ist vor Ort, ausser die KI hat ihn als online
+ * erkannt (`online`, Paket D1; fehlt bei älteren Karten).
+ */
 export const dictationShopRefSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('MATCH'), shopId: z.string() }),
-  z.object({ kind: z.literal('NEW'), newShop: z.string().trim().min(1).max(100) }),
+  z.object({
+    kind: z.literal('NEW'),
+    newShop: z.string().trim().min(1).max(100),
+    online: z.boolean().optional(),
+  }),
   z.object({
     kind: z.literal('AMBIGUOUS'),
     query: z.string().max(100),
@@ -313,6 +328,11 @@ export const dictationTaskDraftSchema = z.object({
   /** «bis», der Tag selbst (inklusiv). Exklusiv wird es erst auf dem Server. */
   dueDate: plainDate.nullable(),
   estimatedMinutes: z.number().int().positive().max(MAX_ESTIMATED_DURATION_MINUTES).nullable(),
+  /**
+   * Mögliche Orte (Paket D1); diktierte Aufgaben werden nie Einkaufsgänge.
+   * Fehlt bei Karten von davor: leer.
+   */
+  places: z.array(dictationShopRefSchema).max(20).default([]),
   tagIds,
 })
 
@@ -327,6 +347,11 @@ export const dictationEventDraftSchema = z.object({
   startTime: timeOfDay.nullable(),
   endTime: timeOfDay.nullable(),
   location: z.string().max(500).nullable(),
+  /**
+   * Der Ort aus der Ortsliste, wenn `location` genau sein Name ist (Paket D1);
+   * sonst ist `location` ein freier Ort. Ein unbekannter Ort legt keinen an.
+   */
+  placeId: z.string().nullable().default(null),
   description: z.string().max(50_000).nullable(),
   /** `false` = «belegt keine Zeit» (Geburtstag). */
   busy: z.boolean(),
@@ -366,7 +391,15 @@ export const dictationUntypedDraftSchema = z.object({ kind: z.literal('UNTYPED')
 
 // ── Änderungen an Bestehendem (`docs/spec-diktat-aendern.md`, 7) ─────────────
 
-const shopName = z.object({ shopId: z.string(), name: z.string().max(200) })
+/**
+ * Ein Ort im Schnappschuss; `shopId` leer = neu (legt das Übernehmen an),
+ * `online` nur bei neuen, von der KI als online erkannten Orten.
+ */
+const shopName = z.object({
+  shopId: z.string(),
+  name: z.string().max(200),
+  online: z.boolean().optional(),
+})
 
 /**
  * Schnappschuss «vorher» eines bestehenden Eintrags, als Wanduhrzeit (Zürich)
@@ -383,6 +416,10 @@ export const dictationTargetSnapshotSchema = z.discriminatedUnion('kind', [
     dueDate: plainDate.nullable(),
     estimatedMinutes: z.number().int().nullable(),
     statusCategory: z.enum(STATUS_CATEGORIES),
+    /** Mögliche Orte nach Name (auch Orte im Papierkorb, E12); fehlt bei älteren: leer. */
+    places: z.array(shopName).max(20).default([]),
+    /** Ein Einkaufsgang (Gang-Ort gesetzt): mögliche Orte gibt es dann nicht. */
+    errand: z.boolean().default(false),
   }),
   z.object({
     kind: z.literal('EVENT'),
@@ -394,6 +431,8 @@ export const dictationTargetSnapshotSchema = z.discriminatedUnion('kind', [
     startTime: timeOfDay.nullable(),
     endTime: timeOfDay.nullable(),
     location: z.string().max(500).nullable(),
+    /** Der verknüpfte Ort (Paket D1); fehlt bei älteren: `null`. */
+    placeId: z.string().nullable().default(null),
     status: z.enum(EVENT_STATUSES),
     seriesId: z.string().nullable(),
     /** Lieferfenster einer Sendung. */
@@ -444,13 +483,25 @@ export const dictationChangeValuesSchema = z.object({
   durationMinutes: z.number().int().positive().max(MAX_ESTIMATED_DURATION_MINUTES).nullable(),
   allDay: z.literal(true).nullable(),
   location: z.string().max(500).nullable(),
+  /**
+   * Termin: der Ort aus der Liste zu `location` (nur zusammen mit `location`;
+   * `null` = freier Ort). Fehlt bei älteren Karten.
+   */
+  placeId: z.string().nullable().default(null),
   // Aufgabe
   fromDate: plainDate.nullable(),
   dueDate: plainDate.nullable(),
   // Besorgung
   quantity: z.string().max(50).nullable(),
   neededBy: plainDate.nullable(),
+  /**
+   * Genannte Orte: Besorgung — ersetzt die Orte (der erste ist der Hauptort);
+   * Aufgabe — kommen zu den möglichen Orten dazu; Termin — der erste wird der
+   * Ort, wenn `location` fehlt.
+   */
   shops: z.array(dictationShopRefSchema).min(1).max(20).nullable(),
+  /** Orte, die wegfallen (Aufgabe, Besorgung; Paket D1). Fehlt bei älteren Karten. */
+  removePlaces: z.array(dictationShopRefSchema).min(1).max(20).nullable().default(null),
   // Sendung
   expectedOn: plainDate.nullable(),
   pickupUntil: plainDate.nullable(),

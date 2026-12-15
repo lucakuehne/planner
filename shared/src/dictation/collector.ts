@@ -5,7 +5,7 @@ import type {
   DictationShopRef,
 } from '../contracts/dictation.js'
 import { resolveShopQuery, shopNameFromQuery } from '../procurement/shop-query.js'
-import { replaceEszett } from '../text/fold.js'
+import { foldGerman, replaceEszett } from '../text/fold.js'
 import type { PlainDate } from '../time/timezone.js'
 import { resolveModelDate, type DictationDateRole, type DictationMark } from './dates.js'
 import { addFlags, clipText } from './flags.js'
@@ -114,12 +114,25 @@ export class Collector {
 
 const SHOP_NAME_MAX = 100
 
-/** Der Ladenbezug eines gesagten Namens (Regel 9); leer → `null`. */
+/** «Digitec (online)»: so markiert die KI einen Online-Ort (Paket D1). */
+const ONLINE_MARK = /\s*\(\s*online\s*\)\s*$/i
+
+/** Ein gesagter Ortsname ohne die Markierung «(online)» und ob sie dastand. */
+export function placeText(name: string): { name: string; online: boolean } {
+  const cleaned = replaceEszett(name).trim()
+  const online = ONLINE_MARK.test(cleaned)
+  return { name: online ? cleaned.replace(ONLINE_MARK, '').trim() : cleaned, online }
+}
+
+/**
+ * Der Ortsbezug eines gesagten Namens (Regel 9); leer → `null`. Ein neuer Ort
+ * mit «(online)» wird als Online-Ort angelegt; ein bekannter Ort behält seine Art.
+ */
 export function shopRef(
   name: string,
   shops: ReadonlyArray<{ id: string; name: string }>,
 ): DictationShopRef | null {
-  const query = replaceEszett(name).trim()
+  const { name: query, online } = placeText(name)
   if (query === '') return null
   const resolved = resolveShopQuery(query, shops)
   if (resolved.kind === 'MATCH') return { kind: 'MATCH', shopId: resolved.shopId }
@@ -131,5 +144,49 @@ export function shopRef(
     }
   }
   const newShop = clipText(shopNameFromQuery(query), SHOP_NAME_MAX).text.trim()
-  return newShop === '' ? null : { kind: 'NEW', newShop }
+  if (newShop === '') return null
+  return online ? { kind: 'NEW', newShop, online: true } : { kind: 'NEW', newShop }
+}
+
+/** Schlüssel für doppelte Orte: gleiche Id bzw. gleicher Name (ohne Gross/Klein, ä = ae). */
+export function shopRefKey(ref: DictationShopRef): string {
+  if (ref.kind === 'MATCH') return `id:${ref.shopId}`
+  if (ref.kind === 'NEW') return `neu:${foldGerman(ref.newShop.trim())}`
+  return `?:${foldGerman(ref.query.trim())}`
+}
+
+/** Mehrere gesagte Orte → Bezüge, ohne Doppel, höchstens `max`. */
+export function placeRefs(
+  names: readonly string[],
+  shops: ReadonlyArray<{ id: string; name: string }>,
+  max = 20,
+): DictationShopRef[] {
+  const out: DictationShopRef[] = []
+  const seen = new Set<string>()
+  for (const name of names) {
+    const ref = shopRef(name, shops)
+    if (ref === null) continue
+    const key = shopRefKey(ref)
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(ref)
+    if (out.length >= max) break
+  }
+  return out
+}
+
+/**
+ * Der Ort, dessen Name genau dem Text entspricht (Gross/Klein, Rand und
+ * «ä» = «ae» egal) — für Termine: nur ein genauer Name verknüpft (Entwurf
+ * Orte, 10.2), ein Präfix nicht.
+ */
+export function exactPlace<T extends { id: string; name: string }>(
+  text: string | null,
+  shops: readonly T[],
+): T | null {
+  if (text === null) return null
+  const key = (value: string) => foldGerman(value.trim()).replace(/\s+/g, ' ')
+  const wanted = key(placeText(text).name)
+  if (wanted === '') return null
+  return shops.find((shop) => key(shop.name) === wanted) ?? null
 }

@@ -1,5 +1,19 @@
 # Spezifikation: Diktat-Erfassung, Stufe 1
 
+> **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, D1):** «Laden» heisst im
+> Diktat jetzt **Ort**. Das Schema an die KI trägt statt `shop` die Textliste `places` (Aufgabe:
+> mögliche Orte, auch mehrere; Besorgung: Orte, der erste ist der Hauptort), statt `targetShop`
+> `targetPlace` und neu `removePlaces` (nur Änderungen); 26 Eigenschaften, 2570 Zeichen. Der
+> Kontext nennt die **60 zuletzt benutzten Orte**, Online-Orte mit «(online)»; ein neuer Ort mit
+> «(online)» wird als Online-Ort angelegt (nie als Abholort). Aufgaben-Karten haben **«Orte»**
+> (bekannte als Marke, neue gelb «neuer Ort»), die Bearbeitung nutzt die Ortsauswahl der Aufgabe;
+> diktierte Aufgaben werden nie Einkaufsgänge, ein Ort landet nicht mehr als «Ort: …» in der
+> Beschreibung (nur ein unbekannter Text in `location` bleibt so). Termin-Karten verknüpfen einen
+> **genau** so geschriebenen Ort der Liste (`placeId`, Schreibweise der Liste), sonst bleibt der Ort
+> freier Text; Termine legen keine Orte an. Die Karte bearbeitet den Ort mit dem Kombi-Feld des
+> Termins. Gespeicherte Ergebnisse und Geräte-Entwürfe mit `shop`/`targetShop` und Karten ohne
+> `places`/`placeId` bleiben lesbar.
+
 > **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, R1a):** Aufgaben haben
 > keine Priorität mehr; die eigene Reihenfolge der Aufgabenliste sagt, was wichtiger ist.
 > Das Diktat erkennt keine Priorität mehr (Feld aus Schema, Anleitung, Karten und Messreihe

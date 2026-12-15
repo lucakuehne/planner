@@ -76,6 +76,7 @@ const task: DictationTaskDraft = {
   fromDate: '2026-12-03',
   dueDate: '2026-12-04',
   estimatedMinutes: 45,
+  places: [],
   tagIds: ['tag-arbeit'],
 }
 
@@ -92,6 +93,7 @@ const timedEvent: DictationEventDraft = {
   startTime: '14:30',
   endTime: '15:30',
   location: 'Praxis Meier',
+  placeId: null,
   description: 'Röntgenbild mitnehmen',
   busy: true,
   tagIds: ['tag-familie'],
@@ -193,6 +195,15 @@ describe('Aufgabe', () => {
     expect(unwrap(taskFormToDraft(form, task))).toEqual(task)
   })
 
+  it('die Orte bleiben (die Karte bearbeitet sie, Paket D1)', () => {
+    const places: DictationTaskDraft['places'] = [
+      { kind: 'MATCH', shopId: 'shop-uster' },
+      { kind: 'NEW', newShop: 'Waschportal', online: true },
+    ]
+    const withPlaces = { ...task, places }
+    expect(unwrap(taskFormToDraft(taskDraftToForm(withPlaces), withPlaces)).places).toEqual(places)
+  })
+
   it('leere Felder werden null; Satzteil, Marken, Hinweise und Duplikat bleiben', () => {
     const draft = unwrap(
       taskFormToDraft(
@@ -214,6 +225,7 @@ describe('Aufgabe', () => {
       fromDate: null,
       dueDate: null,
       estimatedMinutes: null,
+      places: [],
       tagIds: [],
     })
     expect(draft.fragment).toBe(task.fragment)
@@ -256,11 +268,21 @@ describe('Termin', () => {
       endTime: '15:30',
       endDay: '',
       location: 'Praxis Meier',
+      placeId: null,
       busy: true,
       descriptionMd: 'Röntgenbild mitnehmen',
       tagIds: ['tag-familie'],
     })
     expect(unwrap(eventFormToDraft(form, timedEvent))).toEqual(timedEvent)
+  })
+
+  it('Ort aus der Liste bleibt verknüpft; ohne Text keine Verknüpfung (Paket D1)', () => {
+    const linked = { ...timedEvent, placeId: 'shop-praxis' }
+    const form = eventDraftToForm(linked)
+    expect(form.placeId).toBe('shop-praxis')
+    expect(unwrap(eventFormToDraft(form, linked))).toEqual(linked)
+    const cleared = unwrap(eventFormToDraft({ ...form, location: '  ' }, linked))
+    expect(cleared).toMatchObject({ location: null, placeId: null })
   })
 
   it('Hin- und Rückweg ohne Verlust (ganztägig, mehrtägig, belegt keine Zeit)', () => {

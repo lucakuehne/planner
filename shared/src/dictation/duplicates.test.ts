@@ -380,6 +380,7 @@ describe('probeOf und draftDays', () => {
     startTime: null,
     endTime: null,
     location: null,
+    placeId: null,
     description: null,
     busy: true,
     tagIds: [],

@@ -158,6 +158,7 @@ export function isTransactionConflict(error: unknown): boolean {
  */
 const DRAFT_FIELD_OF: Record<DictationEntityKind, Readonly<Record<string, string>>> = {
   TASK: {
+    placeIds: 'places',
     descriptionMd: 'description',
     earliestStartAt: 'fromDate',
     latestEndAt: 'dueDate',
@@ -165,6 +166,7 @@ const DRAFT_FIELD_OF: Record<DictationEntityKind, Readonly<Record<string, string
     tagIds: 'tags',
   },
   EVENT: {
+    placeId: 'location',
     descriptionMd: 'description',
     isAllDay: 'allDay',
     startDate: 'date',
@@ -411,12 +413,37 @@ export class DictationCommitService {
   ): Promise<{ entityId: string; relisted: boolean }> {
     switch (prepared.kind) {
       case 'TASK': {
-        const request = validated(createTaskSchema, prepared.request)
+        // Mögliche Orte (Paket D1): bestehende prüfen, neue anlegen; nie ein Gang.
+        const { places, ...rest } = prepared.request
+        const inputs = places ?? []
+        await this.assertShopsExist(
+          wc.manager,
+          workspaceId,
+          inputs.map((input) => ({ input, path: 'places' })),
+        )
+        const placeIds: string[] = []
+        for (const input of inputs) {
+          const id = await this.resolveShop(ctx, wc, workspaceId, input, 'places', createdShopIds)
+          if (!placeIds.includes(id)) placeIds.push(id)
+        }
+        const request = validated(createTaskSchema, {
+          ...rest,
+          ...(placeIds.length > 0 ? { placeIds } : {}),
+        })
         const task = await this.tasks.createWithin(ctx, wc, request)
         return { entityId: task.id, relisted: false }
       }
       case 'EVENT': {
-        const request = validated(createEventSchema, prepared.request)
+        const placeId = await this.eventPlaceId(
+          wc.manager,
+          workspaceId,
+          prepared.request.placeId ?? null,
+          prepared.request.location ?? null,
+        )
+        const request = validated(createEventSchema, {
+          ...prepared.request,
+          placeId: placeId ?? undefined,
+        })
         const event = await this.events.createWithin(ctx, wc, request)
         return { entityId: event.id, relisted: false }
       }
@@ -470,6 +497,37 @@ export class DictationCommitService {
     }
   }
 
+  /**
+   * Der Ort eines diktierten Termins (Paket D1): der gewählte Ort, solange er
+   * im Mandanten und nicht im Papierkorb ist; sonst ein Ort, dessen Name genau
+   * dem Text entspricht (Gross/Klein und Rand egal). Kein Treffer: `null`,
+   * der Text bleibt ein freier Ort. Termine legen nie Orte an.
+   */
+  private async eventPlaceId(
+    db: Db,
+    workspaceId: string,
+    placeId: string | null,
+    location: string | null,
+  ): Promise<string | null> {
+    if (placeId !== null && UUID_RE.test(placeId)) {
+      const rows = await db.query<Array<{ id: string }>>(
+        `SELECT id FROM shops WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL`,
+        [placeId, workspaceId],
+      )
+      if (rows[0]) return rows[0].id
+    }
+    const text = location?.trim() ?? ''
+    if (text === '') return null
+    const rows = await db.query<Array<{ id: string }>>(
+      `SELECT id FROM shops
+        WHERE workspace_id = $1 AND deleted_at IS NULL AND lower(btrim(name)) = lower($2)
+        ORDER BY created_at, id
+        LIMIT 1`,
+      [workspaceId, text],
+    )
+    return rows[0]?.id ?? null
+  }
+
   /** Jeder bestehende Laden (`{ shopId }`) im Mandanten und nicht gelöscht, sonst `SHOP_DELETED`. */
   private async assertShopsExist(
     db: Db,
@@ -501,9 +559,10 @@ export class DictationCommitService {
   }
 
   /**
-   * Ein Ladenbezug → Laden-Id. Ein neuer Laden gilt als vorhanden, wenn ein
-   * nicht gelöschter Laden gleichen Namens existiert (`lower(name)`, die Regel
-   * des Eindeutigkeitsindex); sonst wird er angelegt (`STORE`, Entscheid 18).
+   * Ein Ortsbezug → Orts-Id. Ein neuer Ort gilt als vorhanden, wenn ein
+   * nicht gelöschter Ort gleichen Namens existiert (`lower(name)`, die Regel
+   * des Eindeutigkeitsindex; seine Art bleibt); sonst wird er angelegt
+   * (`STORE`, Entscheid 18; `ONLINE`, wenn die KI ihn als online erkannt hat).
    * In derselben Transaktion sieht die Suche auch, was dieser Eintrag schon
    * angelegt hat.
    */
@@ -516,7 +575,9 @@ export class DictationCommitService {
     createdShopIds: string[],
   ): Promise<string> {
     if ('shopId' in input) return input.shopId
-    const shopRequest = createShopSchema.safeParse({ name: input.newShop, kind: 'STORE' })
+    // Neu als Online-Ort nur, wenn die KI ihn so erkannt hat — nie als Abholort (E11).
+    const kind = input.online === true && path !== 'pickupPlace' ? 'ONLINE' : 'STORE'
+    const shopRequest = createShopSchema.safeParse({ name: input.newShop, kind })
     if (!shopRequest.success) {
       throw new DictationCommitFailure(
         'INVALID',
