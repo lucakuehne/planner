@@ -191,6 +191,22 @@ describe('describeTemplate', () => {
     ).toBe('„Coiffeur" · 1 h · Meier · 15 min Reisezeit')
   })
 
+  it('nennt «Nicht nötig» (Vervollständigen)', () => {
+    expect(
+      describeTemplate({
+        entityType: 'TASK',
+        items: [
+          {
+            id: 'i',
+            position: 0,
+            entityType: 'TASK',
+            payload: { title: 'Coiffeur anrufen', notNeeded: ['PLACE'] },
+          },
+        ],
+      }),
+    ).toBe('„Coiffeur anrufen" · Nicht nötig: Ort')
+  })
+
   it('sagt es, wenn eine Vorlage nichts vorbefüllt', () => {
     expect(
       describeTemplate({

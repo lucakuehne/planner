@@ -4,6 +4,7 @@ import {
   Bell,
   CalendarDays,
   CircleCheck,
+  ListChecks,
   LogOut,
   Menu,
   Pencil,
@@ -19,8 +20,16 @@ import {
 } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
-import { useCurrentWorkspace, usePendingCount, useTags, useUnreadCount } from '@/api/queries'
+import {
+  useCompletenessSummary,
+  useCurrentWorkspace,
+  usePendingCount,
+  useTags,
+  useUnreadCount,
+} from '@/api/queries'
+import { useQueryClient } from '@tanstack/vue-query'
 import NoticeToasts from '@/components/automation/NoticeToasts.vue'
+import CompletenessDialog from '@/components/completeness/CompletenessDialog.vue'
 import PendingEventHost from '@/components/automation/PendingEventHost.vue'
 import CaptureButton from '@/components/layout/CaptureButton.vue'
 import NewEntryDialog from '@/components/layout/NewEntryDialog.vue'
@@ -29,10 +38,17 @@ import Button from '@/components/ui/Button.vue'
 import { provideDictation } from '@/composables/useDictation'
 import { useModalFocus } from '@/composables/useModalFocus'
 import { configureNewEntry, useNewEntry } from '@/composables/useNewEntry'
+import {
+  configureCompleteness,
+  msUntilAfterMidnight,
+  refreshCompleteness,
+  useCompletenessDialog,
+} from '@/composables/useCompleteness'
 import { useServerEvents } from '@/composables/useServerEvents'
 import { clearBaskets } from '@/composables/shopBaskets'
 import { resetTickSession } from '@/composables/useItemTicks'
 import { useViewPreference } from '@/composables/useViewPreference'
+import { countLabel } from '@/lib/completeness'
 import { TAGS_ENABLED } from '@/lib/features'
 import { clearTicks } from '@/lib/offline-ticks'
 import { AREAS, AREA_LABELS, type Area } from '@/router/routes'
@@ -71,6 +87,33 @@ const pendingCount = usePendingCount()
 const unreadCount = useUnreadCount()
 const unread = computed(() => unreadCount.data.value?.unread ?? 0)
 const pending = computed(() => pendingCount.data.value?.open ?? 0)
+
+/*
+ * Vervollständigen (Entwurf Orte, 2.3 und 7.8): die Zahl grau in der
+ * Seitenleiste unter «Aktuell» und im «Mehr» (bei 0 nicht da). Ein Tipp öffnet
+ * am Computer das Fenster, auf dem Handy die Seite. Die Zahl lädt bei
+ * Änderungen (gedrosselt), beim Zurückkehren, alle 15 Minuten und kurz nach
+ * Mitternacht (zeitabhängige Wechsel melden sich nicht von selbst).
+ */
+const completenessSummary = useCompletenessSummary()
+const incomplete = computed(() => completenessSummary.data.value?.count ?? 0)
+const { request: completeness, openCompleteness, closeCompleteness } = useCompletenessDialog()
+const unconfigureCompleteness = configureCompleteness((location) => void router.push(location))
+onBeforeUnmount(unconfigureCompleteness)
+watch(() => route.fullPath, closeCompleteness)
+onBeforeUnmount(closeCompleteness)
+const queryClient = useQueryClient()
+let midnightTimer: ReturnType<typeof setTimeout> | null = null
+function scheduleMidnight(): void {
+  midnightTimer = setTimeout(() => {
+    refreshCompleteness(queryClient)
+    scheduleMidnight()
+  }, msUntilAfterMidnight())
+}
+onMounted(scheduleMidnight)
+onBeforeUnmount(() => {
+  if (midnightTimer) clearTimeout(midnightTimer)
+})
 
 // Der Name des Mandanten steht oben: er sagt, in welchem Datenbereich man
 // gerade arbeitet — auch wenn es heute nur einen gibt.
@@ -283,6 +326,21 @@ async function logout(): Promise<void> {
           <Sun class="size-5 shrink-0 md:size-4" aria-hidden="true" />
           Aktuell
         </RouterLink>
+
+        <!-- Vervollständigen: nur in der Seitenleiste (auf dem Handy im «Mehr»),
+             die Zahl grau, bei 0 verschwindet der Eintrag. -->
+        <button
+          v-if="incomplete > 0"
+          type="button"
+          class="hidden w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm text-muted-foreground hover:bg-accent/60 md:flex"
+          :aria-label="`Vervollständigen, ${countLabel(incomplete)}`"
+          data-testid="completeness-nav"
+          @click="openCompleteness"
+        >
+          <ListChecks class="size-4 shrink-0" aria-hidden="true" />
+          Vervollständigen
+          <span class="ml-auto text-xs tabular-nums">{{ incomplete }}</span>
+        </button>
 
         <!-- Aufgaben und Termine: die eigentliche Unterteilung. Ohne Filter —
              eingeschränkt auf einen Tag wird über die Liste darunter. -->
@@ -550,6 +608,19 @@ async function logout(): Promise<void> {
           </button>
         </div>
         <nav aria-label="Weitere Bereiche">
+          <!-- Vervollständigen: die Zahl grau (keine Mahnung), bei 0 nicht da. -->
+          <RouterLink
+            v-if="incomplete > 0"
+            :to="{ name: 'vervollstaendigen' }"
+            class="flex min-h-12 items-center gap-3 rounded-md px-3 text-base hover:bg-accent/60"
+            data-testid="completeness-more"
+          >
+            <ListChecks class="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            Vervollständigen
+            <span class="ml-auto text-sm tabular-nums text-muted-foreground">
+              {{ incomplete }}
+            </span>
+          </RouterLink>
           <RouterLink
             v-for="entry in [
               {
@@ -611,6 +682,15 @@ async function logout(): Promise<void> {
          verknüpfte Sendung), liegt darüber. Nicht teleportiert; die
          Details-Dialoge der Prüfliste liegen darüber. -->
     <NewEntryDialog v-if="newEntry" :key="newEntry.id" :request="newEntry" @close="closeNewEntry" />
+
+    <!-- «Vervollständigen» ab md (Seitenleiste); auf dem Handy die Seite. Vor dem
+         Wirt der Besorgen-Dialoge: ein Artikel öffnet sich darüber. -->
+    <CompletenessDialog
+      v-if="completeness"
+      :key="completeness.id"
+      :request="completeness"
+      @close="closeCompleteness"
+    />
 
     <!-- Sendung und Artikel öffnen sich von überall (Aktuell, Kalender,
          Benachrichtigungen, Aufgabendialog) — gezeigt werden sie einmal hier.

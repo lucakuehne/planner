@@ -96,6 +96,8 @@ describe('Gruppen der Einkaufsliste', () => {
           ]
         : [],
       shipments: [],
+      missing: [],
+      notNeeded: [],
       createdAt: '',
       updatedAt: '',
     }

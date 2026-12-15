@@ -5,6 +5,7 @@ import {
   localDateOf,
   nextAfterCompletion,
   nextShopTripDate,
+  settleNotNeeded,
   slotStart,
   startOfLocalDay,
   type AfterCompletionInputDto,
@@ -67,6 +68,8 @@ export class TaskSeriesService {
       shopId: task.shopId ?? null,
       // Ebenso die möglichen Orte (Entwurf Orte, 5.2).
       placeIds: [...places],
+      // «Ignorieren» gilt für die Serie (Vervollständigen, E13).
+      notNeeded: [...(task.notNeeded ?? [])],
       planSlot: planSlot ? normalizePlanSlot(planSlot) : null,
     }
 
@@ -216,6 +219,12 @@ export class TaskSeriesService {
         latestEndAt,
         estimatedDurationMinutes: proto.estimatedDurationMinutes,
         reminderOffsetMinutes: proto.reminderOffsetMinutes,
+        // Die Marken der Serie, ohne die für Angaben mit Wert (Löschregel).
+        notNeeded: settleNotNeeded(proto.notNeeded, {
+          DURATION: proto.estimatedDurationMinutes !== null,
+          DEADLINE: proto.dueOffsetDays !== null,
+          PLACE: Boolean(proto.shopId) || (proto.placeIds ?? []).length > 0,
+        }),
         sortOrder,
         seriesId: series.id,
         seriesOccurrenceStart: occurrenceStart,

@@ -451,7 +451,10 @@ export class ShipmentEffectsService {
       `UPDATE tasks
           SET latest_end_at = $2,
               earliest_start_at = CASE WHEN $3::boolean THEN NULL ELSE earliest_start_at END,
-              latest_start_at = CASE WHEN $4::boolean THEN NULL ELSE latest_start_at END
+              latest_start_at = CASE WHEN $4::boolean THEN NULL ELSE latest_start_at END,
+              -- Löschregel (Entwurf Orte, 5.4): eine gesetzte Frist löscht «Keine Frist».
+              not_needed = CASE WHEN $2::timestamptz IS NOT NULL
+                                THEN array_remove(not_needed, 'DEADLINE') ELSE not_needed END
         WHERE id = $1`,
       [taskId, lock.latestEndAt, clearEarliest, clearLatestStart],
     )

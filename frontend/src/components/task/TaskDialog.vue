@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import type {
-  AfterCompletionInputDto,
-  DictationTaskDraft,
-  TaskDto,
-  TemplateDto,
+import {
+  missingTaskFields,
+  settleNotNeeded,
+  type AfterCompletionInputDto,
+  type CompletenessField,
+  type DictationTaskDraft,
+  type TaskDto,
+  type TemplateDto,
 } from '@planner/shared'
 import { Package, ShoppingBasket, Store, X } from 'lucide-vue-next'
 import { computed, ref, useId, watch } from 'vue'
@@ -19,6 +22,7 @@ import {
 import { ApiError } from '@/api/client'
 import ChainingPanel from '@/components/automation/ChainingPanel.vue'
 import CommentsPanel from '@/components/CommentsPanel.vue'
+import CompletenessLine from '@/components/completeness/CompletenessLine.vue'
 import FormField from '@/components/FormField.vue'
 import PlacePicker from '@/components/place/PlacePicker.vue'
 import TagPicker from '@/components/TagPicker.vue'
@@ -175,6 +179,55 @@ const taskShipments = computed(() =>
 /** Die Deadline folgt der Frist einer Sendung und ist hier nicht änderbar. */
 const deadlineLocked = computed(() => Boolean(props.task?.deadlineLocked))
 
+/**
+ * Vervollständigen (Entwurf Orte, 7.1): «Fehlt noch» und «Nicht nötig», nur
+ * bei bestehenden Aufgaben, aus dem Stand des Formulars gerechnet. Das × bei
+ * «Nicht nötig» nimmt das Ignorieren zurück (beim Speichern).
+ */
+const notNeeded = ref<CompletenessField[]>([])
+/**
+ * Ein Gang zu einem Ort im Papierkorb: Das DTO zeigt den Ort nicht
+ * (`shopId` leer), der Server zählt ihn aber als vorhanden (E12). Erkennbar
+ * daran, dass der Server keinen Ort vermisst, obwohl weder Orte noch eine
+ * Marke da sind.
+ */
+const hiddenTripPlace = computed(() => {
+  const task = props.task
+  return Boolean(
+    task &&
+    !task.shopId &&
+    task.places.length === 0 &&
+    !task.missing.includes('PLACE') &&
+    !task.notNeeded.includes('PLACE'),
+  )
+})
+const completenessValues = computed(() => ({
+  DURATION: Boolean(form.value.estimatedDurationMinutes.trim()),
+  DEADLINE: afterCompletion.value
+    ? afterCompletion.value.dueOffsetDays !== null
+    : Boolean(form.value.latestEndAt),
+  PLACE: isTrip.value || form.value.placeIds.length > 0 || hiddenTripPlace.value,
+}))
+const shownNotNeeded = computed(() => settleNotNeeded(notNeeded.value, completenessValues.value))
+const shownMissing = computed<CompletenessField[]>(() => {
+  const task = props.task
+  if (!task || draftMode.value) return []
+  const values = completenessValues.value
+  return missingTaskFields({
+    statusCategory: task.statusCategory,
+    parentTaskId: task.parentTaskId,
+    estimatedDurationMinutes: values.DURATION ? 1 : null,
+    latestEndAt: values.DEADLINE ? 'gesetzt' : null,
+    series: afterCompletion.value ? { dueOffsetDays: values.DEADLINE ? 1 : null } : null,
+    deadlineLocked: deadlineLocked.value,
+    hasPlace: values.PLACE,
+    notNeeded: notNeeded.value,
+  })
+})
+function restoreField(field: CompletenessField): void {
+  notNeeded.value = notNeeded.value.filter((entry) => entry !== field)
+}
+
 function showShipment(id: string): void {
   openShipment(id)
 }
@@ -277,6 +330,7 @@ watch(
     }
     tripEnded.value = false
     rhythmEnded.value = false
+    notNeeded.value = task ? [...task.notNeeded] : []
 
     // Kommt mit der Antwort mit — der Dialog muss nichts nachladen.
     afterCompletion.value = task?.afterCompletion
@@ -350,6 +404,9 @@ async function submit(): Promise<void> {
     reminderOffsetMinutes: form.value.latestEndAt ? (form.value.reminderOffsets[0] ?? null) : null,
   }
   if (form.value.statusId) body.statusId = form.value.statusId
+  // Ignoriert-Marken nur bei bestehenden Aufgaben; der Server löscht die für
+  // Angaben mit Wert selbst (Löschregel).
+  if (props.task) body.notNeeded = notNeeded.value
   if (tripEnded.value) {
     body.shopId = null
     body.placeIds = form.value.placeIds
@@ -686,6 +743,13 @@ async function submit(): Promise<void> {
         <FormField v-if="TAGS_ENABLED" id="tags" label="Tags">
           <TagPicker v-model="form.tagIds" :allow-create="!draftMode" />
         </FormField>
+
+        <CompletenessLine
+          v-if="isEdit && !draftMode"
+          :missing="shownMissing"
+          :not-needed="shownNotNeeded"
+          @restore="restoreField"
+        />
 
         <FormField id="description" label="Beschreibung">
           <textarea

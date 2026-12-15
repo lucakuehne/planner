@@ -285,8 +285,18 @@ describe('Neu erfassen', () => {
     expect(ziel.query.art).toBe('diktat')
   })
 
-  it('markiert keine andere Seite als Vollseite', () => {
+  it('markiert sonst nur «Vervollständigen» als Vollseite', () => {
     const andere = router.getRoutes().filter((route) => route.meta.vollseite)
-    expect(andere.map((route) => route.name)).toEqual(['erfassen'])
+    expect(andere.map((route) => route.name)).toEqual(['erfassen', 'vervollstaendigen'])
+  })
+})
+
+describe('Vervollständigen', () => {
+  it('hat eine eigene Seite ohne Bodenleiste (Handy)', () => {
+    const ziel = router.resolve('/vervollstaendigen')
+    expect(ziel.name).toBe('vervollstaendigen')
+    expect(ziel.meta.title).toBe('Vervollständigen')
+    expect(ziel.meta.vollseite).toBe(true)
+    expect(ziel.meta.public).toBeFalsy()
   })
 })

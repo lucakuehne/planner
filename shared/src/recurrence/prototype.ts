@@ -24,6 +24,12 @@ export interface EventPrototype {
    * seinen Namen. Fehlend oder `null` heisst: freier Ort bzw. keiner.
    */
   placeId?: string | null
+  /**
+   * «Kein Ort · nicht mehr fragen» für die ganze Serie (Vervollständigen,
+   * E13). Gerechnete Vorkommen lesen die Marke hier, Ausweichzeilen erben sie
+   * beim Anlegen. Fehlend heisst keine.
+   */
+  notNeeded?: string[]
   isAllDay: boolean
   /** Nur bei ganztägig: über wie viele Kalendertage eine Instanz geht. */
   allDayDays: number
@@ -64,6 +70,11 @@ export interface TaskPrototype {
    * Fehlend heisst keine.
    */
   placeIds?: string[]
+  /**
+   * «Ignorieren» der Serie (Vervollständigen, E13): der Nachfolger übernimmt
+   * die Marken. Fehlend heisst keine.
+   */
+  notNeeded?: string[]
   /** Wochentag-Einrastung und Zeitblock des Nachfolgers. Fehlend heisst `null`. */
   planSlot?: PlanSlot | null
 }

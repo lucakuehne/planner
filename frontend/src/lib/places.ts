@@ -56,15 +56,31 @@ export function livePlacesFirst<T extends { deleted?: boolean }>(places: readonl
 }
 
 /**
+ * Die Orte in Anzeigereihenfolge: `currentId` (der Ort, an dem man gerade ist,
+ * etwa im Ladenmodus) zuerst, dann die übrigen ausserhalb des Papierkorbs,
+ * zuletzt die im Papierkorb.
+ */
+export function placesInOrder<T extends { id?: string; deleted?: boolean }>(
+  places: readonly T[],
+  currentId?: string | null,
+): T[] {
+  const ordered = livePlacesFirst(places)
+  const current = currentId ? ordered.find((place) => place.id === currentId) : undefined
+  return current ? [current, ...ordered.filter((place) => place !== current)] : ordered
+}
+
+/**
  * «Waschstrasse Hinwil +1» — der erste mögliche Ort einer Aufgabe (einer
  * ausserhalb des Papierkorbs, wenn es ihn gibt) und wie viele weitere es gibt.
- * Leer ohne Ort.
+ * Mit `currentId` steht der aktuelle Ort vorne («Aufgaben hier» an Ort B zeigt
+ * «Ort B +2», nicht «Ort A +2»). Leer ohne Ort.
  */
 export function placesSummary(
-  places: readonly (Pick<TaskPlaceDto, 'name'> & { deleted?: boolean })[],
+  places: readonly (Pick<TaskPlaceDto, 'name'> & { id?: string; deleted?: boolean })[],
+  currentId?: string | null,
 ): string {
   if (places.length === 0) return ''
-  const [first, ...rest] = livePlacesFirst(places)
+  const [first, ...rest] = placesInOrder(places, currentId)
   return rest.length > 0 ? `${first!.name} +${rest.length}` : first!.name
 }
 

@@ -5,6 +5,7 @@ import { EVENT_STATUSES } from '../constants.js'
 import { nameSchema } from './catalog.js'
 import { shipmentChipSchema, todayProcurementSchema } from './procurement.js'
 import { recurrenceInfoSchema, recurrenceInputSchema } from './recurrence.js'
+import { completenessFieldSchema, placeNotNeededSchema } from './completeness.js'
 import { timeBlockSchema } from './time-blocks.js'
 
 export const eventStatusSchema = z.enum(EVENT_STATUSES)
@@ -109,6 +110,11 @@ export const eventSchema = z.object({
   /** Vergangen und noch auf Provisorisch/Geplant — gehört ins „Nachtragen". */
   needsFollowUp: z.boolean(),
 
+  /** Fehlende Angaben (nur `PLACE`), ohne die ignorierten (`missingEventFields`). */
+  missing: z.array(completenessFieldSchema),
+  /** «Kein Ort · nicht mehr fragen». Bei gerechneten Instanzen die Marke der Serie. */
+  notNeeded: z.array(completenessFieldSchema),
+
   createdAt: z.string(),
   updatedAt: z.string(),
 })
@@ -160,6 +166,11 @@ const busyField = {
    * nicht in den Regelfeldern.
    */
   placeId: z.string().nullable().optional(),
+  /**
+   * «Ignorieren» (Vervollständigen): nur `PLACE`. Ein gesetzter Ort löscht
+   * die Marke (E8). Serien: wie die übrigen Felder über den Wirkungsbereich.
+   */
+  notNeeded: placeNotNeededSchema.optional(),
 }
 
 export const createEventSchema = z.object({

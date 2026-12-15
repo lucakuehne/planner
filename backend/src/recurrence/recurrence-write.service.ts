@@ -9,6 +9,7 @@ import {
   parseInstanceKey,
   planSeriesSplit,
   previousOccurrenceStart,
+  settleNotNeeded,
   type EventPrototype,
   type PlainDate,
   type RecurrenceExceptionLike,
@@ -147,6 +148,12 @@ export class RecurrenceWriteService {
         location: proto.location,
         // Ein endgültig gelöschter Ort steht noch im Prototyp: dann frei.
         placeId: await livePlaceId(manager, series.workspaceId, proto.placeId ?? null),
+        // Die Ausweichzeile erbt «Kein Ort» der Serie (Vervollständigen, 5.4).
+        notNeeded: settleNotNeeded(
+          proto.notNeeded,
+          { PLACE: (proto.location ?? '').trim() !== '' },
+          'EVENT',
+        ),
         startsAt: values.startsAt,
         endsAt: values.endsAt,
         isAllDay: proto.isAllDay,

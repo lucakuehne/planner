@@ -4,6 +4,7 @@ import { onMounted, onUnmounted } from 'vue'
 import { api, getLiveSessionId, setLiveSessionId } from '@/api/client'
 import { fetchNotification } from '@/api/queries'
 import { keysForEntity } from '@/api/queryKeys'
+import { COMPLETENESS_ENTITY_TYPES_LIVE, refreshCompleteness } from '@/composables/useCompleteness'
 import { showNotice } from '@/composables/useNotices'
 import { offerReceived } from '@/composables/usePendingOffers'
 
@@ -61,6 +62,10 @@ export function useServerEvents(): void {
       if (!event.success) return
       for (const key of keysForEntity(event.data.entity_type, event.data.entity_id)) {
         void queryClient.invalidateQueries({ queryKey: key })
+      }
+      // Die Zahl «Vervollständigen» gedrosselt (Entwurf Orte, 6.5).
+      if (COMPLETENESS_ENTITY_TYPES_LIVE.has(event.data.entity_type)) {
+        refreshCompleteness(queryClient)
       }
       // Ein Vorschlag, den der Server genau diesem Tab vorlegt.
       if (

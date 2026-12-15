@@ -147,6 +147,13 @@ export const routes: RouteRecordRaw[] = [
         component: () => import('@/views/CaptureView.vue'),
         meta: { title: 'Neu erfassen', vollseite: true },
       },
+      // «Vervollständigen» als eigene Seite (Handy; Entwurf Orte, 7.8).
+      {
+        path: 'vervollstaendigen',
+        name: 'vervollstaendigen',
+        component: () => import('@/views/CompletenessView.vue'),
+        meta: { title: 'Vervollständigen', vollseite: true },
+      },
       ...areaRoutes,
       ...retiredViewRoutes,
       ...mergedViewRoutes,

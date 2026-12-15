@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import type {
-  CreateProcurementItemRequest,
-  DictationItemDraft,
-  ItemShopInput,
-  ProcurementItemDto,
+import {
+  missingItemFields,
+  settleNotNeeded,
+  type CompletenessField,
+  type CreateProcurementItemRequest,
+  type DictationItemDraft,
+  type ItemShopInput,
+  type ProcurementItemDto,
 } from '@planner/shared'
 import {
   ArrowDown,
@@ -25,6 +28,7 @@ import {
   useShops,
   useUpdateProcurementItem,
 } from '@/api/queries'
+import CompletenessLine from '@/components/completeness/CompletenessLine.vue'
 import FormField from '@/components/FormField.vue'
 import Button from '@/components/ui/Button.vue'
 import Input from '@/components/ui/Input.vue'
@@ -101,6 +105,32 @@ const rows = ref<ShopRow[]>([])
 const error = ref('')
 const fieldErrors = ref<Record<string, string>>({})
 const initialized = ref(false)
+/** «Kein bestimmter Ort» (Vervollständigen); das × nimmt es beim Speichern zurück. */
+const notNeeded = ref<CompletenessField[]>([])
+
+const hasPlace = computed(() => {
+  if (rows.value.some((entry) => entry.shopId)) return true
+  // Nur Orte im Papierkorb: sie zählen als vorhanden (E12), die Liste zeigt sie nicht.
+  const loaded = item.value
+  return Boolean(
+    loaded &&
+    loaded.shops.length === 0 &&
+    !loaded.missing.includes('PLACE') &&
+    !loaded.notNeeded.includes('PLACE'),
+  )
+})
+const shownNotNeeded = computed(() =>
+  settleNotNeeded(notNeeded.value, { PLACE: hasPlace.value }, 'PROCUREMENT_ITEM'),
+)
+const shownMissing = computed<CompletenessField[]>(() =>
+  item.value && !draftMode.value
+    ? missingItemFields({
+        state: item.value.state,
+        hasPlace: hasPlace.value,
+        notNeeded: notNeeded.value,
+      })
+    : [],
+)
 
 function row(input: Partial<Omit<ShopRow, 'key'>> = {}): ShopRow {
   rowKey += 1
@@ -118,6 +148,7 @@ function fillFrom(source: {
   quantity.value = source.quantity ?? ''
   note.value = source.note ?? ''
   neededBy.value = source.neededBy ?? ''
+  notNeeded.value = 'notNeeded' in source ? [...(source.notNeeded as CompletenessField[])] : []
   rows.value = source.shops.map((shop) =>
     row({
       shopId: shop.shopId,
@@ -267,7 +298,10 @@ async function save(): Promise<void> {
   }
   try {
     if (isEdit.value && props.itemId) {
-      await updateItem.mutateAsync({ id: props.itemId, body: { ...base, shops: shopInputs } })
+      await updateItem.mutateAsync({
+        id: props.itemId,
+        body: { ...base, shops: shopInputs, notNeeded: notNeeded.value as 'PLACE'[] },
+      })
     } else {
       // Ohne Läden weglassen: kommt ein besorgter Artikel gleichen Namens
       // wieder auf die Liste, behält er seine Läden.
@@ -507,6 +541,13 @@ const stateLine = computed(() => {
           </li>
         </ol>
       </section>
+
+      <CompletenessLine
+        v-if="isEdit && item"
+        :missing="shownMissing"
+        :not-needed="shownNotNeeded"
+        @restore="notNeeded = notNeeded.filter((field) => field !== $event)"
+      />
 
       <section v-if="item && item.shipments.length > 0" class="space-y-2">
         <h3 class="text-sm font-medium">Sendungen</h3>

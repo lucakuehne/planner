@@ -7,6 +7,8 @@ import {
   describeRecurrenceEnd,
   expandSeries,
   localDateOf,
+  missingEventFields,
+  normalizeNotNeeded,
   occupiedInterval,
   startOfLocalDayOfInstant,
   parseRecurrenceRule,
@@ -347,6 +349,21 @@ export function virtualEventDto(
     commentCount: 0,
 
     needsFollowUp: false,
+
+    // Vervollständigen: die Marke und der Ort der Serie (Prototyp).
+    missing: missingEventFields(
+      {
+        endsAt: occurrence.endsAt,
+        isAllDay: proto.isAllDay,
+        busy: proto.busy ?? true,
+        isDeliveryWindow: false,
+        location: proto.location,
+        notNeeded: proto.notNeeded ?? [],
+        series: { endsAt: series.ends_at },
+      },
+      new Date(),
+    ),
+    notNeeded: normalizeNotNeeded(proto.notNeeded, 'EVENT'),
 
     createdAt: series.created_at.toISOString(),
     updatedAt: series.updated_at.toISOString(),

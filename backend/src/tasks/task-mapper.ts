@@ -2,6 +2,8 @@ import {
   describeAfterCompletion,
   describePlanSlot,
   isOverdue,
+  missingTaskFields,
+  normalizeNotNeeded,
   suggestLatestStart,
   type PlanSlot,
   type ShipmentDirection,
@@ -68,6 +70,10 @@ export interface TaskRow {
   shop_open_item_count: string | null
   /** Richtung der Sendung, deren Frist die Deadline vorgibt — `null` ohne Sperre. */
   deadline_lock_direction: ShipmentDirection | null
+  /** «Ignorieren» (Vervollständigen). */
+  not_needed: string[] | null
+  /** Die Serie gibt es (`series_id` kann auf eine fehlende zeigen). */
+  series_alive?: boolean
 }
 
 export interface TaskRelations {
@@ -83,6 +89,8 @@ export function toTaskDto(row: TaskRow, relations: TaskRelations, now: Date): Ta
   const plannedMinutes = row.planned_minutes === null ? null : Number(row.planned_minutes)
   // Nur mit Serie: eine gelöste Aufgabe trägt keinen Rhythmus mehr.
   const planSlot = row.series_id ? (row.series_plan_slot ?? null) : null
+  const places = relations.places.get(row.id) ?? []
+  const notNeeded = normalizeNotNeeded(row.not_needed)
 
   return {
     id: row.id,
@@ -142,7 +150,7 @@ export function toTaskDto(row: TaskRow, relations: TaskRelations, now: Date): Ta
     seriesId: row.series_id,
     planSlot,
 
-    places: relations.places.get(row.id) ?? [],
+    places,
     // Ein gelöschter Laden verschwindet aus dem DTO; die Spalte bleibt stehen,
     // damit Wiederherstellen den Gang wieder verbindet.
     shopId: row.shop_alive ? row.shop_id : null,
@@ -167,6 +175,23 @@ export function toTaskDto(row: TaskRow, relations: TaskRelations, now: Date): Ta
 
     // Ueberfaellig heisst nur: die exklusive Grenze ist erreicht. Bewusst
     // keine Bewertung, ob die Aufgabe noch zu schaffen gewesen waere.
+    // Vervollständigen (Entwurf Orte, 6.6): dieselbe Regel wie die Zählung.
+    // Der Gang-Ort zählt auch, wenn er im Papierkorb liegt (E12).
+    missing: missingTaskFields({
+      statusCategory: row.status_category,
+      parentTaskId: row.parent_task_id,
+      estimatedDurationMinutes: estimated,
+      latestEndAt: row.latest_end_at,
+      series:
+        row.series_id && row.series_alive !== false
+          ? { dueOffsetDays: row.series_due_offset_days }
+          : null,
+      deadlineLocked: row.deadline_lock_direction !== null,
+      hasPlace: row.shop_id !== null || places.length > 0,
+      notNeeded,
+    }),
+    notNeeded,
+
     isOverdue: row.completed_at === null && isOverdue(row.latest_end_at, now),
     completedAt: iso(row.completed_at),
     sortOrder: toSortNumber(row.sort_order),
@@ -211,6 +236,7 @@ export const TASK_SELECT = `
   rs.after_completion_count AS series_after_completion_count,
   rs.after_completion_unit  AS series_after_completion_unit,
   (rs.prototype->>'dueOffsetDays')::int AS series_due_offset_days,
+  (rs.id IS NOT NULL) AS series_alive,
   -- Besorgen: die Wochentag-Einrastung eines Wocheneinkaufs, der Laden (nur
   -- nicht gelöscht) und was an diesem Gang noch hängt.
   rs.prototype->'planSlot' AS series_plan_slot,

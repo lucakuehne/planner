@@ -47,6 +47,71 @@ Fast jedes Paket hier stiesse sonst auf Konflikte.
 > Speichern. Regel-Vorschläge (CREATE_EVENT) tragen `placeId` der Vorlage mit. «+ Neuer Ort» in
 > Besorgungen fragt die Art; die Abholort-Auswahl der Diktat-Prüfliste zeigt nur Vor-Ort-Orte.
 > Fehlermeldungen und Diktat-Texte sagen «Ort» statt «Laden» (der Diktat-Prompt bleibt für D1).
+>
+> **Umsetzung V1 (15.12.2026):** Gebaut ist «Vervollständigen»: Ignoriert-Marken `not_needed text[]`
+> an `tasks`, `events` und `procurement_items` (Migration `1788670000000-NotNeeded`, CHECK je
+> Tabelle, keine Datenübernahme), `missing` und `notNeeded` in den DTOs, die Regel
+> `missingTaskFields`/`missingEventFields`/`missingItemFields` in `shared/src/completeness/`, die
+> gleiche Regel in SQL (`backend/src/completeness/completeness-sql.ts`) mit Vergleichstest
+> (`backend/test/completeness.api-spec.ts`, auch Serien, Ausweichzeilen, Orte im Papierkorb, 5'000
+> Aufgaben), `GET /completeness/summary` und `GET /completeness/queue`, die Löschregel in Aufgaben,
+> Terminen (auch Prototyp und Ausweichzeile) und Besorgungen, das Rückschreiben in den Prototyp
+> (Dauer und Marken; die Frist über `afterCompletion.dueOffsetDays`), Vorlagen mit `notNeeded`, der
+> Verlauf («Nicht nötig: + Ort»), die Seitenleiste, «Mehr», die Zeile auf «Aktuell» (Handy, × bis
+> morgen), der Durchgang (Fenster ab `md`, sonst Seite `/vervollstaendigen`) und die Zeilen «Fehlt
+> noch» / «Nicht nötig ×» in den Formularen von Aufgabe, Termin und Besorgung. Abweichungen und
+> Präzisierungen:
+>
+> - **Übersprungenes ordnet das Gerät, nicht der Server.** `GET /completeness/queue?limit=` liefert
+>   die ganze Warteschlange (Vorgabe 200, höchstens 500) in der Reihenfolge von 2.3; das Gerät
+>   stellt Einträge, deren Fragen alle schon übersprungen sind, ans Ende (ältestes Überspringen
+>   zuerst) und innerhalb eines Eintrags übersprungene Fragen nach hinten. Ein Parameter `exclude`
+>   entfällt: Er wäre bei vielen Schlüsseln eine sehr lange Adresse, und die Liste ist ohnehin
+>   vollständig. Gemerkt wird in `localStorage` `completeness-skipped` (`Art:id:Angabe` bzw.
+>   `Art:id:*`, 30 Tage).
+> - **Schlüssel einer Serie** ist `Art:seriesId` (das offene Vorkommen bzw. der nächste Termin
+>   wechselt). Eine Terminserie wird über den Instanzschlüssel ihres nächsten Vorkommens mit
+>   Wirkungsbereich «alle» beantwortet; eine Serie ohne künftiges Vorkommen (alles abgesagt) zählt
+>   noch, erscheint aber nicht im Durchgang (selten; die Zählung kennt nur `ends_at`).
+> - **Frist einer Serienaufgabe:** Die Antwort setzt `dueOffsetDays` im Prototyp und gibt dem offenen
+>   Vorkommen ohne Frist dieselbe Frist gleich mit (Tag des Beginns + x Tage). Eine Frist nur am
+>   Vorkommen genügt bei Serien nicht (6.6).
+> - **Durchgangsreihenfolge (Entscheid 10):** Aufgaben der letzten 7 Tage kommen **neueste zuerst**,
+>   die übrigen in eigener Reihenfolge; Besorgungen nach «auf die Liste gesetzt», neueste zuerst.
+> - **«Rückgängig» nach Ignorieren** nimmt nur die eine Marke wieder heraus; die Frage kommt dann im
+>   selben Durchgang wieder. Der Durchgang führt die Marken, die er selbst geschrieben hat, bis die
+>   Warteschlange nachgeladen ist (`marksOf`/`withMarks`), damit ein zweites Ignorieren am selben
+>   Eintrag die erste Marke nicht überschreibt. Die Frist der Leiste ruht, solange Zeiger oder Fokus
+>   darauf sind; sie steht oben, als stets vorhandene Live-Region.
+> - **Ist alles durch**, steht kurz «Alles vollständig» (bzw. «Für diesmal durch · n Einträge
+>   übersprungen», wenn etwas übersprungen wurde), dann schliesst sich der Durchgang, sobald kein
+>   Formular mehr offen ist und «Rückgängig» abgelaufen ist.
+> - **Gesperrte Frist:** Ein Gang einer offenen Sendung ohne Abhol- bzw. Abgabefrist hat keine Frist,
+>   die sich setzen liesse (Deadline-Sperre, 409). Seine Frist zählt deshalb nicht als fehlend
+>   (Regel und SQL, `deadlineLocked`). Zieht die Sendung später eine Frist nach, fällt eine Marke
+>   «Keine Frist» weg (Löschregel auch in `syncTaskDeadline`).
+> - **Ortsauswahl im Durchgang:** Gewählte Orte stehen als Marken mit × oben (bei Besorgungen der
+>   erste mit «Hauptort»). Beim Termin gibt es ein Feld für Suche und freien Text: Enter ohne
+>   genauen Treffer übernimmt den Text als freien Ort; in die Ortsliste kommt er nur über «Als Ort
+>   speichern». «+ Neuer Ort» fragt bei Besorgungen die Art (vor Ort / online).
+> - **Bedienung:** Nach jeder Antwort steht der Fokus auf der neuen Frage (Vorleser hören Eintrag und
+>   Frage); «Andere …» und «Datum wählen …» setzen den Fokus ins Feld. Auf der Seite (Handy) fehlt
+>   «Fertig» (das tut «‹ Zurück»), der Fortschritt «n von m» steht eigens, lange Titel zweizeilig.
+> - **Formularzeile bei Terminen:** Der Dialog kennt das Ende einer Serie nicht und zeigt «Fehlt
+>   noch: Ort» bei jedem Vorkommen einer Serie (die Zählung prüft `ends_at`).
+> - **Neu laden der Zahl:** gedrosselt (2 s) bei `TASK`, `EVENT`, `EVENT_SERIES`,
+>   `PROCUREMENT_ITEM`, `SHOP`, `SHIPMENT`; sofort nach eigenen Änderungen; beim Zurückkehren ins
+>   Fenster, alle 15 Minuten und kurz nach Mitternacht (Gerätezeit).
+> - **V2 vorbereitet:** Der Durchgang hat einen Platz (Slot `antwort`) für «Antwort sagen» mit
+>   `entry`, `field`, `busy` und `done(fields)` (markiert die übernommenen Angaben und schaltet
+>   weiter); Fenster und Seite reichen ihn durch. Der feste Eintrag ist `entityType` + `id` aus der
+>   Warteschlange. Das Diktat ist unverändert (D1, V2).
+> - **Offen:** Termin-Vorschläge aus Regeln (CREATE_EVENT) übernehmen `notNeeded` der Vorlage noch
+>   nicht (dafür bräuchte `EventPrefill` das Feld); Aufgaben-Vorschläge (CREATE_TASK) und Vorlagen
+>   von Hand tun es. Ein Gang zu einem Ort im Papierkorb zeigt im Formular keinen Ort, zählt aber
+>   als vorhanden (E12); die Formularzeile folgt dabei dem Server.
+> - **Nachbesserung Ladenmodus:** «Aufgaben hier» zeigt in der Ortsangabe den aktuellen Ort zuerst
+>   («Ort B +2» statt «Ort A +2»; `placesInOrder`, `TaskRow` mit `currentPlaceId`).
 
 Aufbau wie bei den anderen Entwürfen: Zuerst kommt, wie es sich für dich anfühlt. Danach folgen
 Entscheide und Begriffe. Das Technische steht gesammelt am Schluss, zuletzt die offenen Entscheide.

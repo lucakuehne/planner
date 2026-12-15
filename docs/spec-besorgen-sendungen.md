@@ -1,5 +1,11 @@
 # Spezifikation: Besorgen & Sendungen (Stufe A + B zusammen)
 
+> **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, V1):** Eine offene
+> Besorgung ohne Ort zählt bei «Vervollständigen» (Ort im Papierkorb zählt als Ort); «Kein
+> bestimmter Ort · nicht mehr fragen» setzt `procurement_items.not_needed`, ein Ort löscht die
+> Marke wieder. Im Ladenmodus zeigt «Aufgaben hier» in der Ortsangabe den aktuellen Ort zuerst
+> («Ort B +2»).
+
 > **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, O1–O3):** «Laden» heisst
 > jetzt **«Ort»**; Tabelle und API-Pfade bleiben `shops`. Ein Ort ist **vor Ort** (Adresse mit «In
 > Karten öffnen») oder **online** (Website); PrepMyMeal ist online. Online-Orte stehen auf der
@@ -349,16 +355,16 @@ mit `prototype - 'busy'` usw. entfernen, Tabellen in der Reihenfolge `shipment_i
 
 ### 1.7 Entitäten (Paket 0)
 
-| Datei | Klasse(n) | Hinweise |
-|---|---|---|
-| `backend/src/procurement/shop.entity.ts` | `Shop extends SoftDeletableEntity` | `@Unique('ux_shops_workspace_id_id', ['workspaceId','id'])`, alle `@Check` wortgleich zur Migration, `@Index('ux_shops_name', { synchronize: false })` |
-| `backend/src/procurement/procurement-item.entity.ts` | `ProcurementItem extends SoftDeletableEntity`, `ProcurementItemShop` (eigene Klasse mit zwei `@PrimaryColumn`, erbt **nicht** von `BaseEntity`) | `neededBy: string \| null` (`type: 'date'`), `searchTsv` mit `asExpression` wie bei `Task` |
-| `backend/src/procurement/shipment.entity.ts` | `Shipment extends SoftDeletableEntity`, `ShipmentItem` (zwei `@PrimaryColumn`, erbt **nicht** von `BaseEntity`: keine `id`, kein `updated_at`) | `CASCADE`-FKs als zusammengesetzte `@ManyToOne` + `@JoinColumn([...])`; die `SET NULL (spalte)`-FKs (`shop_id`, `pickup_shop_id`, `event_id`, `task_id`) als schlichte `@Column` (siehe Abschnitt 1). **Nie** Relationsobjekte zuweisen (sonst nullt TypeORM `workspace_id` mit) |
-| `backend/src/tasks/task.entity.ts` | `Task.shopId: string \| null` | schlichte `@Column` (FK nur in der Migration), `@Index('ix_tasks_shop', { synchronize: false })` |
-| `backend/src/events/event.entity.ts` | `Event.busy: boolean` | `default: true` |
-| `backend/src/activity/activity-log.entity.ts` | `ACTIVITY_ENTITY_TYPES` + `'SHOP','PROCUREMENT_ITEM','SHIPMENT'` | `@Check` angleichen |
-| `backend/src/notifications/notification.entity.ts` | `@Check('ck_notifications_link_type', …)` angleichen; TS-Typ von `linkEntityType` auf `NotificationLinkType \| null` | `NotificationRow` in `notifications.service.ts` zieht B4 nach |
-| `backend/src/database/data-source.ts` | `ENTITIES` + `Shop, ProcurementItem, ProcurementItemShop, Shipment, ShipmentItem` | |
+| Datei                                                | Klasse(n)                                                                                                                                       | Hinweise                                                                                                                                                                                                                                                                         |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `backend/src/procurement/shop.entity.ts`             | `Shop extends SoftDeletableEntity`                                                                                                              | `@Unique('ux_shops_workspace_id_id', ['workspaceId','id'])`, alle `@Check` wortgleich zur Migration, `@Index('ux_shops_name', { synchronize: false })`                                                                                                                           |
+| `backend/src/procurement/procurement-item.entity.ts` | `ProcurementItem extends SoftDeletableEntity`, `ProcurementItemShop` (eigene Klasse mit zwei `@PrimaryColumn`, erbt **nicht** von `BaseEntity`) | `neededBy: string \| null` (`type: 'date'`), `searchTsv` mit `asExpression` wie bei `Task`                                                                                                                                                                                       |
+| `backend/src/procurement/shipment.entity.ts`         | `Shipment extends SoftDeletableEntity`, `ShipmentItem` (zwei `@PrimaryColumn`, erbt **nicht** von `BaseEntity`: keine `id`, kein `updated_at`)  | `CASCADE`-FKs als zusammengesetzte `@ManyToOne` + `@JoinColumn([...])`; die `SET NULL (spalte)`-FKs (`shop_id`, `pickup_shop_id`, `event_id`, `task_id`) als schlichte `@Column` (siehe Abschnitt 1). **Nie** Relationsobjekte zuweisen (sonst nullt TypeORM `workspace_id` mit) |
+| `backend/src/tasks/task.entity.ts`                   | `Task.shopId: string \| null`                                                                                                                   | schlichte `@Column` (FK nur in der Migration), `@Index('ix_tasks_shop', { synchronize: false })`                                                                                                                                                                                 |
+| `backend/src/events/event.entity.ts`                 | `Event.busy: boolean`                                                                                                                           | `default: true`                                                                                                                                                                                                                                                                  |
+| `backend/src/activity/activity-log.entity.ts`        | `ACTIVITY_ENTITY_TYPES` + `'SHOP','PROCUREMENT_ITEM','SHIPMENT'`                                                                                | `@Check` angleichen                                                                                                                                                                                                                                                              |
+| `backend/src/notifications/notification.entity.ts`   | `@Check('ck_notifications_link_type', …)` angleichen; TS-Typ von `linkEntityType` auf `NotificationLinkType \| null`                            | `NotificationRow` in `notifications.service.ts` zieht B4 nach                                                                                                                                                                                                                    |
+| `backend/src/database/data-source.ts`                | `ENTITIES` + `Shop, ProcurementItem, ProcurementItemShop, Shipment, ShipmentItem`                                                               |                                                                                                                                                                                                                                                                                  |
 
 ---
 
@@ -369,22 +375,22 @@ nur über die Leitung.
 
 ### 2.1 Dateiliste
 
-| Datei | Inhalt |
-|---|---|
-| `shared/src/constants.ts` (ändern) | neue Aufzählungen, siehe 2.2 |
-| `shared/src/procurement/state.ts` (neu) | `shipmentDate`, `shipmentState`, `isShipmentLate`, `shipmentEventDate`, `itemState`, `nextWalkRank`, Konstanten |
-| `shared/src/procurement/plan.ts` (neu) | `PlanSlot`, `nextShopTripDate`, `describePlanSlot`, `tripDateOf` |
-| `shared/src/procurement/shorthand.ts` (neu) | `parseDateWord`, `parseItemShorthand`, `parseShipmentShorthand`, `matchShop` |
-| `shared/src/procurement/titles.ts` (neu) | `defaultShipmentTitle`, `errandTaskTitle`, `shopTripTitle` |
-| `shared/src/procurement/hints.ts` (neu) | `computeProcurementHints`, `summarizeProcurement` |
-| `shared/src/contracts/procurement.ts` (neu) | alle Zod-Verträge, siehe 2.5 |
-| `shared/src/contracts/trash.ts` (neu) | `TRASH_ENTITY_TYPES`, `TRASH_PATHS`, `trashEntrySchema` |
-| `shared/src/contracts/tasks.ts`, `events.ts`, `notifications.ts`, `realtime.ts` (ändern) | siehe 2.6 |
-| `shared/src/recurrence/prototype.ts` (ändern) | `EventPrototype.busy`, `TaskPrototype.shopId`, `TaskPrototype.planSlot` |
-| `shared/src/events/occupancy.ts`, `shared/src/capacity/day-load.ts` (ändern) | `busy`, siehe 2.7 |
-| `shared/src/notifications/briefing.ts` (ändern) | Besorgen-Zeile, siehe 2.7 |
-| `shared/src/index.ts` (ändern) | Exporte aller neuen Dateien |
-| Tests: `shared/src/procurement/{state,plan,shorthand,titles,hints}.test.ts`, Anpassungen in `occupancy.test.ts`, `day-load.test.ts`, `briefing.test.ts` | siehe Abschnitt 5 |
+| Datei                                                                                                                                                   | Inhalt                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `shared/src/constants.ts` (ändern)                                                                                                                      | neue Aufzählungen, siehe 2.2                                                                                    |
+| `shared/src/procurement/state.ts` (neu)                                                                                                                 | `shipmentDate`, `shipmentState`, `isShipmentLate`, `shipmentEventDate`, `itemState`, `nextWalkRank`, Konstanten |
+| `shared/src/procurement/plan.ts` (neu)                                                                                                                  | `PlanSlot`, `nextShopTripDate`, `describePlanSlot`, `tripDateOf`                                                |
+| `shared/src/procurement/shorthand.ts` (neu)                                                                                                             | `parseDateWord`, `parseItemShorthand`, `parseShipmentShorthand`, `matchShop`                                    |
+| `shared/src/procurement/titles.ts` (neu)                                                                                                                | `defaultShipmentTitle`, `errandTaskTitle`, `shopTripTitle`                                                      |
+| `shared/src/procurement/hints.ts` (neu)                                                                                                                 | `computeProcurementHints`, `summarizeProcurement`                                                               |
+| `shared/src/contracts/procurement.ts` (neu)                                                                                                             | alle Zod-Verträge, siehe 2.5                                                                                    |
+| `shared/src/contracts/trash.ts` (neu)                                                                                                                   | `TRASH_ENTITY_TYPES`, `TRASH_PATHS`, `trashEntrySchema`                                                         |
+| `shared/src/contracts/tasks.ts`, `events.ts`, `notifications.ts`, `realtime.ts` (ändern)                                                                | siehe 2.6                                                                                                       |
+| `shared/src/recurrence/prototype.ts` (ändern)                                                                                                           | `EventPrototype.busy`, `TaskPrototype.shopId`, `TaskPrototype.planSlot`                                         |
+| `shared/src/events/occupancy.ts`, `shared/src/capacity/day-load.ts` (ändern)                                                                            | `busy`, siehe 2.7                                                                                               |
+| `shared/src/notifications/briefing.ts` (ändern)                                                                                                         | Besorgen-Zeile, siehe 2.7                                                                                       |
+| `shared/src/index.ts` (ändern)                                                                                                                          | Exporte aller neuen Dateien                                                                                     |
+| Tests: `shared/src/procurement/{state,plan,shorthand,titles,hints}.test.ts`, Anpassungen in `occupancy.test.ts`, `day-load.test.ts`, `briefing.test.ts` | siehe Abschnitt 5                                                                                               |
 
 ### 2.2 Konstanten (`constants.ts`)
 
@@ -409,8 +415,8 @@ export const NOTIFICATION_LINK_TYPES = ['TASK', 'EVENT', 'SHIPMENT'] as const; e
 
 ```ts
 export const SHIPMENT_OVERDUE_DAYS = 3
-export const PROCUREMENT_LOOKAHEAD_DAYS = 2     // Abholen/Aufgeben: Hinweis ab 2 Tage vor der Frist
-export const NEEDED_LOOKAHEAD_DAYS = 3          // needed_by: Hinweis ab 3 Tage vorher
+export const PROCUREMENT_LOOKAHEAD_DAYS = 2 // Abholen/Aufgeben: Hinweis ab 2 Tage vor der Frist
+export const NEEDED_LOOKAHEAD_DAYS = 3 // needed_by: Hinweis ab 3 Tage vorher
 export const ERRAND_TASK_MINUTES = 15
 export const DEFAULT_SHOP_TRIP_MINUTES = 60
 
@@ -429,32 +435,43 @@ export function shipmentEventDate(
 ): PlainDate | null
 /** IN: Termin-Tag vor expected_on. OUT: send_by. */
 export function shipmentDate(s: ShipmentStateInput, eventDate: PlainDate | null): PlainDate | null
-export function shipmentState(s: ShipmentStateInput, eventDate: PlainDate | null, today: PlainDate): ShipmentState
-export function isShipmentLate(s: ShipmentStateInput, eventDate: PlainDate | null, today: PlainDate): boolean
+export function shipmentState(
+  s: ShipmentStateInput,
+  eventDate: PlainDate | null,
+  today: PlainDate,
+): ShipmentState
+export function isShipmentLate(
+  s: ShipmentStateInput,
+  eventDate: PlainDate | null,
+  today: PlainDate,
+): boolean
 ```
 
 Wahrheitstafel `shipmentState` (heute = 2026-12-01; erste passende Zeile gilt):
 
-| # | direction | doneAt | readyAt | Datum (`shipmentDate`) | Ergebnis |
-|---|---|---|---|---|---|
-| 1 | beliebig | gesetzt | beliebig | beliebig | `DONE` |
-| 2 | OUT | null | – | beliebig | `TO_SEND` |
-| 3 | IN | null | gesetzt | beliebig | `READY` |
-| 4 | IN | null | null | 2026-11-28 (Datum + 3 ≤ heute) | `OVERDUE` |
-| 5 | IN | null | null | 2026-11-29 | `EXPECTED` |
-| 6 | IN | null | null | null | `EXPECTED` |
+| #   | direction | doneAt  | readyAt  | Datum (`shipmentDate`)         | Ergebnis   |
+| --- | --------- | ------- | -------- | ------------------------------ | ---------- |
+| 1   | beliebig  | gesetzt | beliebig | beliebig                       | `DONE`     |
+| 2   | OUT       | null    | –        | beliebig                       | `TO_SEND`  |
+| 3   | IN        | null    | gesetzt  | beliebig                       | `READY`    |
+| 4   | IN        | null    | null     | 2026-11-28 (Datum + 3 ≤ heute) | `OVERDUE`  |
+| 5   | IN        | null    | null     | 2026-11-29                     | `EXPECTED` |
+| 6   | IN        | null    | null     | null                           | `EXPECTED` |
 
 `isShipmentLate`: `OVERDUE` → true; `READY` und `pickupUntil < heute` → true; `TO_SEND` und
 `sendBy < heute` → true; sonst false.
 
 ```ts
-export interface ItemStateInput { acquiredAt: string | Date | null; listedAt: string | Date }
+export interface ItemStateInput {
+  acquiredAt: string | Date | null
+  listedAt: string | Date
+}
 export interface ItemShipmentLink {
   direction: ShipmentDirection
   outKind: ShipmentOutKind | null
   doneAt: string | Date | null
   readyAt: string | Date | null
-  linkedAt: string | Date        // shipment_items.created_at
+  linkedAt: string | Date // shipment_items.created_at
 }
 export function itemState(item: ItemStateInput, links: readonly ItemShipmentLink[]): ItemState
 /** Die relevanten IN-Verknüpfungen eines offenen Artikels sind alle erledigt (und es gibt mind. eine). */
@@ -468,13 +485,13 @@ eine Sendung im Papierkorb zählt für keinen Artikel. `itemState` berücksichti
 listedAt`. Verknüpfungen `OUT/SEND` (Geschenk, Verschicken) zählen für den Artikelzustand **nie**.
 Reihenfolge (erste zutreffende Zeile gilt):
 
-| # | Bedingung | Ergebnis |
-|---|---|---|
-| 1 | eine `OUT/RETURN`-Verknüpfung mit `doneAt = null` | `RETURNING` |
-| 2 | `acquiredAt` gesetzt | `ACQUIRED` |
-| 3 | eine IN-Verknüpfung mit `doneAt = null` und `readyAt` gesetzt | `READY` |
-| 4 | eine IN-Verknüpfung mit `doneAt = null` | `ON_THE_WAY` |
-| 5 | sonst | `OPEN` |
+| #   | Bedingung                                                     | Ergebnis     |
+| --- | ------------------------------------------------------------- | ------------ |
+| 1   | eine `OUT/RETURN`-Verknüpfung mit `doneAt = null`             | `RETURNING`  |
+| 2   | `acquiredAt` gesetzt                                          | `ACQUIRED`   |
+| 3   | eine IN-Verknüpfung mit `doneAt = null` und `readyAt` gesetzt | `READY`      |
+| 4   | eine IN-Verknüpfung mit `doneAt = null`                       | `ON_THE_WAY` |
+| 5   | sonst                                                         | `OPEN`       |
 
 «ACQUIRED erst, wenn alle IN-Sendungen erledigt sind» setzt die Folge 3 durch `acquired_at` durch,
 nicht diese Funktion. `nextWalkRank(null, p) = p`, sonst `0.5 * previous + 0.5 * p`.
@@ -483,22 +500,25 @@ nicht diese Funktion. `nextWalkRank(null, p) = p`, sonst `0.5 * previous + 0.5 *
 
 ```ts
 export interface PlanSlot {
-  weekdays: IsoWeekday[]          // 1 = Mo … 7 = So, aufsteigend, ohne Doppel, min. 1
-  startTime: string | null        // 'HH:MM' oder null = ohne Uhrzeit
-  durationMinutes: number         // 5 … 1440
+  weekdays: IsoWeekday[] // 1 = Mo … 7 = So, aufsteigend, ohne Doppel, min. 1
+  startTime: string | null // 'HH:MM' oder null = ohne Uhrzeit
+  durationMinutes: number // 5 … 1440
 }
 export function nextShopTripDate(p: {
   completedOn: PlainDate
-  occurrenceOn: PlainDate | null  // Tag der abgehakten Instanz (lokaler Tag von earliestStartAt)
+  occurrenceOn: PlainDate | null // Tag der abgehakten Instanz (lokaler Tag von earliestStartAt)
   weekdays: readonly IsoWeekday[]
-  intervalWeeks: number           // 1 … 8
+  intervalWeeks: number // 1 … 8
 }): PlainDate
 export function describePlanSlot(slot: PlanSlot, intervalWeeks: number): string
-export function tripDateOf(t: {
-  firstBlockStartsAt: string | Date | null
-  earliestStartAt: string | Date | null
-  latestEndAt: string | Date | null
-}, zone?: string): PlainDate | null
+export function tripDateOf(
+  t: {
+    firstBlockStartsAt: string | Date | null
+    earliestStartAt: string | Date | null
+    latestEndAt: string | Date | null
+  },
+  zone?: string,
+): PlainDate | null
 ```
 
 `nextShopTripDate`: `ref = occurrenceOn ?? completedOn`, `basis = max(completedOn, ref)`. Ergebnis
@@ -508,17 +528,17 @@ ein Vielfaches von `intervalWeeks` Wochen von der Woche von `ref` entfernt ist
 einer «Einkaufswoche» kommen alle gewählten Wochentage dran. Beispiele (2026-12-03 ist ein
 Donnerstag, 2026-12-07 ein Montag):
 
-| weekdays | interval | occurrenceOn | completedOn | Ergebnis |
-|---|---|---|---|---|
-| [4] | 1 | 2026-12-03 | 2026-12-03 | 2026-12-10 |
-| [4] | 1 | 2026-12-03 | 2026-12-02 (zu früh) | 2026-12-10 |
-| [4] | 1 | 2026-12-03 | 2026-12-05 (zu spät) | 2026-12-10 |
-| [4] | 1 | 2026-12-03 | 2026-12-11 | 2026-12-17 |
-| [4] | 2 | 2026-12-03 | 2026-12-03 | 2026-12-17 |
-| [4] | 2 | 2026-12-03 | 2026-12-11 (spät) | 2026-12-17 |
-| [1,4] | 1 | 2026-12-07 | 2026-12-07 | 2026-12-10 |
-| [1,4] | 2 | 2026-12-07 | 2026-12-07 | 2026-12-10 (gleiche Woche) |
-| [1,4] | 2 | 2026-12-10 | 2026-12-10 | 2026-12-21 |
+| weekdays | interval | occurrenceOn | completedOn          | Ergebnis                   |
+| -------- | -------- | ------------ | -------------------- | -------------------------- |
+| [4]      | 1        | 2026-12-03   | 2026-12-03           | 2026-12-10                 |
+| [4]      | 1        | 2026-12-03   | 2026-12-02 (zu früh) | 2026-12-10                 |
+| [4]      | 1        | 2026-12-03   | 2026-12-05 (zu spät) | 2026-12-10                 |
+| [4]      | 1        | 2026-12-03   | 2026-12-11           | 2026-12-17                 |
+| [4]      | 2        | 2026-12-03   | 2026-12-03           | 2026-12-17                 |
+| [4]      | 2        | 2026-12-03   | 2026-12-11 (spät)    | 2026-12-17                 |
+| [1,4]    | 1        | 2026-12-07   | 2026-12-07           | 2026-12-10                 |
+| [1,4]    | 2        | 2026-12-07   | 2026-12-07           | 2026-12-10 (gleiche Woche) |
+| [1,4]    | 2        | 2026-12-10   | 2026-12-10           | 2026-12-21                 |
 
 ```ts
 /** Beginn eines Zeitblocks: `date` + `startTime` als Wanduhrzeit, über `resolveWallClock`
@@ -535,13 +555,20 @@ von `earliestStartAt`, sonst Tag der Deadline (`latestEndAt − 1 ms`), sonst `n
 ### 2.5 Kurzschrift (`procurement/shorthand.ts`)
 
 ```ts
-export interface DateWordMatch { date: PlainDate; consumed: number }
-export function parseDateWord(tokens: readonly string[], index: number, today: PlainDate): DateWordMatch | null
+export interface DateWordMatch {
+  date: PlainDate
+  consumed: number
+}
+export function parseDateWord(
+  tokens: readonly string[],
+  index: number,
+  today: PlainDate,
+): DateWordMatch | null
 
 export interface ParsedItemShorthand {
-  name: string                 // leer → errors enthält 'Der Name fehlt.'
+  name: string // leer → errors enthält 'Der Name fehlt.'
   quantity: string | null
-  shopQueries: string[]        // aus @-Tokens, in Reihenfolge (erstes = Hauptladen)
+  shopQueries: string[] // aus @-Tokens, in Reihenfolge (erstes = Hauptladen)
   neededBy: PlainDate | null
   errors: string[]
 }
@@ -552,16 +579,19 @@ export interface ParsedShipmentShorthand {
   kind: ShipmentShorthandKind
   direction: ShipmentDirection
   outKind: ShipmentOutKind | null
-  title: string                // Resttext, darf leer sein (dann defaultShipmentTitle)
+  title: string // Resttext, darf leer sein (dann defaultShipmentTitle)
   merchantQuery: string | null // Händler (shop_id)
-  placeQuery: string | null    // Abhol-/Abgabeort (pickup_shop_id)
-  date: PlainDate | null       // EXPECTED → expectedOn, READY → pickupUntil, RETURN/SEND → sendBy
+  placeQuery: string | null // Abhol-/Abgabeort (pickup_shop_id)
+  date: PlainDate | null // EXPECTED → expectedOn, READY → pickupUntil, RETURN/SEND → sendBy
   tracking: string | null
   replaceNeeded: boolean
 }
 export function parseShipmentShorthand(text: string, today: PlainDate): ParsedShipmentShorthand
 /** Exakt (ohne Gross/Klein, Umlaute ä=ae usw.) > eindeutiger Präfix > null. */
-export function matchShop(query: string, shops: ReadonlyArray<{ id: string; name: string }>): string | null
+export function matchShop(
+  query: string,
+  shops: ReadonlyArray<{ id: string; name: string }>,
+): string | null
 ```
 
 **Datumswörter** (Gross/Klein egal, `ä/ö/ü` = `ae/oe/ue`, Satzzeichen am Ende `,;` abgestreift):
@@ -579,13 +609,13 @@ Mengenangabe → `quantity`: `^\d+([.,]\d+)?(x|stk|stück|st|l|dl|cl|ml|kg|g|pkg
 oder Zahl gefolgt von einer Einheit als eigenes Token («2 l» → «2 l»). Der Rest ist der Name.
 Beispiele (heute = Di, 2026-12-01):
 
-| Eingabe | name | quantity | shopQueries | neededBy |
-|---|---|---|---|---|
-| `Milch 2l @coop bis fr` | Milch | 2l | [coop] | 2026-12-04 |
-| `4 Stühle @pfister` | Stühle | 4 | [pfister] | null |
-| `Batterien AA @digitec @coop` | Batterien AA | null | [digitec, coop] | null |
-| `Brot bis morgen` | Brot | null | [] | 2026-12-02 |
-| `bis fr` | (leer, Fehler) | null | [] | 2026-12-04 |
+| Eingabe                       | name           | quantity | shopQueries     | neededBy   |
+| ----------------------------- | -------------- | -------- | --------------- | ---------- |
+| `Milch 2l @coop bis fr`       | Milch          | 2l       | [coop]          | 2026-12-04 |
+| `4 Stühle @pfister`           | Stühle         | 4        | [pfister]       | null       |
+| `Batterien AA @digitec @coop` | Batterien AA   | null     | [digitec, coop] | null       |
+| `Brot bis morgen`             | Brot           | null     | []              | 2026-12-02 |
+| `bis fr`                      | (leer, Fehler) | null     | []              | 2026-12-04 |
 
 **Sendungen:** Schlüsselwort am Anfang bestimmt die Art: `abholen` / `abholschein` / `liegt bereit`
 → `READY` (IN); `retour` / `retoure` / `rücksendung` / `zurück` → `RETURN` (OUT); `schicken` /
@@ -597,13 +627,13 @@ Dienst nimmt `defaultShipmentTitle` («Rücksendung Zalando»). `ersatz` (nur `R
 `replaceNeeded = true` und fällt aus dem Titel. Das Wort `paket` allein ergibt ebenfalls einen
 leeren Titel. Tracking: ein Token `https?://…` oder `^[A-Z0-9.\-]{10,}$` mit mindestens 6 Ziffern.
 
-| Eingabe | kind | merchant | place | date | title |
-|---|---|---|---|---|---|
-| `Paket @digitec do` | EXPECTED | digitec | – | 2026-12-03 | (leer) |
-| `abholen @post bis 12.12.` | READY | – | post | 2026-12-12 | (leer) |
-| `retour zalando bis 15.12. ersatz` | RETURN | zalando | – | 2026-12-15 | (leer → «Rücksendung Zalando») |
-| `retour zalando Schuhe bis 15.12.` | RETURN | zalando | – | 2026-12-15 | zalando Schuhe |
-| `verschicken Geschenk Mami @post bis fr` | SEND | – | post | 2026-12-04 | Geschenk Mami |
+| Eingabe                                  | kind     | merchant | place | date       | title                          |
+| ---------------------------------------- | -------- | -------- | ----- | ---------- | ------------------------------ |
+| `Paket @digitec do`                      | EXPECTED | digitec  | –     | 2026-12-03 | (leer)                         |
+| `abholen @post bis 12.12.`               | READY    | –        | post  | 2026-12-12 | (leer)                         |
+| `retour zalando bis 15.12. ersatz`       | RETURN   | zalando  | –     | 2026-12-15 | (leer → «Rücksendung Zalando») |
+| `retour zalando Schuhe bis 15.12.`       | RETURN   | zalando  | –     | 2026-12-15 | zalando Schuhe                 |
+| `verschicken Geschenk Mami @post bis fr` | SEND     | –        | post  | 2026-12-04 | Geschenk Mami                  |
 
 **Unbekannte Läden** (`matchShop` → `null`): **Entscheid:** Die Schnellerfassung legt sie beim
 Absenden als neuen Laden an (`kind = STORE`, Name = das `@`-Wort mit grossem Anfangsbuchstaben),
@@ -615,30 +645,56 @@ eindeutig»), das `@`-Wort fällt beim Absenden weg.
 
 ```ts
 export function defaultShipmentTitle(p: {
-  direction: ShipmentDirection; outKind: ShipmentOutKind | null
-  shopName: string | null; itemNames: readonly string[]
+  direction: ShipmentDirection
+  outKind: ShipmentOutKind | null
+  shopName: string | null
+  itemNames: readonly string[]
 }): string
 // IN mit Artikeln: «Digitec: Monitor +2»; IN ohne Artikel: «Paket von Digitec» bzw. «Paket»;
 // RETURN: «Rücksendung Zalando» bzw. «Rücksendung»; SEND: «Paket verschicken». Höchstens 300 Zeichen.
-export function errandTaskTitle(direction: ShipmentDirection, outKind: ShipmentOutKind | null, placeName: string | null): string
+export function errandTaskTitle(
+  direction: ShipmentDirection,
+  outKind: ShipmentOutKind | null,
+  placeName: string | null,
+): string
 // IN: «Paket abholen (Post Bahnhof)» bzw. «Paket abholen»; RETURN: «Rücksendung aufgeben (…)»; SEND: «Paket aufgeben (…)»
-export function shopTripTitle(shopName: string): string   // «Einkauf Coop»
+export function shopTripTitle(shopName: string): string // «Einkauf Coop»
 ```
 
 ### 2.7 Hinweise für Heute und Briefing (`procurement/hints.ts`)
 
 ```ts
 export interface HintShipment {
-  id: string; title: string; direction: ShipmentDirection; state: ShipmentState
-  date: PlainDate | null; pickupUntil: PlainDate | null; sendBy: PlainDate | null
+  id: string
+  title: string
+  direction: ShipmentDirection
+  state: ShipmentState
+  date: PlainDate | null
+  pickupUntil: PlainDate | null
+  sendBy: PlainDate | null
   placeName: string | null
   /** Hängt an einer offenen, nicht gelöschten Aufgabe bzw. einem nicht gelöschten Termin. */
-  coveredByTask: boolean; coveredByEvent: boolean
+  coveredByTask: boolean
+  coveredByEvent: boolean
 }
-export interface HintItem { id: string; name: string; state: ItemState; neededBy: PlainDate | null; shopIds: string[]; mainShopName: string | null }
-export interface HintTrip { shopId: string; tripDate: PlainDate }   // offene Aufgaben mit shop_id und tripDate ≥ heute
+export interface HintItem {
+  id: string
+  name: string
+  state: ItemState
+  neededBy: PlainDate | null
+  shopIds: string[]
+  mainShopName: string | null
+}
+export interface HintTrip {
+  shopId: string
+  tripDate: PlainDate
+} // offene Aufgaben mit shop_id und tripDate ≥ heute
 export function computeProcurementHints(
-  input: { shipments: readonly HintShipment[]; items: readonly HintItem[]; trips: readonly HintTrip[] },
+  input: {
+    shipments: readonly HintShipment[]
+    items: readonly HintItem[]
+    trips: readonly HintTrip[]
+  },
   today: PlainDate,
 ): ProcurementHintDto[]
 export function summarizeProcurement(
@@ -651,12 +707,12 @@ export function summarizeProcurement(
 erzeugt **keinen** Hinweis und **keine** Kalendermarke – sie erscheint schon über die Aufgabe bzw.
 den Termin. Regeln je Hinweis (Reihenfolge der Ausgabe = Reihenfolge der Tabelle, darin nach Datum):
 
-| kind | Bedingung |
-|---|---|
-| `OVERDUE` | Zustand `OVERDUE` |
-| `EXPECTED_TODAY` | IN, Zustand `EXPECTED`, `date = heute` |
-| `PICKUP_DUE` | Zustand `READY`, `pickupUntil ≠ null`, `pickupUntil ≤ heute + 2` (auch verpasste) |
-| `SEND_DUE` | Zustand `TO_SEND`, `sendBy ≠ null`, `sendBy ≤ heute + 2` |
+| kind               | Bedingung                                                                                                        |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `OVERDUE`          | Zustand `OVERDUE`                                                                                                |
+| `EXPECTED_TODAY`   | IN, Zustand `EXPECTED`, `date = heute`                                                                           |
+| `PICKUP_DUE`       | Zustand `READY`, `pickupUntil ≠ null`, `pickupUntil ≤ heute + 2` (auch verpasste)                                |
+| `SEND_DUE`         | Zustand `TO_SEND`, `sendBy ≠ null`, `sendBy ≤ heute + 2`                                                         |
 | `NEEDED_UNPLANNED` | Artikel `OPEN`, `neededBy ≤ heute + 3`, und **kein** `HintTrip` mit `shopId ∈ shopIds` und `tripDate ≤ neededBy` |
 
 `summarizeProcurement` (Briefing; **ohne** Unterdrückung): `dueItems` = Artikel `OPEN` mit
@@ -672,256 +728,359 @@ Ids sind `z.string()` wie im übrigen Code. Jeder Export hat seinen Typ `XDto`/`
 `events.ts` und `tasks.ts` importieren aus ihr.
 
 ```ts
-export const shopKindSchema, shipmentDirectionSchema, shipmentOutKindSchema,
-  shipmentStateSchema, itemStateSchema, shipmentTabSchema, shipmentDoneViaSchema   // z.enum(...)
+export const shopKindSchema,
+  shipmentDirectionSchema,
+  shipmentOutKindSchema,
+  shipmentStateSchema,
+  itemStateSchema,
+  shipmentTabSchema,
+  shipmentDoneViaSchema // z.enum(...)
 
 // ── Läden ──
 export const shopSchema = z.object({
-  id: z.string(), name: z.string(), kind: shopKindSchema, defaultMinutes: z.number().nullable(),
-  openItemCount: z.number(),       // Artikel OPEN, die diesen Laden an irgendeiner Stelle führen
-  pickupCount: z.number(),         // IN READY + OUT offen mit pickup_shop_id = Laden
-  createdAt: z.string(), updatedAt: z.string(),
-})                                                            // ShopDto
+  id: z.string(),
+  name: z.string(),
+  kind: shopKindSchema,
+  defaultMinutes: z.number().nullable(),
+  openItemCount: z.number(), // Artikel OPEN, die diesen Laden an irgendeiner Stelle führen
+  pickupCount: z.number(), // IN READY + OUT offen mit pickup_shop_id = Laden
+  createdAt: z.string(),
+  updatedAt: z.string(),
+}) // ShopDto
 export const createShopSchema = z.object({
-  name: nameSchema.max(100), kind: shopKindSchema.optional(),         // Vorgabe STORE
+  name: nameSchema.max(100),
+  kind: shopKindSchema.optional(), // Vorgabe STORE
   defaultMinutes: z.number().int().min(5).max(1440).nullable().optional(),
-})                                                            // CreateShopRequest
-export const updateShopSchema = createShopSchema.partial()    // UpdateShopRequest
+}) // CreateShopRequest
+export const updateShopSchema = createShopSchema.partial() // UpdateShopRequest
 
 export const planSlotSchema = z.object({
   weekdays: z.array(z.number().int().min(1).max(7)).min(1).max(7),
   startTime: timeOfDay.nullable(),
   durationMinutes: z.number().int().min(5).max(1440),
-})                                                            // PlanSlotDto (= PlanSlot)
+}) // PlanSlotDto (= PlanSlot)
 export const planShopTripSchema = z.object({
   date: plainDate,
   startTime: timeOfDay.nullable().optional(),
-  durationMinutes: z.number().int().min(5).max(1440).optional(),  // Vorgabe: shop.defaultMinutes ?? 60
-  title: nameSchema.max(500).optional(),                          // Vorgabe: shopTripTitle
-  repeat: z.object({
-    weekdays: z.array(z.number().int().min(1).max(7)).min(1).max(7),
-    intervalWeeks: z.number().int().min(1).max(8),
-  }).nullable().optional(),
-})                                                            // PlanShopTripRequest
+  durationMinutes: z.number().int().min(5).max(1440).optional(), // Vorgabe: shop.defaultMinutes ?? 60
+  title: nameSchema.max(500).optional(), // Vorgabe: shopTripTitle
+  repeat: z
+    .object({
+      weekdays: z.array(z.number().int().min(1).max(7)).min(1).max(7),
+      intervalWeeks: z.number().int().min(1).max(8),
+    })
+    .nullable()
+    .optional(),
+}) // PlanShopTripRequest
 
 // ── Artikel ──
 export const itemShopSchema = z.object({
-  shopId: z.string(), shopName: z.string(), shopKind: shopKindSchema, position: z.number(),
-  priceRappen: z.number().nullable(), url: z.string().nullable(), walkRank: z.number().nullable(),
+  shopId: z.string(),
+  shopName: z.string(),
+  shopKind: shopKindSchema,
+  position: z.number(),
+  priceRappen: z.number().nullable(),
+  url: z.string().nullable(),
+  walkRank: z.number().nullable(),
 })
 export const itemShopInputSchema = z.object({
   shopId: z.string(),
   priceRappen: z.number().int().min(0).max(100_000_000).nullable().optional(),
-  url: z.string().max(2000).regex(/^https?:\/\//i, 'Der Link muss mit http:// oder https:// beginnen.').nullable().optional(),
-})                                                            // Stelle im Feld = position
+  url: z
+    .string()
+    .max(2000)
+    .regex(/^https?:\/\//i, 'Der Link muss mit http:// oder https:// beginnen.')
+    .nullable()
+    .optional(),
+}) // Stelle im Feld = position
 export const itemShipmentRefSchema = z.object({
-  shipmentId: z.string(), title: z.string(), direction: shipmentDirectionSchema,
+  shipmentId: z.string(),
+  title: z.string(),
+  direction: shipmentDirectionSchema,
   outKind: shipmentOutKindSchema.nullable(),
-  state: shipmentStateSchema, quantityNote: z.string().nullable(),
+  state: shipmentStateSchema,
+  quantityNote: z.string().nullable(),
 })
 export const procurementItemSchema = z.object({
-  id: z.string(), name: z.string(), quantity: z.string().nullable(), note: z.string().nullable(),
-  neededBy: z.string().nullable(), acquiredAt: z.string().nullable(), listedAt: z.string(),
+  id: z.string(),
+  name: z.string(),
+  quantity: z.string().nullable(),
+  note: z.string().nullable(),
+  neededBy: z.string().nullable(),
+  acquiredAt: z.string().nullable(),
+  listedAt: z.string(),
   state: itemStateSchema,
-  mainShopId: z.string().nullable(),               // shops[0] (ohne gelöschte Läden)
-  shops: z.array(itemShopSchema),                  // nach position, ohne gelöschte Läden
-  shipments: z.array(itemShipmentRefSchema),       // nur relevante (siehe itemState)
-  createdAt: z.string(), updatedAt: z.string(),
-})                                                            // ProcurementItemDto
+  mainShopId: z.string().nullable(), // shops[0] (ohne gelöschte Läden)
+  shops: z.array(itemShopSchema), // nach position, ohne gelöschte Läden
+  shipments: z.array(itemShipmentRefSchema), // nur relevante (siehe itemState)
+  createdAt: z.string(),
+  updatedAt: z.string(),
+}) // ProcurementItemDto
 export const createProcurementItemSchema = z.object({
   name: nameSchema,
   quantity: z.string().trim().max(50).nullable().optional(),
   note: z.string().max(2000).nullable().optional(),
   neededBy: plainDate.nullable().optional(),
-  shops: z.array(itemShopInputSchema).max(20).optional(),  // Schnellerfassung ohne @: weglassen, nicht []
-})                                                            // CreateProcurementItemRequest
-export const updateProcurementItemSchema = createProcurementItemSchema.partial()   // shops ersetzt die Liste ganz
-export const procurementItemWriteResultSchema = z.object({ item: procurementItemSchema, relisted: z.boolean() })
+  shops: z.array(itemShopInputSchema).max(20).optional(), // Schnellerfassung ohne @: weglassen, nicht []
+}) // CreateProcurementItemRequest
+export const updateProcurementItemSchema = createProcurementItemSchema.partial() // shops ersetzt die Liste ganz
+export const procurementItemWriteResultSchema = z.object({
+  item: procurementItemSchema,
+  relisted: z.boolean(),
+})
 export const procurementItemFilterSchema = z.object({
   query: z.string().trim().max(200).optional(),
-  shopId: z.string().optional(),                   // Laden an beliebiger Stelle
-  states: z.array(itemStateSchema).optional(),     // Vorgabe: alle
-  acquiredLimit: z.number().int().min(0).max(200).optional(),   // Vorgabe 50, neueste zuerst; «Mehr anzeigen» erhöht in 50er-Schritten
+  shopId: z.string().optional(), // Laden an beliebiger Stelle
+  states: z.array(itemStateSchema).optional(), // Vorgabe: alle
+  acquiredLimit: z.number().int().min(0).max(200).optional(), // Vorgabe 50, neueste zuerst; «Mehr anzeigen» erhöht in 50er-Schritten
 })
-export const procurementItemListSchema = z.object({ items: z.array(procurementItemSchema), acquiredTotal: z.number() })
+export const procurementItemListSchema = z.object({
+  items: z.array(procurementItemSchema),
+  acquiredTotal: z.number(),
+})
 export const itemSuggestionSchema = z.object({
-  itemId: z.string(), name: z.string(), quantity: z.string().nullable(), state: itemStateSchema, shopIds: z.array(z.string()),
+  itemId: z.string(),
+  name: z.string(),
+  quantity: z.string().nullable(),
+  state: itemStateSchema,
+  shopIds: z.array(z.string()),
 })
 export const acquireItemSchema = z.object({
   acquired: z.boolean(),
-  shopId: z.string().nullable().optional(),        // Ladenmodus: lernt walk_rank
+  shopId: z.string().nullable().optional(), // Ladenmodus: lernt walk_rank
   tickPosition: z.number().int().min(0).max(10_000).nullable().optional(),
-  tickedAt: isoDateTime.optional(),                // Offline: wann abgehakt wurde
-})                                                            // AcquireItemRequest
+  tickedAt: isoDateTime.optional(), // Offline: wann abgehakt wurde
+}) // AcquireItemRequest
 
 // ── Sendungen ──
 export const shipmentItemSchema = z.object({
-  itemId: z.string(), name: z.string(), quantity: z.string().nullable(),
-  quantityNote: z.string().nullable(), state: itemStateSchema,
+  itemId: z.string(),
+  name: z.string(),
+  quantity: z.string().nullable(),
+  quantityNote: z.string().nullable(),
+  state: itemStateSchema,
 })
 export const shipmentItemInputSchema = z.object({
-  itemId: z.string(), quantityNote: z.string().trim().max(100).nullable().optional(),
+  itemId: z.string(),
+  quantityNote: z.string().trim().max(100).nullable().optional(),
 })
 export const shipmentEventRefSchema = z.object({
-  id: z.string(), startsAt: z.string(), endsAt: z.string(), isAllDay: z.boolean(),
+  id: z.string(),
+  startsAt: z.string(),
+  endsAt: z.string(),
+  isAllDay: z.boolean(),
   status: z.enum(EVENT_STATUSES),
 })
 export const shipmentTaskRefSchema = z.object({
-  id: z.string(), title: z.string(), statusCategory: z.enum(STATUS_CATEGORIES), latestEndAt: z.string().nullable(),
+  id: z.string(),
+  title: z.string(),
+  statusCategory: z.enum(STATUS_CATEGORIES),
+  latestEndAt: z.string().nullable(),
 })
 export const shipmentSchema = z.object({
-  id: z.string(), direction: shipmentDirectionSchema, outKind: shipmentOutKindSchema.nullable(),
+  id: z.string(),
+  direction: shipmentDirectionSchema,
+  outKind: shipmentOutKindSchema.nullable(),
   title: z.string(),
-  shopId: z.string().nullable(), shopName: z.string().nullable(),
-  orderRef: z.string().nullable(), carrier: z.string().nullable(), tracking: z.string().nullable(),
+  shopId: z.string().nullable(),
+  shopName: z.string().nullable(),
+  orderRef: z.string().nullable(),
+  carrier: z.string().nullable(),
+  tracking: z.string().nullable(),
   expectedOn: z.string().nullable(),
-  event: shipmentEventRefSchema.nullable(),        // null auch, wenn der Termin gelöscht ist
-  date: z.string().nullable(),                     // shipmentDate()
-  pickupShopId: z.string().nullable(), pickupShopName: z.string().nullable(),
-  readyAt: z.string().nullable(), pickupUntil: z.string().nullable(), sendBy: z.string().nullable(),
+  event: shipmentEventRefSchema.nullable(), // null auch, wenn der Termin gelöscht ist
+  date: z.string().nullable(), // shipmentDate()
+  pickupShopId: z.string().nullable(),
+  pickupShopName: z.string().nullable(),
+  readyAt: z.string().nullable(),
+  pickupUntil: z.string().nullable(),
+  sendBy: z.string().nullable(),
   replaceNeeded: z.boolean(),
-  task: shipmentTaskRefSchema.nullable(),          // null auch, wenn die Aufgabe gelöscht ist
+  task: shipmentTaskRefSchema.nullable(), // null auch, wenn die Aufgabe gelöscht ist
   taskGenerated: z.boolean(),
-  doneAt: z.string().nullable(), doneVia: shipmentDoneViaSchema.nullable(),
-  state: shipmentStateSchema, isLate: z.boolean(),
-  items: z.array(shipmentItemSchema),              // ohne gelöschte Artikel
-  siblingCount: z.number(),                        // andere Sendungen mit gleicher order_ref
+  doneAt: z.string().nullable(),
+  doneVia: shipmentDoneViaSchema.nullable(),
+  state: shipmentStateSchema,
+  isLate: z.boolean(),
+  items: z.array(shipmentItemSchema), // ohne gelöschte Artikel
+  siblingCount: z.number(), // andere Sendungen mit gleicher order_ref
   note: z.string().nullable(),
-  createdAt: z.string(), updatedAt: z.string(),
-})                                                            // ShipmentDto
+  createdAt: z.string(),
+  updatedAt: z.string(),
+}) // ShipmentDto
 const shipmentFields = {
-  title: nameSchema.max(300).optional(),           // fehlt → defaultShipmentTitle
+  title: nameSchema.max(300).optional(), // fehlt → defaultShipmentTitle
   shopId: z.string().nullable().optional(),
   orderRef: z.string().trim().max(200).nullable().optional(),
   carrier: z.string().trim().max(100).nullable().optional(),
   tracking: z.string().trim().max(2000).nullable().optional(),
-  expectedOn: plainDate.nullable().optional(),     // nur IN
+  expectedOn: plainDate.nullable().optional(), // nur IN
   pickupShopId: z.string().nullable().optional(),
-  pickupUntil: plainDate.nullable().optional(),    // nur IN
-  sendBy: plainDate.nullable().optional(),         // nur OUT
-  replaceNeeded: z.boolean().optional(),           // nur OUT/RETURN
+  pickupUntil: plainDate.nullable().optional(), // nur IN
+  sendBy: plainDate.nullable().optional(), // nur OUT
+  replaceNeeded: z.boolean().optional(), // nur OUT/RETURN
   note: z.string().max(5000).nullable().optional(),
-  items: z.array(shipmentItemInputSchema).max(100).optional(),   // beim Ändern: ersetzt die Liste
+  items: z.array(shipmentItemInputSchema).max(100).optional(), // beim Ändern: ersetzt die Liste
 }
-export const createShipmentSchema = z.object({
-  direction: shipmentDirectionSchema,
-  outKind: shipmentOutKindSchema.nullable().optional(),   // Pflicht bei OUT
-  ...shipmentFields,
-  readyAt: isoDateTime.nullable().optional(),             // nur IN: «liegt bereit» gleich beim Anlegen
-  planTask: z.boolean().optional(),                       // Folge 6 gleich beim Anlegen (Vorgabe false)
-}).superRefine(/* Richtungsregeln wie die CHECKs in 1.4, Pfad = Feldname */)   // CreateShipmentRequest
+export const createShipmentSchema = z
+  .object({
+    direction: shipmentDirectionSchema,
+    outKind: shipmentOutKindSchema.nullable().optional(), // Pflicht bei OUT
+    ...shipmentFields,
+    readyAt: isoDateTime.nullable().optional(), // nur IN: «liegt bereit» gleich beim Anlegen
+    planTask: z.boolean().optional(), // Folge 6 gleich beim Anlegen (Vorgabe false)
+  })
+  .superRefine(/* Richtungsregeln wie die CHECKs in 1.4, Pfad = Feldname */) // CreateShipmentRequest
 export const updateShipmentSchema = z.object({
   ...shipmentFields,
-  outKind: shipmentOutKindSchema.optional(),              // nur OUT; RETURN ↔ SEND
-  taskId: z.string().nullable().optional(),               // von Hand an einen Gang hängen/lösen
-})                                                            // UpdateShipmentRequest
+  outKind: shipmentOutKindSchema.optional(), // nur OUT; RETURN ↔ SEND
+  taskId: z.string().nullable().optional(), // von Hand an einen Gang hängen/lösen
+}) // UpdateShipmentRequest
 export const shipmentFilterSchema = z.object({
-  tab: shipmentTabSchema.optional(),     // READY | EXPECTED (= EXPECTED+OVERDUE) | TO_SEND | DONE; ohne: alle offenen
+  tab: shipmentTabSchema.optional(), // READY | EXPECTED (= EXPECTED+OVERDUE) | TO_SEND | DONE; ohne: alle offenen
   query: z.string().trim().max(200).optional(),
   taskId: z.string().optional(),
   itemId: z.string().optional(),
-  limit: z.number().int().min(1).max(200).optional(),     // Vorgabe 50
-  cursor: z.string().optional(),                          // nur für DONE (done_at, id)
+  limit: z.number().int().min(1).max(200).optional(), // Vorgabe 50
+  cursor: z.string().optional(), // nur für DONE (done_at, id)
 })
 export const shipmentPageSchema = z.object({
-  items: z.array(shipmentSchema), nextCursor: z.string().nullable(),
+  items: z.array(shipmentSchema),
+  nextCursor: z.string().nullable(),
   counts: z.object({ READY: z.number(), EXPECTED: z.number(), TO_SEND: z.number() }),
 })
 export const splitShipmentSchema = z.object({
-  moves: z.array(z.object({
-    itemId: z.string(),
-    mode: z.enum(['MOVE', 'SHARE']),                       // SHARE: in beiden Paketen («4 Stühle»)
-    quantityNote: z.string().trim().max(100).nullable().optional(),          // im neuen Paket
-    remainingQuantityNote: z.string().trim().max(100).nullable().optional(), // im alten Paket (nur SHARE)
-  })).max(100),
+  moves: z
+    .array(
+      z.object({
+        itemId: z.string(),
+        mode: z.enum(['MOVE', 'SHARE']), // SHARE: in beiden Paketen («4 Stühle»)
+        quantityNote: z.string().trim().max(100).nullable().optional(), // im neuen Paket
+        remainingQuantityNote: z.string().trim().max(100).nullable().optional(), // im alten Paket (nur SHARE)
+      }),
+    )
+    .max(100),
   title: nameSchema.max(300).optional(),
   // Bestellnummer für BEIDE Pakete. Pflicht, wenn die Quelle keine hat (sonst 400
   // ORDER_REF_REQUIRED); hat die Quelle eine, wird ein abweichender Wert auf beide geschrieben.
   orderRef: z.string().trim().min(1).max(200).optional(),
 })
-export const mergeShipmentSchema = z.object({ intoShipmentId: z.string() })   // nur für Rückgängig, kein Knopf
+export const mergeShipmentSchema = z.object({ intoShipmentId: z.string() }) // nur für Rückgängig, kein Knopf
 export const planErrandSchema = z.object({
-  placeShopId: z.string(),        // Abhol- bzw. Abgabeort; wird nach pickup_shop_id geschrieben
-})                                                            // PlanErrandRequest
+  placeShopId: z.string(), // Abhol- bzw. Abgabeort; wird nach pickup_shop_id geschrieben
+}) // PlanErrandRequest
 export const markShipmentReadySchema = z.object({
-  readyAt: isoDateTime.optional(),                         // Vorgabe: jetzt
+  readyAt: isoDateTime.optional(), // Vorgabe: jetzt
   pickupShopId: z.string().nullable(),
   pickupUntil: plainDate.nullable(),
-  planPickup: z.boolean().optional(),                      // Vorgabe true («vorangehakt»)
+  planPickup: z.boolean().optional(), // Vorgabe true («vorangehakt»)
 })
 export const setShipmentDoneSchema = z.object({ done: z.boolean() })
 export const createReturnSchema = z.object({
-  items: z.array(shipmentItemInputSchema).max(100),        // Teilmenge der Artikel der Sendung, darf leer sein
+  items: z.array(shipmentItemInputSchema).max(100), // Teilmenge der Artikel der Sendung, darf leer sein
   sendBy: plainDate.nullable().optional(),
   replaceNeeded: z.boolean().optional(),
   dropoffShopId: z.string().nullable().optional(),
-  planDropoff: z.boolean().optional(),                     // Vorgabe false
+  planDropoff: z.boolean().optional(), // Vorgabe false
   title: nameSchema.max(300).optional(),
 })
 export const deliveryWindowSchema = z.object({
-  startsAt: isoDateTime, endsAt: isoDateTime,
-  confirmed: z.boolean(),                                  // false → PROVISIONAL, true → PLANNED
+  startsAt: isoDateTime,
+  endsAt: isoDateTime,
+  confirmed: z.boolean(), // false → PROVISIONAL, true → PLANNED
 })
 export const procurementUndoSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('DELETE_SHIPMENT'), shipmentId: z.string() }),
-  z.object({ kind: z.literal('MERGE_SHIPMENT'), shipmentId: z.string(), intoShipmentId: z.string() }),
+  z.object({
+    kind: z.literal('MERGE_SHIPMENT'),
+    shipmentId: z.string(),
+    intoShipmentId: z.string(),
+  }),
   z.object({ kind: z.literal('SET_SHIPMENT_DONE'), shipmentId: z.string(), done: z.boolean() }),
   z.object({ kind: z.literal('UNREADY_SHIPMENT'), shipmentId: z.string() }),
   z.object({ kind: z.literal('UNPLAN_ERRAND'), shipmentId: z.string() }),
   z.object({ kind: z.literal('REMOVE_DELIVERY_WINDOW'), shipmentId: z.string() }),
   z.object({ kind: z.literal('SET_ITEM_ACQUIRED'), itemId: z.string(), acquired: z.boolean() }),
-])                                                            // ProcurementUndoDto
+]) // ProcurementUndoDto
 export const shipmentActionResultSchema = z.object({
   shipment: shipmentSchema,
-  created: shipmentSchema.nullable(),        // Aufteilen/Rücksendung: die neue Sendung
-  undo: procurementUndoSchema.nullable(),    // null = No-op (schon im Zielzustand)
-  changedItemIds: z.array(z.string()),       // Artikel, deren Zustand sich geändert hat
-  taskId: z.string().nullable(),             // angehängte oder erzeugte Aufgabe (Folge 6)
+  created: shipmentSchema.nullable(), // Aufteilen/Rücksendung: die neue Sendung
+  undo: procurementUndoSchema.nullable(), // null = No-op (schon im Zielzustand)
+  changedItemIds: z.array(z.string()), // Artikel, deren Zustand sich geändert hat
+  taskId: z.string().nullable(), // angehängte oder erzeugte Aufgabe (Folge 6)
   taskCreated: z.boolean(),
-})                                                            // ShipmentActionResultDto
+}) // ShipmentActionResultDto
 export const shopModeSchema = z.object({
   shop: shopSchema,
-  items: z.array(procurementItemSchema),     // OPEN mit diesem Laden an beliebiger Stelle, walk_rank ↑ NULLS LAST, Name
-  pickups: z.array(shipmentSchema),          // IN READY, pickup_shop_id = Laden
-  dropoffs: z.array(shipmentSchema),         // OUT offen, pickup_shop_id = Laden
-  task: shipmentTaskRefSchema.nullable(),    // offener Gang mit tripDate ≤ heute (frühester), sonst null
-})                                                            // ShopModeDto
+  items: z.array(procurementItemSchema), // OPEN mit diesem Laden an beliebiger Stelle, walk_rank ↑ NULLS LAST, Name
+  pickups: z.array(shipmentSchema), // IN READY, pickup_shop_id = Laden
+  dropoffs: z.array(shipmentSchema), // OUT offen, pickup_shop_id = Laden
+  task: shipmentTaskRefSchema.nullable(), // offener Gang mit tripDate ≤ heute (frühester), sonst null
+}) // ShopModeDto
 
 // ── Kalender, Heute, Briefing ──
 export const shipmentChipSchema = z.object({
-  shipmentId: z.string(), title: z.string(), date: z.string(),
-  kind: z.enum(SHIPMENT_CHIP_KINDS), direction: shipmentDirectionSchema, isOverdue: z.boolean(),
-})                                                            // ShipmentChipDto
+  shipmentId: z.string(),
+  title: z.string(),
+  date: z.string(),
+  kind: z.enum(SHIPMENT_CHIP_KINDS),
+  direction: shipmentDirectionSchema,
+  isOverdue: z.boolean(),
+}) // ShipmentChipDto
 export const shopCardSchema = z.object({
-  shopId: z.string(), shopName: z.string(), shopKind: shopKindSchema,
-  openItems: z.number(), pickups: z.number(), dropoffs: z.number(),
-  taskId: z.string().nullable(), taskTitle: z.string().nullable(), tripDate: z.string().nullable(),
-})                                                            // ShopCardDto
+  shopId: z.string(),
+  shopName: z.string(),
+  shopKind: shopKindSchema,
+  openItems: z.number(),
+  pickups: z.number(),
+  dropoffs: z.number(),
+  taskId: z.string().nullable(),
+  taskTitle: z.string().nullable(),
+  tripDate: z.string().nullable(),
+}) // ShopCardDto
 export const procurementHintSchema = z.object({
   kind: z.enum(PROCUREMENT_HINT_KINDS),
-  shipmentId: z.string().nullable(), itemId: z.string().nullable(),
-  title: z.string(), date: z.string().nullable(), shopName: z.string().nullable(),
-})                                                            // ProcurementHintDto
+  shipmentId: z.string().nullable(),
+  itemId: z.string().nullable(),
+  title: z.string(),
+  date: z.string().nullable(),
+  shopName: z.string().nullable(),
+}) // ProcurementHintDto
 export const procurementSummarySchema = z.object({
   dueItems: z.number(),
   arrivingToday: z.array(z.object({ id: z.string(), title: z.string() })),
-  pickups: z.array(z.object({ id: z.string(), title: z.string(), place: z.string().nullable(), until: z.string().nullable() })),
+  pickups: z.array(
+    z.object({
+      id: z.string(),
+      title: z.string(),
+      place: z.string().nullable(),
+      until: z.string().nullable(),
+    }),
+  ),
   sendsDue: z.array(z.object({ id: z.string(), title: z.string(), date: z.string().nullable() })),
   overdue: z.number(),
-})                                                            // ProcurementSummaryDto
+}) // ProcurementSummaryDto
 export const todayProcurementSchema = z.object({
-  shopCards: z.array(shopCardSchema), hints: z.array(procurementHintSchema), summary: procurementSummarySchema,
-})                                                            // TodayProcurementDto
-export const EMPTY_TODAY_PROCUREMENT: TodayProcurementDto      // leere Listen, Nullen
+  shopCards: z.array(shopCardSchema),
+  hints: z.array(procurementHintSchema),
+  summary: procurementSummarySchema,
+}) // TodayProcurementDto
+export const EMPTY_TODAY_PROCUREMENT: TodayProcurementDto // leere Listen, Nullen
 
 // ── intern (Backend), hier für Typ und Prüfung ──
 export const shipmentDoneEffectsSchema = z.object({
   acquiredItemIds: z.array(z.string()),
-  relistedItems: z.array(z.object({ itemId: z.string(), previousAcquiredAt: z.string().nullable(), previousListedAt: z.string() })),
+  relistedItems: z.array(
+    z.object({
+      itemId: z.string(),
+      previousAcquiredAt: z.string().nullable(),
+      previousListedAt: z.string(),
+    }),
+  ),
   completedEventId: z.string().nullable(),
   previousEventStatus: z.enum(EVENT_STATUSES).nullable(),
   completedTaskId: z.string().nullable(),
-})                                                            // ShipmentDoneEffects
+}) // ShipmentDoneEffects
 ```
 
 `contracts/trash.ts`:
@@ -938,13 +1097,13 @@ export type TrashEntryDto
 
 ### 2.9 Änderungen an bestehenden Verträgen
 
-| Datei | Änderung |
-|---|---|
-| `contracts/tasks.ts` | `taskSchema` + `shopId: z.string().nullable()` (null, wenn der Laden gelöscht ist), `shopName: z.string().nullable()`, `deadlineLocked: z.boolean()` (Deadline folgt einer Sendungsfrist), `deadlineLockLabel: z.string().nullable()` («aus Abholfrist» bzw. «aus Abgabefrist»), `shipmentCount: z.number()` (offene, nicht gelöschte Sendungen am Gang), `shopOpenItemCount: z.number().nullable()` (mit Laden: Anzahl Artikel `OPEN`, die den Laden an beliebiger Stelle führen; ohne Laden `null` – für den Hinweis «n Artikel noch offen»), `planSlot: planSlotSchema.nullable()` (aus dem Serienprototyp). `createTaskSchema` **und** `updateTaskSchema` + `shopId: z.string().nullable().optional()` – **nicht** in `taskWritableFields`. `taskFilterSchema` + `shopId: z.string().optional()`. |
-| `contracts/events.ts` | `eventSchema` + `busy: z.boolean()`, `shipmentId: z.string().nullable()`. `createEventSchema` und `updateEventSchema` + `busy: z.boolean().optional()` – **nicht** in `eventWritableFields`. `calendarWindowSchema` + `shipmentChips: z.array(shipmentChipSchema)`. `todaySchema` + `procurement: todayProcurementSchema`. |
-| `contracts/notifications.ts` | `notificationLinkSchema.entityType: z.enum(NOTIFICATION_LINK_TYPES)`; `briefingPayloadSchema` + `procurement: procurementSummarySchema.nullable().optional()` (alte gespeicherte Briefings haben es nicht). |
-| `contracts/realtime.ts` | `REALTIME_ENTITY_TYPES` + `'SHIPMENT', 'PROCUREMENT_ITEM', 'SHOP'`. |
-| `recurrence/prototype.ts` | `EventPrototype.busy?: boolean`; `TaskPrototype.shopId?: string \| null`; `TaskPrototype.planSlot?: PlanSlot \| null` – **optional**, damit bestehende Prototyp-Literale (`events.service.ts` `toPrototype`, `event-series.service.ts` `applyToPrototype`, `task-series.service.ts` `attach`) ohne P0-Eingriff weiter kompilieren und alte jsonb-Zeilen ehrlich typisiert sind. Lesende Stellen behandeln fehlende Werte als `true` bzw. `null`. Die Migration zieht die Schlüssel trotzdem nach (1.6). |
+| Datei                        | Änderung                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `contracts/tasks.ts`         | `taskSchema` + `shopId: z.string().nullable()` (null, wenn der Laden gelöscht ist), `shopName: z.string().nullable()`, `deadlineLocked: z.boolean()` (Deadline folgt einer Sendungsfrist), `deadlineLockLabel: z.string().nullable()` («aus Abholfrist» bzw. «aus Abgabefrist»), `shipmentCount: z.number()` (offene, nicht gelöschte Sendungen am Gang), `shopOpenItemCount: z.number().nullable()` (mit Laden: Anzahl Artikel `OPEN`, die den Laden an beliebiger Stelle führen; ohne Laden `null` – für den Hinweis «n Artikel noch offen»), `planSlot: planSlotSchema.nullable()` (aus dem Serienprototyp). `createTaskSchema` **und** `updateTaskSchema` + `shopId: z.string().nullable().optional()` – **nicht** in `taskWritableFields`. `taskFilterSchema` + `shopId: z.string().optional()`. |
+| `contracts/events.ts`        | `eventSchema` + `busy: z.boolean()`, `shipmentId: z.string().nullable()`. `createEventSchema` und `updateEventSchema` + `busy: z.boolean().optional()` – **nicht** in `eventWritableFields`. `calendarWindowSchema` + `shipmentChips: z.array(shipmentChipSchema)`. `todaySchema` + `procurement: todayProcurementSchema`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `contracts/notifications.ts` | `notificationLinkSchema.entityType: z.enum(NOTIFICATION_LINK_TYPES)`; `briefingPayloadSchema` + `procurement: procurementSummarySchema.nullable().optional()` (alte gespeicherte Briefings haben es nicht).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `contracts/realtime.ts`      | `REALTIME_ENTITY_TYPES` + `'SHIPMENT', 'PROCUREMENT_ITEM', 'SHOP'`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `recurrence/prototype.ts`    | `EventPrototype.busy?: boolean`; `TaskPrototype.shopId?: string \| null`; `TaskPrototype.planSlot?: PlanSlot \| null` – **optional**, damit bestehende Prototyp-Literale (`events.service.ts` `toPrototype`, `event-series.service.ts` `applyToPrototype`, `task-series.service.ts` `attach`) ohne P0-Eingriff weiter kompilieren und alte jsonb-Zeilen ehrlich typisiert sind. Lesende Stellen behandeln fehlende Werte als `true` bzw. `null`. Die Migration zieht die Schlüssel trotzdem nach (1.6).                                                                                                                                                                                                                                                                                               |
 
 **Entscheid:** `shopId` und `busy` stehen bewusst **nicht** in `taskWritableFields`/
 `eventWritableFields`: sonst würden sie still in Regel-Aktionen (`shared/src/automation/actions.ts`)
@@ -1078,47 +1237,47 @@ Fachkonflikte → 409 mit `{ message, code }`.
 
 #### Läden (`shops.controller.ts`, `@ApiTags('Besorgen')`, `@Controller('procurement/shops')`)
 
-| Methode | Pfad | Rumpf | Antwort | Status / Fehler |
-|---|---|---|---|---|
-| GET | `/procurement/shops` | – | `shopSchema[]` (nach Name) | 200 |
-| POST | `/procurement/shops` | `createShopSchema` | `shopSchema` | 201; 409 `SHOP_NAME_TAKEN` |
-| PATCH | `/procurement/shops/:id` | `updateShopSchema` | `shopSchema` | 200; 409 `SHOP_NAME_TAKEN` |
-| DELETE | `/procurement/shops/:id` | – | – | 204 (Papierkorb) |
-| GET | `/procurement/shops/:id/mode` | – | `shopModeSchema` | 200 |
-| POST | `/procurement/shops/:id/plan` | `planShopTripSchema` | `taskSchema` | 201; 400 `WEEKDAY_MISMATCH` |
+| Methode | Pfad                          | Rumpf                | Antwort                    | Status / Fehler             |
+| ------- | ----------------------------- | -------------------- | -------------------------- | --------------------------- |
+| GET     | `/procurement/shops`          | –                    | `shopSchema[]` (nach Name) | 200                         |
+| POST    | `/procurement/shops`          | `createShopSchema`   | `shopSchema`               | 201; 409 `SHOP_NAME_TAKEN`  |
+| PATCH   | `/procurement/shops/:id`      | `updateShopSchema`   | `shopSchema`               | 200; 409 `SHOP_NAME_TAKEN`  |
+| DELETE  | `/procurement/shops/:id`      | –                    | –                          | 204 (Papierkorb)            |
+| GET     | `/procurement/shops/:id/mode` | –                    | `shopModeSchema`           | 200                         |
+| POST    | `/procurement/shops/:id/plan` | `planShopTripSchema` | `taskSchema`               | 201; 400 `WEEKDAY_MISMATCH` |
 
 #### Artikel (`items.controller.ts`, `@Controller('procurement/items')`)
 
-| Methode | Pfad | Rumpf | Antwort | Status / Fehler |
-|---|---|---|---|---|
-| GET | `/procurement/items?filter=` | `procurementItemFilterSchema` | `procurementItemListSchema` | 200 |
-| GET | `/procurement/items/suggest?q=` | – (`q` 1…100 Zeichen) | `itemSuggestionSchema[]` (max. 10) | 200 |
-| GET | `/procurement/items/:id` | – | `procurementItemSchema` | 200 |
-| POST | `/procurement/items` | `createProcurementItemSchema` | `procurementItemWriteResultSchema` | 201 |
-| PATCH | `/procurement/items/:id` | `updateProcurementItemSchema` | `procurementItemSchema` | 200 |
-| DELETE | `/procurement/items/:id` | – | – | 204 |
-| POST | `/procurement/items/:id/acquire` | `acquireItemSchema` | `procurementItemSchema` | 200, idempotent |
-| POST | `/procurement/items/:id/relist` | – | `procurementItemSchema` | 200, idempotent |
+| Methode | Pfad                             | Rumpf                         | Antwort                            | Status / Fehler |
+| ------- | -------------------------------- | ----------------------------- | ---------------------------------- | --------------- |
+| GET     | `/procurement/items?filter=`     | `procurementItemFilterSchema` | `procurementItemListSchema`        | 200             |
+| GET     | `/procurement/items/suggest?q=`  | – (`q` 1…100 Zeichen)         | `itemSuggestionSchema[]` (max. 10) | 200             |
+| GET     | `/procurement/items/:id`         | –                             | `procurementItemSchema`            | 200             |
+| POST    | `/procurement/items`             | `createProcurementItemSchema` | `procurementItemWriteResultSchema` | 201             |
+| PATCH   | `/procurement/items/:id`         | `updateProcurementItemSchema` | `procurementItemSchema`            | 200             |
+| DELETE  | `/procurement/items/:id`         | –                             | –                                  | 204             |
+| POST    | `/procurement/items/:id/acquire` | `acquireItemSchema`           | `procurementItemSchema`            | 200, idempotent |
+| POST    | `/procurement/items/:id/relist`  | –                             | `procurementItemSchema`            | 200, idempotent |
 
 #### Sendungen (`shipments.controller.ts`, `@Controller('procurement/shipments')`)
 
-| Methode | Pfad | Rumpf | Antwort | Status / Fehler |
-|---|---|---|---|---|
-| GET | `/procurement/shipments?filter=` | `shipmentFilterSchema` | `shipmentPageSchema` | 200 |
-| GET | `/procurement/shipments/:id` | – | `shipmentSchema` | 200 |
-| POST | `/procurement/shipments` | `createShipmentSchema` | `shipmentActionResultSchema` | 201; 409 `ITEM_ACQUIRED` |
-| PATCH | `/procurement/shipments/:id` | `updateShipmentSchema` | `shipmentSchema` | 200; 409 `WRONG_DIRECTION`, `ITEM_ACQUIRED` (IN) |
-| DELETE | `/procurement/shipments/:id` | – | – | 204 |
-| POST | `/procurement/shipments/:id/split` | `splitShipmentSchema` | `shipmentActionResultSchema` | 201; 409 `SHIPMENT_DONE`, 400 Artikel nicht in der Sendung, 400 `ORDER_REF_REQUIRED` |
-| POST | `/procurement/shipments/:id/merge` | `mergeShipmentSchema` | `shipmentActionResultSchema` | 200; 409 `SHIPMENT_DONE`, `WRONG_DIRECTION` (nur Rückgängig, kein Knopf) |
-| POST | `/procurement/shipments/:id/plan-errand` | `planErrandSchema` | `shipmentActionResultSchema` | 200; 409 `SHIPMENT_DONE`, 409 `WRONG_DIRECTION` (IN nicht bereit) |
-| DELETE | `/procurement/shipments/:id/errand` | – | `shipmentActionResultSchema` | 200, idempotent |
-| POST | `/procurement/shipments/:id/ready` | `markShipmentReadySchema` | `shipmentActionResultSchema` | 200; 409 `WRONG_DIRECTION`, `SHIPMENT_DONE` |
-| POST | `/procurement/shipments/:id/unready` | – | `shipmentActionResultSchema` | 200, idempotent |
-| POST | `/procurement/shipments/:id/done` | `setShipmentDoneSchema` | `shipmentActionResultSchema` | 200, idempotent |
-| POST | `/procurement/shipments/:id/return` | `createReturnSchema` | `shipmentActionResultSchema` | 201; 409 `WRONG_DIRECTION` |
-| POST | `/procurement/shipments/:id/delivery-window` | `deliveryWindowSchema` | `shipmentActionResultSchema` | 200 (anlegen oder ändern); 409 `WRONG_DIRECTION`, `SHIPMENT_DONE` |
-| DELETE | `/procurement/shipments/:id/delivery-window` | – | `shipmentActionResultSchema` | 200, idempotent |
+| Methode | Pfad                                         | Rumpf                     | Antwort                      | Status / Fehler                                                                      |
+| ------- | -------------------------------------------- | ------------------------- | ---------------------------- | ------------------------------------------------------------------------------------ |
+| GET     | `/procurement/shipments?filter=`             | `shipmentFilterSchema`    | `shipmentPageSchema`         | 200                                                                                  |
+| GET     | `/procurement/shipments/:id`                 | –                         | `shipmentSchema`             | 200                                                                                  |
+| POST    | `/procurement/shipments`                     | `createShipmentSchema`    | `shipmentActionResultSchema` | 201; 409 `ITEM_ACQUIRED`                                                             |
+| PATCH   | `/procurement/shipments/:id`                 | `updateShipmentSchema`    | `shipmentSchema`             | 200; 409 `WRONG_DIRECTION`, `ITEM_ACQUIRED` (IN)                                     |
+| DELETE  | `/procurement/shipments/:id`                 | –                         | –                            | 204                                                                                  |
+| POST    | `/procurement/shipments/:id/split`           | `splitShipmentSchema`     | `shipmentActionResultSchema` | 201; 409 `SHIPMENT_DONE`, 400 Artikel nicht in der Sendung, 400 `ORDER_REF_REQUIRED` |
+| POST    | `/procurement/shipments/:id/merge`           | `mergeShipmentSchema`     | `shipmentActionResultSchema` | 200; 409 `SHIPMENT_DONE`, `WRONG_DIRECTION` (nur Rückgängig, kein Knopf)             |
+| POST    | `/procurement/shipments/:id/plan-errand`     | `planErrandSchema`        | `shipmentActionResultSchema` | 200; 409 `SHIPMENT_DONE`, 409 `WRONG_DIRECTION` (IN nicht bereit)                    |
+| DELETE  | `/procurement/shipments/:id/errand`          | –                         | `shipmentActionResultSchema` | 200, idempotent                                                                      |
+| POST    | `/procurement/shipments/:id/ready`           | `markShipmentReadySchema` | `shipmentActionResultSchema` | 200; 409 `WRONG_DIRECTION`, `SHIPMENT_DONE`                                          |
+| POST    | `/procurement/shipments/:id/unready`         | –                         | `shipmentActionResultSchema` | 200, idempotent                                                                      |
+| POST    | `/procurement/shipments/:id/done`            | `setShipmentDoneSchema`   | `shipmentActionResultSchema` | 200, idempotent                                                                      |
+| POST    | `/procurement/shipments/:id/return`          | `createReturnSchema`      | `shipmentActionResultSchema` | 201; 409 `WRONG_DIRECTION`                                                           |
+| POST    | `/procurement/shipments/:id/delivery-window` | `deliveryWindowSchema`    | `shipmentActionResultSchema` | 200 (anlegen oder ändern); 409 `WRONG_DIRECTION`, `SHIPMENT_DONE`                    |
+| DELETE  | `/procurement/shipments/:id/delivery-window` | –                         | `shipmentActionResultSchema` | 200, idempotent                                                                      |
 
 **Entscheid:** Anlegen (`POST`) ist **nicht** idempotent (kein Idempotenzschlüssel); die Oberfläche
 sperrt den Knopf während der Anfrage. Alle Zustandswechsel sind idempotent über den Zielzustand.
@@ -1141,7 +1300,7 @@ sperrt den Knopf während der Anfrage. Alle Zustandswechsel sind idempotent übe
   `position` = Index und dem gemerkten `walk_rank` (so kollidiert `ux_procurement_item_shops_position`
   beim Umsortieren nie).
 - **acquire:** Zeile `FOR UPDATE`. `acquired = true` und `acquired_at IS NULL` → `acquired_at =
-  min(now(), tickedAt)`, wenn `tickedAt` höchstens 7 Tage alt ist, sonst `now()`. Mit `shopId` und
+min(now(), tickedAt)`, wenn `tickedAt` höchstens 7 Tage alt ist, sonst `now()`. Mit `shopId` und
   `tickPosition`: `walk_rank = nextWalkRank(alt, tickPosition)` für `(item, shop)`, falls der Laden
   am Artikel hängt. `acquired = false` und gesetzt → `acquired_at = null` (`listed_at` bleibt).
   Schon im Zielzustand → keine Änderung, kein Verlauf, 200. Verlauf `acquired` / `unacquired`.
@@ -1149,7 +1308,7 @@ sperrt den Knopf während der Anfrage. Alle Zustandswechsel sind idempotent übe
 - **relist:** `ACQUIRED` → `acquired_at = null`, `listed_at = now()`, Verlauf `relisted`; sonst No-op.
 - **Liste:** alle nicht gelöschten Artikel mit `acquired_at IS NULL` plus die neuesten
   `acquiredLimit` besorgten; Zustand über `itemState`; `query` = `search_tsv @@
-  websearch_to_tsquery('german_unaccent', q) OR lower(name) LIKE lower(q) || '%'`.
+websearch_to_tsquery('german_unaccent', q) OR lower(name) LIKE lower(q) || '%'`.
   **Entscheid:** keine Seitenweise Abfrage (eine Liste, privater Gebrauch).
 - **suggest:** Präfix- und Enthält-Treffer auf `lower(name)`, besorgte zuerst nach jüngstem
   `acquired_at` (für «Grundbedarf»), max. 10.
@@ -1158,10 +1317,10 @@ sperrt den Knopf während der Anfrage. Alle Zustandswechsel sind idempotent übe
   1. Laden laden (schreibbar). `repeat` gesetzt und ISO-Wochentag von `date` nicht in
      `repeat.weekdays` → 400 `WEEKDAY_MISMATCH` («Das Datum liegt nicht auf einem der Wochentage.»).
   2. `tasksService.createWithin(ctx, wc, { title, shopId, earliestStartAt: tag, latestEndAt: tag,
-     estimatedDurationMinutes: dauer, afterCompletion: repeat ? { offset: { count:
-     repeat.intervalWeeks, unit: 'WEEK' }, dueOffsetDays: 0 } : null }, { planSlot: repeat ? {
-     weekdays, startTime, durationMinutes: dauer } : null })` mit `tag =
-     startOfLocalDay(date).toISOString()`. **Wichtig:** `CreateTaskRequest` nimmt ISO-Zeichenketten,
+estimatedDurationMinutes: dauer, afterCompletion: repeat ? { offset: { count:
+repeat.intervalWeeks, unit: 'WEEK' }, dueOffsetDays: 0 } : null }, { planSlot: repeat ? {
+weekdays, startTime, durationMinutes: dauer } : null })` mit `tag =
+startOfLocalDay(date).toISOString()`. **Wichtig:** `CreateTaskRequest` nimmt ISO-Zeichenketten,
      und `normalizeDates` macht aus `latestEndAt` selbst die exklusive Grenze (lokaler Tag + 1, 00:00).
      Wer hier schon `endOfLocalDayExclusive(date)` übergibt, landet einen Tag zu spät.
   3. Mit `startTime`: Zeitblock direkt über `wc.manager.getRepository(TimeBlock)` anlegen, Beginn
@@ -1169,14 +1328,14 @@ sperrt den Knopf während der Anfrage. Alle Zustandswechsel sind idempotent übe
   4. Antwort: `TaskDto` über `tasksService.get` – **nach** `inTransaction`, denn `get` liest über
      `this.dataSource` und sähe die noch nicht bestätigte Aufgabe nicht. Die Transaktion gibt die
      Aufgaben-Id zurück.
-  **Entscheid:** Ein eingeplanter Einkauf hat immer eine Deadline am selben Tag
-  (`dueOffsetDays = 0`); verpasst man ihn, wird er überfällig.
+     **Entscheid:** Ein eingeplanter Einkauf hat immer eine Deadline am selben Tag
+     (`dueOffsetDays = 0`); verpasst man ihn, wird er überfällig.
 - **`TaskSeriesService`** (`backend/src/recurrence/task-series.service.ts`):
   `attach(…, planSlot)` schreibt `shopId: task.shopId` und `planSlot` in den Prototyp;
   `retune` behält `planSlot`. `spawnNext`: setzt `shopId: proto.shopId ?? null`; ist
   `proto.planSlot` gesetzt, ersetzt `nextShopTripDate({ completedOn: lokaler Tag von completedAt,
-  occurrenceOn: lokaler Tag von series_occurrence_start der abgehakten Aufgabe (neuer Parameter),
-  weekdays, intervalWeeks: series.afterCompletionCount })` die Rechnung von
+occurrenceOn: lokaler Tag von series_occurrence_start der abgehakten Aufgabe (neuer Parameter),
+weekdays, intervalWeeks: series.afterCompletionCount })` die Rechnung von
   `nextAfterCompletion`; `earliestStartAt = startOfLocalDay(tag)`, `latestEndAt` nach
   `dueOffsetDays` (in Speicherform direkt gerechnet, nicht über `normalizeDates`); mit
   `startTime` entsteht in derselben Transaktion der Zeitblock (`slotStart`).
@@ -1223,7 +1382,7 @@ Reihenfolge aus Abschnitt 0 (Aufgabe → Termin → Sendung → Artikel nach Id)
    Papierkorb (der Artikel bleibt dann `ACQUIRED`, das offene Paket sieht man trotzdem).
    Weiter in `markDone`: verknüpfter, nicht gelöschter Termin
    nicht `COMPLETED` → `event_status = 'COMPLETED'`, `status_set_at = now()`, Verlauf `EVENT
-   updated` (System), `effects.completedEventId/previousEventStatus`.
+updated` (System), `effects.completedEventId/previousEventStatus`.
    **Entscheid:** Hängt die Sendung an einer **erzeugten** Aufgabe (`task_generated`) und sind
    damit alle Sendungen dieser Aufgabe erledigt, wird die Aufgabe per SQL abgeschlossen (erster
    DONE-Status, `completed_at`), Verlauf `TASK completed` (System), `effects.completedTaskId`.
@@ -1237,7 +1396,7 @@ Reihenfolge aus Abschnitt 0 (Aufgabe → Termin → Sendung → Artikel nach Id)
 4. **Termin auf COMPLETED** – `EventsService.applyRowUpdate` ruft nach dem Statuswechsel
    `effects.onEventStatusChanged(ctx, wc, eventId, from, to)`. `to = COMPLETED`: Sendung mit
    `event_id` offen → `markDone(…, 'EVENT', { skipEventId })`; schon erledigt → No-op. `from =
-   COMPLETED` und Sendung `done_via = 'EVENT'` → `markUndone`.
+COMPLETED` und Sendung `done_via = 'EVENT'` → `markUndone`.
 5. **Aufgabe erledigt** – `TasksService.complete` (für die Aufgabe **und** jede mit abgeschlossene
    Unteraufgabe) und `updateWithin` (Statuswechsel in die Kategorie DONE) rufen
    `effects.onTaskCompleted`: alle offenen, nicht gelöschten Sendungen mit `task_id` →
@@ -1252,55 +1411,56 @@ Reihenfolge aus Abschnitt 0 (Aufgabe → Termin → Sendung → Artikel nach Id)
    `ready_at = readyAt ?? (bestehendes ready_at ?? now())`, `pickup_shop_id`, `pickup_until`.
    `planPickup !== false` und keine offene, nicht gelöschte Aufgabe verknüpft →
    `ErrandTaskService.attachOrCreate(ctx, wc, id, { placeShopId: pickupShopId, deadline:
-   pickupUntil })`:
+pickupUntil })`:
    - **Anhängen:** offene, nicht gelöschte Aufgabe mit `shop_id = placeShopId` und `tripDateOf`
      im Bereich `[heute, deadline]` (ohne Frist: `≥ heute`), die früheste. → `task_id`,
      `task_generated = false`. **Entscheid:** Gänge in der Vergangenheit zählen nicht.
    - **Sonst anlegen** über `TasksService.createWithin`: Titel `errandTaskTitle`, `shopId:
-     placeShopId`, `estimatedDurationMinutes: ERRAND_TASK_MINUTES` (15), `latestEndAt:
-     startOfLocalDay(deadline).toISOString()` bzw. `null` (`normalizeDates` macht daraus die
+placeShopId`, `estimatedDurationMinutes: ERRAND_TASK_MINUTES` (15), `latestEndAt:
+startOfLocalDay(deadline).toISOString()` bzw. `null` (`normalizeDates` macht daraus die
      exklusive Grenze, siehe 3.4). → `task_generated = true`.
-   Schon verknüpft → nur `syncGeneratedTaskDeadline`. Undo `UNREADY_SHIPMENT`.
-   **Später einplanen** (`POST :id/plan-errand { placeShopId }`): für IN im Zustand `READY` und
-   für offene OUT-Sendungen; setzt `pickup_shop_id = placeShopId` und ruft `attachOrCreate` mit
-   `deadline = pickup_until` bzw. `send_by`. Schon an einer offenen Aufgabe → No-op (`undo: null`).
-   Undo `UNPLAN_ERRAND`. **`DELETE :id/errand`** löst die Aufgabe (`task_id = null`,
-   `task_generated = false`); eine erzeugte, offene, unberührte Aufgabe ohne weitere Sendungen geht
-   in den Papierkorb (System) – dieselbe Regel wie bei `unready`.
-   **unready:** `ready_at = null`; ist die Aufgabe erzeugt, offen, unberührt (gleiche Regel wie
-   `removeUntouchedSuccessor`: nicht geändert, keine Zeitblöcke, Kommentare, Unteraufgaben) und
-   hängt keine andere Sendung daran → in den Papierkorb (System). `task_id = null`,
-   `task_generated = false`. `pickup_*` bleiben stehen.
-   **Deadline-Sperre:** `deadlineLockOf(taskId)` = Frist (`pickup_until` bzw. `send_by`) der
-   offenen, nicht gelöschten Sendungen mit `task_id = taskId AND task_generated` (früheste; alle
-   ohne Frist → `latestEndAt: null`); keine solche Sendung → `null` (keine Sperre). Der Wert ist
-   die **Speicherform** (`endOfLocalDayExclusive(frist)`). Label «aus Abholfrist» (IN) bzw. «aus
-   Abgabefrist» (OUT). `syncGeneratedTaskDeadline` setzt `tasks.latest_end_at` per SQL auf diesen
-   Wert, wenn er abweicht (Verlauf `TASK updated`, System; **ohne** `updated_at` zu ändern, siehe
-   Abschnitt 0). Aufgerufen bei jeder Änderung von `pickup_until`/`send_by`, bei Erledigt/Löschen
-   der Sendung (dann ist die Sperre weg, die Deadline bleibt stehen).
-   **Entscheid:** «Einseitig» heisst: die Sendungsfrist bestimmt die Aufgaben-Deadline, in beide
-   Richtungen; umgekehrt nie. `TasksService.updateWithin` vergleicht **nach** `normalizeDates`
-   (der Aufgabendialog schickt die Deadline als Mittag des Tages, `deadlineToIso`): weicht der
-   normalisierte Wert von `deadlineLockOf` ab, dann bei `wc.origin = 'USER'` → 409
-   `DEADLINE_FROM_SHIPMENT` («Die Deadline folgt der Abholfrist der Sendung.»); bei `RULE`/`SYSTEM`
-   wird das Feld **still verworfen** (die übrigen Felder der Regel-Aktion gelten, der Lauf scheitert
-   nicht). Gleicher Wert → kein Fehler.
+     Schon verknüpft → nur `syncGeneratedTaskDeadline`. Undo `UNREADY_SHIPMENT`.
+     **Später einplanen** (`POST :id/plan-errand { placeShopId }`): für IN im Zustand `READY` und
+     für offene OUT-Sendungen; setzt `pickup_shop_id = placeShopId` und ruft `attachOrCreate` mit
+     `deadline = pickup_until` bzw. `send_by`. Schon an einer offenen Aufgabe → No-op (`undo: null`).
+     Undo `UNPLAN_ERRAND`. **`DELETE :id/errand`** löst die Aufgabe (`task_id = null`,
+     `task_generated = false`); eine erzeugte, offene, unberührte Aufgabe ohne weitere Sendungen geht
+     in den Papierkorb (System) – dieselbe Regel wie bei `unready`.
+     **unready:** `ready_at = null`; ist die Aufgabe erzeugt, offen, unberührt (gleiche Regel wie
+     `removeUntouchedSuccessor`: nicht geändert, keine Zeitblöcke, Kommentare, Unteraufgaben) und
+     hängt keine andere Sendung daran → in den Papierkorb (System). `task_id = null`,
+     `task_generated = false`. `pickup_*` bleiben stehen.
+     **Deadline-Sperre:** `deadlineLockOf(taskId)` = Frist (`pickup_until` bzw. `send_by`) der
+     offenen, nicht gelöschten Sendungen mit `task_id = taskId AND task_generated` (früheste; alle
+     ohne Frist → `latestEndAt: null`); keine solche Sendung → `null` (keine Sperre). Der Wert ist
+     die **Speicherform** (`endOfLocalDayExclusive(frist)`). Label «aus Abholfrist» (IN) bzw. «aus
+     Abgabefrist» (OUT). `syncGeneratedTaskDeadline` setzt `tasks.latest_end_at` per SQL auf diesen
+     Wert, wenn er abweicht (Verlauf `TASK updated`, System; **ohne** `updated_at` zu ändern, siehe
+     Abschnitt 0). Aufgerufen bei jeder Änderung von `pickup_until`/`send_by`, bei Erledigt/Löschen
+     der Sendung (dann ist die Sperre weg, die Deadline bleibt stehen).
+     **Entscheid:** «Einseitig» heisst: die Sendungsfrist bestimmt die Aufgaben-Deadline, in beide
+     Richtungen; umgekehrt nie. `TasksService.updateWithin` vergleicht **nach** `normalizeDates`
+     (der Aufgabendialog schickt die Deadline als Mittag des Tages, `deadlineToIso`): weicht der
+     normalisierte Wert von `deadlineLockOf` ab, dann bei `wc.origin = 'USER'` → 409
+     `DEADLINE_FROM_SHIPMENT` («Die Deadline folgt der Abholfrist der Sendung.»); bei `RULE`/`SYSTEM`
+     wird das Feld **still verworfen** (die übrigen Felder der Regel-Aktion gelten, der Lauf scheitert
+     nicht). Gleicher Wert → kein Fehler.
 7. **OUT erledigt mit `replace_needed`** – in `markDone`: für jeden verknüpften Artikel, dessen
    `listed_at` **nicht** nach dem `created_at` seiner Verknüpfung mit dieser Rücksendung liegt
    (sonst wurde er inzwischen von Hand wieder auf die Liste gesetzt und vielleicht schon neu
    besorgt – dann bleibt er unberührt): `relistedItems.push({ itemId, previousAcquiredAt,
-   previousListedAt })`, dann `acquired_at = null`, `listed_at = now()`. Ohne `replace_needed`
+previousListedAt })`, dann `acquired_at = null`, `listed_at = now()`. Ohne `replace_needed`
    passiert an den Artikeln nichts.
 
 Weitere Regeln:
+
 - **Rücksendung** (`POST :id/return`): Quelle muss IN sein. Neue Sendung OUT, `out_kind =
-  RETURN`, `shop_id` und `order_ref` der Quelle, Artikel verknüpft (`created_at = now()`; damit
+RETURN`, `shop_id` und `order_ref` der Quelle, Artikel verknüpft (`created_at = now()`; damit
   stehen sie auf `RETURNING`). `planDropoff` mit `dropoffShopId` → `attachOrCreate` mit `deadline =
-  sendBy`. Undo `DELETE_SHIPMENT` (der neuen).
+sendBy`. Undo `DELETE_SHIPMENT` (der neuen).
 - **Lieferfenster** (`POST :id/delivery-window`): nur IN, nicht erledigt. Ohne Termin:
   `eventsService.createWithin(ctx, wc, { title: 'Lieferung: ' + title, startsAt, endsAt, status:
-  confirmed ? 'PLANNED' : 'PROVISIONAL', busy: false })`, `event_id` setzen, `expected_on = null`.
+confirmed ? 'PLANNED' : 'PROVISIONAL', busy: false })`, `event_id` setzen, `expected_on = null`.
   Mit Termin: dessen Zeiten und Status per `eventsService.updateWithin` ändern. Termin einer Serie
   (`series_id` gesetzt) wird nie verknüpft. **Entscheid:** Lieferfenster-Termine «belegen keine
   Zeit» (`busy = false`). Undo `REMOVE_DELIVERY_WINDOW` nur beim Anlegen.
@@ -1334,14 +1494,14 @@ die Sendung **und** jeden betroffenen Artikel mit `updated`, damit die Live-Zeig
 
 ### 3.6 Bestand: Aufgaben, Termine, Serien, Papierkorb (B3)
 
-| Datei | Änderung |
-|---|---|
-| `backend/src/tasks/tasks.service.ts` | `createWithin(…, options)`: `shopId` prüfen (Laden im Mandanten, nicht gelöscht, sonst 404 «Diesen Laden gibt es nicht.») und speichern; `options.planSlot` an `taskSeries.attach` geben. `updateWithin`: `shopId` ändern (gleiche Prüfung; hat die Aufgabe eine Serie, wird `prototype.shopId` mitgezogen, damit der Nachfolger den neuen Laden bekommt); `latestEndAt` **nach** `normalizeDates` gegen `effects.deadlineLockOf` prüfen (USER → 409 `DEADLINE_FROM_SHIPMENT`, RULE/SYSTEM → Feld verwerfen, siehe 3.5 Folge 6); Übergang in/aus DONE → `effects.onTaskCompleted`/`onTaskReopened`. `complete`: die Aufgabe ist schon zuerst gesperrt (passt zur Sperr-Reihenfolge); nach dem Abschluss jeder Aufgabe `onTaskCompleted`; `spawnNext(…, task.seriesOccurrenceStart)`. `reopen`: `onTaskReopened`. `list`: Filter `shopId`. `LOGGED_FIELDS` + `'shopId'`, **Entscheid:** der Verlaufseintrag trägt die Ladennamen (`from`/`to` = Name bzw. `null`), nicht die Ids – sonst stünde eine UUID im Verlauf. |
-| `backend/src/tasks/task-mapper.ts` | `TASK_SELECT` + `sh.name AS shop_name`, `(sh.id IS NOT NULL) AS shop_alive`, `rs.prototype->'planSlot' AS series_plan_slot`, Zählung offener Sendungen, `shop_open_item_count` (Unterabfrage: Artikel ohne `acquired_at`, nicht gelöscht, mit `procurement_item_shops.shop_id = t.shop_id`, nur wenn `sh.id` nicht null), `deadline_locked` + `deadline_lock_direction` (Unterabfrage über `shipments` mit `task_generated`); `TASK_JOINS` + `LEFT JOIN shops sh ON sh.id = t.shop_id AND sh.deleted_at IS NULL`. `toTaskDto`: neue Felder (P0 hat Platzhalter gesetzt); `recurrenceText` = `describePlanSlot(planSlot, count)`, wenn `planSlot` gesetzt, sonst wie bisher. |
-| `backend/src/events/events.service.ts` | `busy` in `create`, `createWithin` (P0-Stub ausfüllen: Kern von `create` ohne Serie), `applyRowUpdate`, `toPrototype`, `LOGGED_FIELDS`; `decorate`/DTO: `busy`, `shipmentId` (Unterabfrage `SELECT id FROM shipments WHERE event_id = e.id AND deleted_at IS NULL`). `applyRowUpdate`: bei Statuswechsel `effects.onEventStatusChanged`. `remove`: vor dem `softDelete` `effects.onEventDeleted`. |
-| `backend/src/recurrence/recurrence-write.service.ts` | `materialize`: `busy: proto.busy ?? true` auf die Ausweichzeile. |
-| `backend/src/recurrence/event-series.service.ts` | Prototyp-Änderung: `busy: request.busy ?? proto.busy ?? true`. |
-| `backend/src/trash/trash.service.ts` | `TrashEntityType` aus `shared`; `list` vereinigt zusätzlich `procurement_items` (Titel = name), `shipments` (title), `shops` (name), Farbe `NULL`. `restore`: Tabelle je Typ; Sendung mit inzwischen vergebenem `event_id` → `event_id = null`; Laden mit belegtem Namen → 409 `SHOP_NAME_TAKEN`. `purge`: `DELETE` (Kaskaden laut 1.x). Verlauf `restored` – für die drei neuen Typen über `changeFeed.record` (nicht `ActivityService.record`), damit der Live-Zeiger rausgeht; nach dem Wiederherstellen einer Sendung `reconcileAcquisition` ist **nicht** nötig (sie fügt nur Verknüpfungen hinzu). |
+| Datei                                                | Änderung                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `backend/src/tasks/tasks.service.ts`                 | `createWithin(…, options)`: `shopId` prüfen (Laden im Mandanten, nicht gelöscht, sonst 404 «Diesen Laden gibt es nicht.») und speichern; `options.planSlot` an `taskSeries.attach` geben. `updateWithin`: `shopId` ändern (gleiche Prüfung; hat die Aufgabe eine Serie, wird `prototype.shopId` mitgezogen, damit der Nachfolger den neuen Laden bekommt); `latestEndAt` **nach** `normalizeDates` gegen `effects.deadlineLockOf` prüfen (USER → 409 `DEADLINE_FROM_SHIPMENT`, RULE/SYSTEM → Feld verwerfen, siehe 3.5 Folge 6); Übergang in/aus DONE → `effects.onTaskCompleted`/`onTaskReopened`. `complete`: die Aufgabe ist schon zuerst gesperrt (passt zur Sperr-Reihenfolge); nach dem Abschluss jeder Aufgabe `onTaskCompleted`; `spawnNext(…, task.seriesOccurrenceStart)`. `reopen`: `onTaskReopened`. `list`: Filter `shopId`. `LOGGED_FIELDS` + `'shopId'`, **Entscheid:** der Verlaufseintrag trägt die Ladennamen (`from`/`to` = Name bzw. `null`), nicht die Ids – sonst stünde eine UUID im Verlauf. |
+| `backend/src/tasks/task-mapper.ts`                   | `TASK_SELECT` + `sh.name AS shop_name`, `(sh.id IS NOT NULL) AS shop_alive`, `rs.prototype->'planSlot' AS series_plan_slot`, Zählung offener Sendungen, `shop_open_item_count` (Unterabfrage: Artikel ohne `acquired_at`, nicht gelöscht, mit `procurement_item_shops.shop_id = t.shop_id`, nur wenn `sh.id` nicht null), `deadline_locked` + `deadline_lock_direction` (Unterabfrage über `shipments` mit `task_generated`); `TASK_JOINS` + `LEFT JOIN shops sh ON sh.id = t.shop_id AND sh.deleted_at IS NULL`. `toTaskDto`: neue Felder (P0 hat Platzhalter gesetzt); `recurrenceText` = `describePlanSlot(planSlot, count)`, wenn `planSlot` gesetzt, sonst wie bisher.                                                                                                                                                                                                                                                                                                                                          |
+| `backend/src/events/events.service.ts`               | `busy` in `create`, `createWithin` (P0-Stub ausfüllen: Kern von `create` ohne Serie), `applyRowUpdate`, `toPrototype`, `LOGGED_FIELDS`; `decorate`/DTO: `busy`, `shipmentId` (Unterabfrage `SELECT id FROM shipments WHERE event_id = e.id AND deleted_at IS NULL`). `applyRowUpdate`: bei Statuswechsel `effects.onEventStatusChanged`. `remove`: vor dem `softDelete` `effects.onEventDeleted`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `backend/src/recurrence/recurrence-write.service.ts` | `materialize`: `busy: proto.busy ?? true` auf die Ausweichzeile.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `backend/src/recurrence/event-series.service.ts`     | Prototyp-Änderung: `busy: request.busy ?? proto.busy ?? true`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `backend/src/trash/trash.service.ts`                 | `TrashEntityType` aus `shared`; `list` vereinigt zusätzlich `procurement_items` (Titel = name), `shipments` (title), `shops` (name), Farbe `NULL`. `restore`: Tabelle je Typ; Sendung mit inzwischen vergebenem `event_id` → `event_id = null`; Laden mit belegtem Namen → 409 `SHOP_NAME_TAKEN`. `purge`: `DELETE` (Kaskaden laut 1.x). Verlauf `restored` – für die drei neuen Typen über `changeFeed.record` (nicht `ActivityService.record`), damit der Live-Zeiger rausgeht; nach dem Wiederherstellen einer Sendung `reconcileAcquisition` ist **nicht** nötig (sie fügt nur Verknüpfungen hinzu).                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 `recurrence-read.service.ts` (`virtualEventDto`: `busy: proto.busy ?? true`, `shipmentId: null`)
 und `trash.controller.ts` (ganz) erledigt P0, weil sonst die Übersetzung bzw. die erzeugten Typen
@@ -1349,14 +1509,14 @@ erst nach B3 stimmen würden.
 
 ### 3.7 Lesesichten (B4)
 
-| Datei | Änderung |
-|---|---|
-| `backend/src/procurement/procurement-read.service.ts` | `shipmentChips(scope, from, to, today, filter: { tagIds?: string[] })`: ist `filter.tagIds` gesetzt und nicht leer → `[]` (Sendungen haben keine Tags; ein nach Tags gefilterter Kalender zeigt sie nicht). Sonst offene, nicht gelöschte Sendungen ohne Abdeckung (keine offene Aufgabe, kein Termin); `EXPECTED` (IN, nicht bereit, `expected_on` im Fenster), `PICKUP_UNTIL` (IN bereit, `pickup_until` im Fenster), `SEND_BY` (OUT, `send_by` im Fenster); `isOverdue = isShipmentLate`. `today`: lädt offene Sendungen (mit Termin-Tag), Artikel `OPEN` mit `needed_by` oder Läden, Gänge (`tripDateOf` aus frühestem Zeitblock, `earliest_start_at`, `latest_end_at`) und baut `computeProcurementHints`, `summarizeProcurement` und `shopCards`. |
-| `backend/src/calendar/calendar.service.ts` | `window`: `shipmentChips` parallel laden, mit demselben `tagIds`-Filter wie `dueChipsInWindow`. `today`: `procurement: await read.today(scope, today)`. `toScheduledEvent`: `busy: event.busy`. |
-| `backend/src/calendar/calendar.module.ts` | importiert `ProcurementCoreModule` (macht P0). |
-| `backend/src/notifications/briefing.service.ts` | `composeBriefing({ …, procurement: today.procurement.summary })`. |
-| `backend/src/notifications/reminder-scanner.service.ts` | vierte Quelle `overdueShipments(now, from, zones)`: IN, offen, `ready_at IS NULL`, nicht gelöscht; Tag = Termin-Tag (nicht gelöschter Termin) oder `expected_on`; `fireAt = resolveWallClock(Tag + 3 Tage, 09:00)` (`REMINDER_DAY_TIME`); fällig, wenn `from ≤ fireAt ≤ now`. Titel «Sendung überfällig: <Titel>», Text «Erwartet am <Wochentag, TT.MM.> – nachfragen?», Link `{ entityType: 'SHIPMENT', entityId }`, `dedupeKey = shipment-overdue:<id>:<Tag>`; Empfänger: alle Mitglieder. `Due.link.entityType` wird `NotificationLinkType`. **Entscheid:** einmal je erwartetem Tag; wird das Datum verschoben, kann es erneut kommen. |
-| `backend/src/notifications/notifications.service.ts` | `insert({ link })` nimmt `NotificationLink` (inkl. `SHIPMENT`). |
+| Datei                                                   | Änderung                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `backend/src/procurement/procurement-read.service.ts`   | `shipmentChips(scope, from, to, today, filter: { tagIds?: string[] })`: ist `filter.tagIds` gesetzt und nicht leer → `[]` (Sendungen haben keine Tags; ein nach Tags gefilterter Kalender zeigt sie nicht). Sonst offene, nicht gelöschte Sendungen ohne Abdeckung (keine offene Aufgabe, kein Termin); `EXPECTED` (IN, nicht bereit, `expected_on` im Fenster), `PICKUP_UNTIL` (IN bereit, `pickup_until` im Fenster), `SEND_BY` (OUT, `send_by` im Fenster); `isOverdue = isShipmentLate`. `today`: lädt offene Sendungen (mit Termin-Tag), Artikel `OPEN` mit `needed_by` oder Läden, Gänge (`tripDateOf` aus frühestem Zeitblock, `earliest_start_at`, `latest_end_at`) und baut `computeProcurementHints`, `summarizeProcurement` und `shopCards`. |
+| `backend/src/calendar/calendar.service.ts`              | `window`: `shipmentChips` parallel laden, mit demselben `tagIds`-Filter wie `dueChipsInWindow`. `today`: `procurement: await read.today(scope, today)`. `toScheduledEvent`: `busy: event.busy`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `backend/src/calendar/calendar.module.ts`               | importiert `ProcurementCoreModule` (macht P0).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `backend/src/notifications/briefing.service.ts`         | `composeBriefing({ …, procurement: today.procurement.summary })`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `backend/src/notifications/reminder-scanner.service.ts` | vierte Quelle `overdueShipments(now, from, zones)`: IN, offen, `ready_at IS NULL`, nicht gelöscht; Tag = Termin-Tag (nicht gelöschter Termin) oder `expected_on`; `fireAt = resolveWallClock(Tag + 3 Tage, 09:00)` (`REMINDER_DAY_TIME`); fällig, wenn `from ≤ fireAt ≤ now`. Titel «Sendung überfällig: <Titel>», Text «Erwartet am <Wochentag, TT.MM.> – nachfragen?», Link `{ entityType: 'SHIPMENT', entityId }`, `dedupeKey = shipment-overdue:<id>:<Tag>`; Empfänger: alle Mitglieder. `Due.link.entityType` wird `NotificationLinkType`. **Entscheid:** einmal je erwartetem Tag; wird das Datum verschoben, kann es erneut kommen.                                                                                                              |
+| `backend/src/notifications/notifications.service.ts`    | `insert({ link })` nimmt `NotificationLink` (inkl. `SHIPMENT`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 **Ladenkarten (`shopCards`)** – **Entscheid:** Eine Karte bekommt ein Laden, wenn (a) ein offener
 Gang mit `shop_id` und `tripDate ≤ heute` existiert, oder (b) dort Pakete abzuholen oder
@@ -1377,10 +1537,10 @@ zuerst, dann nach `openItems` absteigend. Die Aufgabe erscheint zusätzlich wie 
 
 ### 4.1 Routen (`frontend/src/router/table.ts`, F1)
 
-| Pfad | Name | Komponente | Titel |
-|---|---|---|---|
-| `besorgen/:reiter(liste\|sendungen)?` | `besorgen` | `views/ProcurementView.vue` (Prop `reiter: 'liste' \| 'sendungen'`, fehlt = `liste`) | Besorgen |
-| `besorgen/laden/:shopId` | `besorgen-laden` | `views/ShopModeView.vue` (`props: true`) | Ladenmodus |
+| Pfad                                  | Name             | Komponente                                                                           | Titel      |
+| ------------------------------------- | ---------------- | ------------------------------------------------------------------------------------ | ---------- |
+| `besorgen/:reiter(liste\|sendungen)?` | `besorgen`       | `views/ProcurementView.vue` (Prop `reiter: 'liste' \| 'sendungen'`, fehlt = `liste`) | Besorgen   |
+| `besorgen/laden/:shopId`              | `besorgen-laden` | `views/ShopModeView.vue` (`props: true`)                                             | Ladenmodus |
 
 **Eine** Route mit Parameter statt zwei: `AppShell` schlüsselt `<component>` mit
 `route.meta.art ?? route.name`, und `meta.art` ist auf `Area` typisiert. Mit einem gemeinsamen
@@ -1415,19 +1575,19 @@ procurement: {
 `qk.procurement.all`, dazu `['today']`; Sendungs-Mutationen auch `qk.tasks.all`, `qk.events.all`,
 `qk.calendar.all`):
 
-| Hook | Aufruf |
-|---|---|
-| `useShops()` | GET shops |
-| `useCreateShop()`, `useUpdateShop()` (`{ id, body }`), `useDeleteShop()` | |
-| `useShopMode(shopId: MaybeRefOrGetter<string \| null>)` | GET mode |
-| `usePlanShopTrip()` (`{ shopId, body: PlanShopTripRequest }` → `TaskDto`) | POST plan |
-| `useProcurementItems(filter: MaybeRefOrGetter<ProcurementItemFilter>, enabled?)` | GET items |
-| `useProcurementItem(id)` | GET item |
-| `useItemSuggestions(q: MaybeRefOrGetter<string>)` | GET suggest, `enabled` ab 1 Zeichen |
-| `useCreateProcurementItem()`, `useUpdateProcurementItem()`, `useDeleteProcurementItem()`, `useRelistItem()` | |
-| `postItemAcquire(itemId: string, body: AcquireItemRequest, signal?: AbortSignal): Promise<ProcurementItemDto>` | **kein Hook**, für die Offline-Warteschlange |
-| `useShipments(filter, enabled?)`, `useShipment(id)` | |
-| `useCreateShipment()`, `useUpdateShipment()`, `useDeleteShipment()` | |
+| Hook                                                                                                                                                                                                                                     | Aufruf                                              |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `useShops()`                                                                                                                                                                                                                             | GET shops                                           |
+| `useCreateShop()`, `useUpdateShop()` (`{ id, body }`), `useDeleteShop()`                                                                                                                                                                 |                                                     |
+| `useShopMode(shopId: MaybeRefOrGetter<string \| null>)`                                                                                                                                                                                  | GET mode                                            |
+| `usePlanShopTrip()` (`{ shopId, body: PlanShopTripRequest }` → `TaskDto`)                                                                                                                                                                | POST plan                                           |
+| `useProcurementItems(filter: MaybeRefOrGetter<ProcurementItemFilter>, enabled?)`                                                                                                                                                         | GET items                                           |
+| `useProcurementItem(id)`                                                                                                                                                                                                                 | GET item                                            |
+| `useItemSuggestions(q: MaybeRefOrGetter<string>)`                                                                                                                                                                                        | GET suggest, `enabled` ab 1 Zeichen                 |
+| `useCreateProcurementItem()`, `useUpdateProcurementItem()`, `useDeleteProcurementItem()`, `useRelistItem()`                                                                                                                              |                                                     |
+| `postItemAcquire(itemId: string, body: AcquireItemRequest, signal?: AbortSignal): Promise<ProcurementItemDto>`                                                                                                                           | **kein Hook**, für die Offline-Warteschlange        |
+| `useShipments(filter, enabled?)`, `useShipment(id)`                                                                                                                                                                                      |                                                     |
+| `useCreateShipment()`, `useUpdateShipment()`, `useDeleteShipment()`                                                                                                                                                                      |                                                     |
 | `useSplitShipment()`, `useMergeShipment()`, `useMarkShipmentReady()`, `useUnreadyShipment()`, `useSetShipmentDone()`, `useCreateReturn()`, `useSetDeliveryWindow()`, `useRemoveDeliveryWindow()`, `usePlanErrand()`, `useUnplanErrand()` | jeweils `{ id, body? }` → `ShipmentActionResultDto` |
 
 Ausserdem in `queries.ts` (P0): `invalidateEverything` entwertet zusätzlich `qk.procurement.all`
@@ -1438,17 +1598,17 @@ Ausserdem in `queries.ts` (P0): `invalidateEverything` entwertet zusätzlich `qk
 ### 4.3 Gemeinsame Bausteine (P0)
 
 - `frontend/src/composables/useNotices.ts`: `showNotice(title, body, action?: { label: string;
-  run: () => void | Promise<void> })`; `Notice` bekommt `action?`.
+run: () => void | Promise<void> })`; `Notice` bekommt `action?`.
   `components/automation/NoticeToasts.vue` zeigt den Knopf und schliesst danach.
 - `frontend/src/composables/useProcurementDialogs.ts`: modulweiter Zustand
   `{ shipmentId: Ref<string | null>, itemId: Ref<string | null>, shipmentDraft:
-  Ref<ShipmentDraft | null>, itemDraft: Ref<CreateProcurementItemRequest | null> }`,
+Ref<ShipmentDraft | null>, itemDraft: Ref<CreateProcurementItemRequest | null> }`,
   `openShipment(id)`, `openItem(id)`, `newShipment(draft?: ShipmentDraft)`,
   `newItem(draft?: CreateProcurementItemRequest)`, `closeProcurementDialogs()`.
   `ShipmentDraft = Partial<CreateShipmentRequest> & { kind?: ShipmentShorthandKind }` (Vorbelegung
   für den Anlegemodus, z. B. aus der Schnellerfassung «Details …»).
 - `frontend/src/components/procurement/ShorthandPreview.vue`: Props `{ kind: 'item' | 'shipment';
-  text: string; shops: ShopDto[] }`, zeigt die erkannten Teile als Marken (Laden, bis, Menge, Art)
+text: string; shops: ShopDto[] }`, zeigt die erkannten Teile als Marken (Laden, bis, Menge, Art)
   mit `parseItemShorthand`/`parseShipmentShorthand` und `matchShop`; unbekannte Läden als Marke
   «neuer Laden», mehrdeutige durchgestrichen mit Titel «Laden nicht eindeutig» (2.5).
 - **Stubs für F1-Dateien, die F2 einbindet** (damit F2 ohne F1 kompiliert):
@@ -1542,14 +1702,19 @@ Dateien: `views/ProcurementView.vue`, `views/ShopModeView.vue`,
 
 ```ts
 export interface QueuedTick {
-  itemId: string; workspaceId: string; acquired: boolean
-  shopId: string; tickPosition: number | null
-  tickedAt: string; queuedAt: string; attempts: number
+  itemId: string
+  workspaceId: string
+  acquired: boolean
+  shopId: string
+  tickPosition: number | null
+  tickedAt: string
+  queuedAt: string
+  attempts: number
 }
-export async function queueTick(tick: QueuedTick): Promise<void>        // überschreibt je itemId (letzter Zielzustand gewinnt)
-export async function pendingTicks(workspaceId: string): Promise<QueuedTick[]>   // nach queuedAt
+export async function queueTick(tick: QueuedTick): Promise<void> // überschreibt je itemId (letzter Zielzustand gewinnt)
+export async function pendingTicks(workspaceId: string): Promise<QueuedTick[]> // nach queuedAt
 export async function removeTick(itemId: string, queuedAt: string): Promise<void> // nur, wenn unverändert
-export async function clearTicks(): Promise<void>                      // beim Abmelden (F2 ruft es in AppShell)
+export async function clearTicks(): Promise<void> // beim Abmelden (F2 ruft es in AppShell)
 ```
 
 IndexedDB `planner-offline`, Version 1, Store `ticks`, `keyPath: 'itemId'`. **Jeder** Zugriff in
@@ -1564,7 +1729,7 @@ Ref<QueuedTick[]>, flush, startTrip() }` und `flushTicks()` (modulweit).
   Einhängen `startTrip()`, das den Zähler für diesen Laden auf 0 setzt. Jeder Haken in diesem
   Durchgang bekommt die nächste Zahl. So liegen die Positionen zweier Einkäufe auf derselben
   Skala, und `nextWalkRank` mittelt Vergleichbares. Ausserhalb des Ladenmodus: `tickPosition =
-  null`, `shopId = null` (lernt nichts, Entscheid 27).
+null`, `shopId = null` (lernt nichts, Entscheid 27).
 - **In die Warteschlange** geht ein Haken nur **im Ladenmodus** (`shopId ≠ null`), wie entschieden.
   Netzfehler (`TypeError`, `AbortError`, `navigator.onLine === false`) oder 5xx/408/429 →
   `queueTick`. In der Liste führt derselbe Fehler zu: Optimismus zurücknehmen, Hinweis «Kein
@@ -1587,21 +1752,21 @@ Empfang»); Pakete und «Einkauf abschliessen» brauchen Empfang.
 
 ### 4.5 Integration in den Bestand (F2)
 
-| Datei | Änderung |
-|---|---|
-| `components/layout/AppShell.vue` | Bodenleiste: **Heute, Aufgaben, Termine, Besorgen, Mehr** (Besorgen: `ShoppingBasket`, Ziel `{ name: 'besorgen' }`, aktiv bei `route.name` beginnt mit `besorgen`). Die Suche fällt aus der Bodenleiste und wird zur **Lupe in der Kopfzeile** (Telefon; `RouterLink` auf `suche`, `aria-label="Suche"`, links neben der Glocke). Seitenleiste (Desktop): Eintrag «Besorgen» nach «Termine». `<ProcurementDialogHost />` einhängen. `logout()`: vor `session.logout()` `await clearTicks()` (try/catch). |
-| `components/layout/QuickCapture.vue` | Umschalter **Aufgabe \| Besorgen \| Sendung** (Segmente, letzter Modus in `localStorage`, try/catch). Besorgen: `parseItemShorthand` + `ShorthandPreview` → `useCreateProcurementItem`. Läden über `matchShop`; **unbekannte** `@`-Wörter werden vorher nacheinander über `useCreateShop` angelegt (409 `SHOP_NAME_TAKEN` → `useShops` neu laden, erneut `matchShop`); ohne `@`-Wort wird `shops` **weggelassen** (nicht `[]`), damit ein wieder auf die Liste gesetzter Artikel seine Läden behält. Hinweis «Wieder auf die Liste gesetzt» bei `relisted`. Sendung: `parseShipmentShorthand` → `useCreateShipment` (`READY` → `readyAt: jetzt`, `planTask: true`; RETURN/SEND mit Ort → `planTask: true`; unbekannte Orte/Händler ebenso anlegen). Platzhalter je Modus: «Milch 2l @coop bis fr», «abholen @post bis 12.12.». «Details …» öffnet den Anlegemodus (`newItem(draft)` bzw. `newShipment(draft)`) mit dem Erkannten. |
-| `components/task/TaskDialog.vue` | Feld «Laden» (`<select>` aus `useShops`, leer = kein Laden) → `shopId`. **`shopId` nur mitschicken, wenn der Benutzer das Feld geändert hat** (sonst würde ein gelöschter Laden, den das DTO als `null` zeigt, beim nächsten Speichern endgültig gelöst). Mit `task.shopId`: Knopf **«Einkaufsliste öffnen»** (→ `besorgen-laden`). Bei `task.deadlineLocked`: Deadline-Feld gesperrt mit Text `task.deadlineLockLabel` («aus Abholfrist») und Link «Sendung öffnen» (erste Sendung über `useShipments({ taskId })`); die Deadline wird dann nicht mitgeschickt. `task.shipmentCount > 0`: Zeile «n Pakete hängen an diesem Gang». Mit `task.planSlot`: statt `AfterCompletionEditor` der Text `recurrenceText` und «Rhythmus beenden» (`afterCompletion: null`). |
-| `components/task/TaskRow.vue` | Mit `task.shopId`: Korb-Symbol (`ShoppingBasket`, `aria-label="Einkaufsliste öffnen"`) → `besorgen-laden`. Nach erfolgreichem Abhaken `announceCompletion(task)` (Stand vor dem Abhaken). |
-| `views/BoardView.vue` | Nach Abhaken bzw. Ziehen in eine DONE-Spalte `announceCompletion(task)`. |
-| neu `composables/useCompletionNotices.ts` | `announceCompletion(before: Pick<TaskDto, 'id' \| 'shopId' \| 'shipmentCount' \| 'shopOpenItemCount'>)`: hat die Aufgabe einen Laden oder Pakete, **ein** Hinweis aus den Teilen «Einkauf erledigt» (mit Laden), «n Paket(e) als abgeholt/abgegeben markiert» (`shipmentCount > 0`), «n Artikel noch offen» (`shopOpenItemCount > 0`), mit «Rückgängig» (`useReopenTask`). Ohne Laden und Pakete: nichts (bisheriges Verhalten). `announceEventCompleted(event, previousStatus)`: bei `event.shipmentId` Hinweis «Sendung als erhalten markiert» mit «Rückgängig» (`useSetEventStatus` zurück auf `previousStatus`). Der Ladenmodus (F1) hat seinen eigenen Hinweis. |
-| `components/event/EventDialog.vue` | Schalter «Belegt keine Zeit» (= `!busy`), ausgeblendet bei `blocksCapacity`. Mit `event.shipmentId`: Zeile «Lieferfenster für eine Sendung» + «Sendung öffnen» (`openShipment`) und Hinweis «Durchgeführt markiert die Sendung als erhalten». Statuswechsel auf `COMPLETED` → `announceEventCompleted`. |
-| `views/TodayView.vue` + `components/procurement/TodayProcurementCard.vue` | Karte «Besorgen» aus `today.procurement`: je `shopCards`-Eintrag «Coop · 7 Artikel · 1 Paket» (Tipp → `besorgen-laden`), darunter `hints` (Tipp → `openShipment`/`openItem`). Leer → nichts anzeigen. Die Nachfrage «Durchgeführt?» bei vergangenen Terminen ruft nach `COMPLETED` ebenfalls `announceEventCompleted`. |
-| `components/calendar/WeekGrid.vue`, `MonthGrid.vue`, `views/CalendarView.vue`, neu `components/calendar/ShipmentChip.vue` | `shipmentChips` in der Ganztageszeile (Paket-Symbol, Text je `kind`: «erwartet», «abholen bis», «aufgeben bis», rot bei `isOverdue`), Klick → `openShipment`. Termine mit `busy = false` gestrichelt umrandet. Leerzustand in `CalendarView` zählt `shipmentChips` mit. |
-| `views/SearchView.vue` | zusätzlich Abschnitte «Besorgen» (`useProcurementItems({ query, acquiredLimit: 20 })`) und «Sendungen» (`useShipments({ query })` und `{ tab: 'DONE', query }`); Platzhalter «Aufgaben, Termine, Artikel und Sendungen durchsuchen …». |
-| `views/TrashView.vue` | `TYPE_LABELS` + Artikel/Sendung/Laden; Pfad über `TRASH_PATHS`. |
-| `views/NotificationsView.vue` | Link `SHIPMENT` → `openShipment`. |
-| `composables/useFormat.ts` | `FIELD_LABELS` + `shopId: 'Laden'`, `busy: 'Belegt Zeit'`; `ACTIVITY_ACTION_LABELS` + die Aktionen aus 3.5. |
+| Datei                                                                                                                     | Änderung                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `components/layout/AppShell.vue`                                                                                          | Bodenleiste: **Heute, Aufgaben, Termine, Besorgen, Mehr** (Besorgen: `ShoppingBasket`, Ziel `{ name: 'besorgen' }`, aktiv bei `route.name` beginnt mit `besorgen`). Die Suche fällt aus der Bodenleiste und wird zur **Lupe in der Kopfzeile** (Telefon; `RouterLink` auf `suche`, `aria-label="Suche"`, links neben der Glocke). Seitenleiste (Desktop): Eintrag «Besorgen» nach «Termine». `<ProcurementDialogHost />` einhängen. `logout()`: vor `session.logout()` `await clearTicks()` (try/catch).                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `components/layout/QuickCapture.vue`                                                                                      | Umschalter **Aufgabe \| Besorgen \| Sendung** (Segmente, letzter Modus in `localStorage`, try/catch). Besorgen: `parseItemShorthand` + `ShorthandPreview` → `useCreateProcurementItem`. Läden über `matchShop`; **unbekannte** `@`-Wörter werden vorher nacheinander über `useCreateShop` angelegt (409 `SHOP_NAME_TAKEN` → `useShops` neu laden, erneut `matchShop`); ohne `@`-Wort wird `shops` **weggelassen** (nicht `[]`), damit ein wieder auf die Liste gesetzter Artikel seine Läden behält. Hinweis «Wieder auf die Liste gesetzt» bei `relisted`. Sendung: `parseShipmentShorthand` → `useCreateShipment` (`READY` → `readyAt: jetzt`, `planTask: true`; RETURN/SEND mit Ort → `planTask: true`; unbekannte Orte/Händler ebenso anlegen). Platzhalter je Modus: «Milch 2l @coop bis fr», «abholen @post bis 12.12.». «Details …» öffnet den Anlegemodus (`newItem(draft)` bzw. `newShipment(draft)`) mit dem Erkannten. |
+| `components/task/TaskDialog.vue`                                                                                          | Feld «Laden» (`<select>` aus `useShops`, leer = kein Laden) → `shopId`. **`shopId` nur mitschicken, wenn der Benutzer das Feld geändert hat** (sonst würde ein gelöschter Laden, den das DTO als `null` zeigt, beim nächsten Speichern endgültig gelöst). Mit `task.shopId`: Knopf **«Einkaufsliste öffnen»** (→ `besorgen-laden`). Bei `task.deadlineLocked`: Deadline-Feld gesperrt mit Text `task.deadlineLockLabel` («aus Abholfrist») und Link «Sendung öffnen» (erste Sendung über `useShipments({ taskId })`); die Deadline wird dann nicht mitgeschickt. `task.shipmentCount > 0`: Zeile «n Pakete hängen an diesem Gang». Mit `task.planSlot`: statt `AfterCompletionEditor` der Text `recurrenceText` und «Rhythmus beenden» (`afterCompletion: null`).                                                                                                                                                                 |
+| `components/task/TaskRow.vue`                                                                                             | Mit `task.shopId`: Korb-Symbol (`ShoppingBasket`, `aria-label="Einkaufsliste öffnen"`) → `besorgen-laden`. Nach erfolgreichem Abhaken `announceCompletion(task)` (Stand vor dem Abhaken).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `views/BoardView.vue`                                                                                                     | Nach Abhaken bzw. Ziehen in eine DONE-Spalte `announceCompletion(task)`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| neu `composables/useCompletionNotices.ts`                                                                                 | `announceCompletion(before: Pick<TaskDto, 'id' \| 'shopId' \| 'shipmentCount' \| 'shopOpenItemCount'>)`: hat die Aufgabe einen Laden oder Pakete, **ein** Hinweis aus den Teilen «Einkauf erledigt» (mit Laden), «n Paket(e) als abgeholt/abgegeben markiert» (`shipmentCount > 0`), «n Artikel noch offen» (`shopOpenItemCount > 0`), mit «Rückgängig» (`useReopenTask`). Ohne Laden und Pakete: nichts (bisheriges Verhalten). `announceEventCompleted(event, previousStatus)`: bei `event.shipmentId` Hinweis «Sendung als erhalten markiert» mit «Rückgängig» (`useSetEventStatus` zurück auf `previousStatus`). Der Ladenmodus (F1) hat seinen eigenen Hinweis.                                                                                                                                                                                                                                                              |
+| `components/event/EventDialog.vue`                                                                                        | Schalter «Belegt keine Zeit» (= `!busy`), ausgeblendet bei `blocksCapacity`. Mit `event.shipmentId`: Zeile «Lieferfenster für eine Sendung» + «Sendung öffnen» (`openShipment`) und Hinweis «Durchgeführt markiert die Sendung als erhalten». Statuswechsel auf `COMPLETED` → `announceEventCompleted`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `views/TodayView.vue` + `components/procurement/TodayProcurementCard.vue`                                                 | Karte «Besorgen» aus `today.procurement`: je `shopCards`-Eintrag «Coop · 7 Artikel · 1 Paket» (Tipp → `besorgen-laden`), darunter `hints` (Tipp → `openShipment`/`openItem`). Leer → nichts anzeigen. Die Nachfrage «Durchgeführt?» bei vergangenen Terminen ruft nach `COMPLETED` ebenfalls `announceEventCompleted`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `components/calendar/WeekGrid.vue`, `MonthGrid.vue`, `views/CalendarView.vue`, neu `components/calendar/ShipmentChip.vue` | `shipmentChips` in der Ganztageszeile (Paket-Symbol, Text je `kind`: «erwartet», «abholen bis», «aufgeben bis», rot bei `isOverdue`), Klick → `openShipment`. Termine mit `busy = false` gestrichelt umrandet. Leerzustand in `CalendarView` zählt `shipmentChips` mit.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `views/SearchView.vue`                                                                                                    | zusätzlich Abschnitte «Besorgen» (`useProcurementItems({ query, acquiredLimit: 20 })`) und «Sendungen» (`useShipments({ query })` und `{ tab: 'DONE', query }`); Platzhalter «Aufgaben, Termine, Artikel und Sendungen durchsuchen …».                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `views/TrashView.vue`                                                                                                     | `TYPE_LABELS` + Artikel/Sendung/Laden; Pfad über `TRASH_PATHS`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `views/NotificationsView.vue`                                                                                             | Link `SHIPMENT` → `openShipment`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `composables/useFormat.ts`                                                                                                | `FIELD_LABELS` + `shopId: 'Laden'`, `busy: 'Belegt Zeit'`; `ACTIVITY_ACTION_LABELS` + die Aktionen aus 3.5.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 ---
 
@@ -1660,7 +1825,7 @@ Jede Datei mit dem Muster aus `time-blocks.api-spec.ts` (`startApiHarness`, `res
   abhaken → Paket erledigt, Artikel bleiben offen; `reopen` nimmt es zurück; Status-Ziehen im
   Board wirkt gleich); Folge 6 (erzeugte Aufgabe 15 min, Deadline = Folgetag 00:00 der Frist,
   `deadlineLocked`; Anhängen an Post-Gang vor der Frist, nicht an einen danach; `PATCH
-  pickupUntil` zieht die Deadline nach, **ohne** dass die Aufgabe danach als berührt gilt
+pickupUntil` zieht die Deadline nach, **ohne** dass die Aufgabe danach als berührt gilt
   (`unready` legt sie trotzdem in den Papierkorb); `PATCH /tasks` mit anderer Deadline → 409,
   mit derselben Deadline als Mittag des Tages (wie der Dialog sie schickt) → 200; Regel, die die
   Deadline setzt → Lauf erfolgreich, Deadline unverändert; `unready` legt die unberührte Aufgabe in
@@ -1713,28 +1878,28 @@ Gesamtlauf trotzdem noch einmal neu.
 
 ### 6.2 Pakete und Dateibesitz
 
-| Paket | Besitzt (nur dieses Paket ändert) |
-|---|---|
-| **P0 Fundament** | Migration `1788580000000-Procurement.ts`; alle Entitäten (`backend/src/procurement/*.entity.ts`, Änderungen an `task.entity.ts`, `event.entity.ts`, `activity-log.entity.ts`, `notification.entity.ts`); `backend/src/database/data-source.ts`; `backend/src/app.module.ts`; `backend/src/procurement/procurement.module.ts`, `procurement-core.module.ts`, `shops.controller.ts`, `items.controller.ts`, `shipments.controller.ts` (fertig) und **Stubs** aller Dienste aus 3.2; Import von `ProcurementCoreModule` in `tasks.module.ts`, `events.module.ts`, `calendar.module.ts`; `backend/src/activity/change-feed.service.ts`; `backend/src/trash/trash.controller.ts` **ganz** (Schema aus `shared`, `@ApiParam enum: Object.values(TRASH_PATHS)`, `toEntityType` über `trashEntityTypeOfPath`, unbekannt → 400), damit die erzeugten Typen den Pfadparameter schon richtig kennen; **ganz `shared/`** inkl. Tests; **Durchreiche-Signaturen** aus 3.2 in `tasks.service.ts` (`createWithin(…, options)`), `events.service.ts` (`createWithin`-Stub) und `recurrence/task-series.service.ts` (`attach(…, planSlot?)`, `spawnNext(…, previousOccurrenceStart?)`); `recurrence/recurrence-read.service.ts` `virtualEventDto` (`busy`, `shipmentId: null` – endgültig); Kompilier-Platzhalter in `task-mapper.ts` (`shopId: null`, `shopOpenItemCount: null` …), `events.service.ts` (`busy`, `shipmentId: null`), `calendar.service.ts` (`shipmentChips: []`, `procurement: EMPTY_TODAY_PROCUREMENT`), jeweils mit `// TODO(B3)` bzw. `// TODO(B4)`; `frontend/src/api/queryKeys.ts`, `frontend/src/api/queries.ts` (inkl. `invalidateEverything` + `qk.procurement.all`, `TrashTarget` erweitert); `useNotices.ts`, `NoticeToasts.vue`, `useProcurementDialogs.ts`, `ShorthandPreview.vue`, `useServerEvents.ts`; **Stubs** `components/procurement/ProcurementDialogHost.vue` und `lib/offline-ticks.ts` (gehen danach an F1); Kompilierkorrekturen im Frontend für die neuen Pflichtfelder, ausdrücklich `composables/useCompletion.spec.ts`, `composables/useTemplates.spec.ts` und jede weitere Spec, die volle DTOs baut. |
-| **B1 Besorgen & Einplanen** | `backend/src/procurement/shops.service.ts`, `items.service.ts`, `item-mapper.ts`, `shop-plan.service.ts`; `backend/src/recurrence/task-series.service.ts` (ab P0; inkl. `removeUntouchedSuccessor`). |
-| **B2 Sendungen & Folgen** | `backend/src/procurement/shipments.service.ts`, `shipment-mapper.ts`, `errand-task.service.ts`, `shipment-effects.service.ts`. |
-| **B3 Bestand** | `backend/src/tasks/tasks.service.ts` (ab P0), `task-mapper.ts`; `backend/src/events/events.service.ts` (ab P0); `backend/src/recurrence/recurrence-write.service.ts`, `event-series.service.ts`; `backend/src/trash/trash.service.ts`. |
-| **B4 Lesesichten** | `backend/src/procurement/procurement-read.service.ts`; `backend/src/calendar/calendar.service.ts`; `backend/src/notifications/reminder-scanner.service.ts`, `briefing.service.ts`, `notifications.service.ts` (inkl. `NotificationRow`). |
-| **F1 Besorgen-Bereich** | `frontend/src/router/table.ts`, `table.spec.ts`; `views/ProcurementView.vue`, `views/ShopModeView.vue`; `components/procurement/*` **ausser** `ShorthandPreview.vue` und `TodayProcurementCard.vue` (inkl. `ProcurementDialogHost.vue` ab P0); `lib/offline-ticks.ts` (ab P0, +spec); `composables/useItemTicks.ts` (+spec), `composables/useProcurementUndo.ts`. |
-| **F2 Integration** | `components/layout/AppShell.vue` (inkl. Abmelden → `clearTicks`), `QuickCapture.vue`; `components/task/TaskDialog.vue`, `TaskRow.vue`; `views/BoardView.vue`; `components/event/EventDialog.vue`; `views/TodayView.vue`, `components/procurement/TodayProcurementCard.vue`; `components/calendar/WeekGrid.vue`, `MonthGrid.vue`, `ShipmentChip.vue`; `views/CalendarView.vue`, `SearchView.vue`, `TrashView.vue`, `NotificationsView.vue`; `composables/useFormat.ts`, `composables/useCompletionNotices.ts` (+spec). |
-| **T Tests** | `backend/test/procurement-items.api-spec.ts`, `shipments.api-spec.ts`, `procurement-views.api-spec.ts`, `fixtures.ts`; Anpassungen in `events.api-spec.ts`, `tasks.api-spec.ts`, `comments-trash.api-spec.ts`, `notifications.api-spec.ts`. |
+| Paket                       | Besitzt (nur dieses Paket ändert)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **P0 Fundament**            | Migration `1788580000000-Procurement.ts`; alle Entitäten (`backend/src/procurement/*.entity.ts`, Änderungen an `task.entity.ts`, `event.entity.ts`, `activity-log.entity.ts`, `notification.entity.ts`); `backend/src/database/data-source.ts`; `backend/src/app.module.ts`; `backend/src/procurement/procurement.module.ts`, `procurement-core.module.ts`, `shops.controller.ts`, `items.controller.ts`, `shipments.controller.ts` (fertig) und **Stubs** aller Dienste aus 3.2; Import von `ProcurementCoreModule` in `tasks.module.ts`, `events.module.ts`, `calendar.module.ts`; `backend/src/activity/change-feed.service.ts`; `backend/src/trash/trash.controller.ts` **ganz** (Schema aus `shared`, `@ApiParam enum: Object.values(TRASH_PATHS)`, `toEntityType` über `trashEntityTypeOfPath`, unbekannt → 400), damit die erzeugten Typen den Pfadparameter schon richtig kennen; **ganz `shared/`** inkl. Tests; **Durchreiche-Signaturen** aus 3.2 in `tasks.service.ts` (`createWithin(…, options)`), `events.service.ts` (`createWithin`-Stub) und `recurrence/task-series.service.ts` (`attach(…, planSlot?)`, `spawnNext(…, previousOccurrenceStart?)`); `recurrence/recurrence-read.service.ts` `virtualEventDto` (`busy`, `shipmentId: null` – endgültig); Kompilier-Platzhalter in `task-mapper.ts` (`shopId: null`, `shopOpenItemCount: null` …), `events.service.ts` (`busy`, `shipmentId: null`), `calendar.service.ts` (`shipmentChips: []`, `procurement: EMPTY_TODAY_PROCUREMENT`), jeweils mit `// TODO(B3)` bzw. `// TODO(B4)`; `frontend/src/api/queryKeys.ts`, `frontend/src/api/queries.ts` (inkl. `invalidateEverything` + `qk.procurement.all`, `TrashTarget` erweitert); `useNotices.ts`, `NoticeToasts.vue`, `useProcurementDialogs.ts`, `ShorthandPreview.vue`, `useServerEvents.ts`; **Stubs** `components/procurement/ProcurementDialogHost.vue` und `lib/offline-ticks.ts` (gehen danach an F1); Kompilierkorrekturen im Frontend für die neuen Pflichtfelder, ausdrücklich `composables/useCompletion.spec.ts`, `composables/useTemplates.spec.ts` und jede weitere Spec, die volle DTOs baut. |
+| **B1 Besorgen & Einplanen** | `backend/src/procurement/shops.service.ts`, `items.service.ts`, `item-mapper.ts`, `shop-plan.service.ts`; `backend/src/recurrence/task-series.service.ts` (ab P0; inkl. `removeUntouchedSuccessor`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| **B2 Sendungen & Folgen**   | `backend/src/procurement/shipments.service.ts`, `shipment-mapper.ts`, `errand-task.service.ts`, `shipment-effects.service.ts`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| **B3 Bestand**              | `backend/src/tasks/tasks.service.ts` (ab P0), `task-mapper.ts`; `backend/src/events/events.service.ts` (ab P0); `backend/src/recurrence/recurrence-write.service.ts`, `event-series.service.ts`; `backend/src/trash/trash.service.ts`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| **B4 Lesesichten**          | `backend/src/procurement/procurement-read.service.ts`; `backend/src/calendar/calendar.service.ts`; `backend/src/notifications/reminder-scanner.service.ts`, `briefing.service.ts`, `notifications.service.ts` (inkl. `NotificationRow`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| **F1 Besorgen-Bereich**     | `frontend/src/router/table.ts`, `table.spec.ts`; `views/ProcurementView.vue`, `views/ShopModeView.vue`; `components/procurement/*` **ausser** `ShorthandPreview.vue` und `TodayProcurementCard.vue` (inkl. `ProcurementDialogHost.vue` ab P0); `lib/offline-ticks.ts` (ab P0, +spec); `composables/useItemTicks.ts` (+spec), `composables/useProcurementUndo.ts`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| **F2 Integration**          | `components/layout/AppShell.vue` (inkl. Abmelden → `clearTicks`), `QuickCapture.vue`; `components/task/TaskDialog.vue`, `TaskRow.vue`; `views/BoardView.vue`; `components/event/EventDialog.vue`; `views/TodayView.vue`, `components/procurement/TodayProcurementCard.vue`; `components/calendar/WeekGrid.vue`, `MonthGrid.vue`, `ShipmentChip.vue`; `views/CalendarView.vue`, `SearchView.vue`, `TrashView.vue`, `NotificationsView.vue`; `composables/useFormat.ts`, `composables/useCompletionNotices.ts` (+spec).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| **T Tests**                 | `backend/test/procurement-items.api-spec.ts`, `shipments.api-spec.ts`, `procurement-views.api-spec.ts`, `fixtures.ts`; Anpassungen in `events.api-spec.ts`, `tasks.api-spec.ts`, `comments-trash.api-spec.ts`, `notifications.api-spec.ts`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 ### 6.3 Hotspots
 
-| Datei | Besitzer | Regel |
-|---|---|---|
-| `shared/src/index.ts`, `shared/src/constants.ts`, `shared/src/contracts/*` | P0 | nach P0 eingefroren; Änderungswunsch an die Leitung |
-| `backend/src/app.module.ts`, `data-source.ts`, `procurement*.module.ts` | P0 | Provider stehen schon drin; parallele Pakete ändern sie nicht |
-| `frontend/src/api/queries.ts`, `queryKeys.ts` | P0 | nach P0 eingefroren; ein neu nötiger Hook kommt in eine eigene Datei des Pakets |
-| `frontend/src/api/schema.d.ts`, `backend/openapi.json` | niemand (erzeugt, in `.gitignore`) | jedes Paket erzeugt sie nach P0 selbst mit `pnpm api:generate` (Dev-Postgres auf 5433 muss laufen, 6.1) |
-| `tasks.service.ts`, `events.service.ts` → danach B3; `task-series.service.ts` → danach B1; `trash.controller.ts` → nur P0 | P0 zuerst | P0 setzt nur Signaturen bzw. den ganzen Controller; danach ändert nur der genannte Besitzer |
-| `backend/src/activity/change-feed.service.ts` | P0 | – |
-| `backend/test/fixtures.ts` | T | – |
+| Datei                                                                                                                     | Besitzer                           | Regel                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `shared/src/index.ts`, `shared/src/constants.ts`, `shared/src/contracts/*`                                                | P0                                 | nach P0 eingefroren; Änderungswunsch an die Leitung                                                     |
+| `backend/src/app.module.ts`, `data-source.ts`, `procurement*.module.ts`                                                   | P0                                 | Provider stehen schon drin; parallele Pakete ändern sie nicht                                           |
+| `frontend/src/api/queries.ts`, `queryKeys.ts`                                                                             | P0                                 | nach P0 eingefroren; ein neu nötiger Hook kommt in eine eigene Datei des Pakets                         |
+| `frontend/src/api/schema.d.ts`, `backend/openapi.json`                                                                    | niemand (erzeugt, in `.gitignore`) | jedes Paket erzeugt sie nach P0 selbst mit `pnpm api:generate` (Dev-Postgres auf 5433 muss laufen, 6.1) |
+| `tasks.service.ts`, `events.service.ts` → danach B3; `task-series.service.ts` → danach B1; `trash.controller.ts` → nur P0 | P0 zuerst                          | P0 setzt nur Signaturen bzw. den ganzen Controller; danach ändert nur der genannte Besitzer             |
+| `backend/src/activity/change-feed.service.ts`                                                                             | P0                                 | –                                                                                                       |
+| `backend/test/fixtures.ts`                                                                                                | T                                  | –                                                                                                       |
 
 ### 6.4 Abhängigkeiten zur Laufzeit (nicht zur Übersetzung)
 

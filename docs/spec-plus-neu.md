@@ -1,5 +1,9 @@
 # Spezifikation: «+ Neu» – ein Fenster für alles Neue
 
+> **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, V1):** «+ Neu» zeigt nichts
+> zu fehlenden Angaben; die Anzeige «Vervollständigen» steht in der Seitenleiste bzw. im «Mehr»
+> (siehe `docs/spec-erfassen.md`).
+
 > **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, O2/O3):** Aufgabe mit
 > «Orte» statt «Laden», Termin mit Ort aus der Liste oder frei (siehe `docs/spec-erfassen.md`).
 

@@ -286,6 +286,7 @@ async function complete(taskId: string): Promise<void> {
             v-for="task in placeTasks"
             :key="task.id"
             :task="task"
+            :current-place-id="shopId"
             @edit="editing = $event"
           />
         </Card>

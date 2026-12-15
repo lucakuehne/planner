@@ -13,7 +13,10 @@ import {
   diffFields,
   firstStatusOfCategory,
   deadlineDayStart,
+  normalizeNotNeeded,
   normalizeTaskDate,
+  sameFields,
+  settleNotNeeded,
   validateTaskDates,
   type BlockerRef,
   type CompleteTaskRequest,
@@ -242,6 +245,15 @@ export class TasksService {
     const dates = this.normalizeDates(request)
     this.assertDatesValid(dates)
 
+    // «Ignorieren»: nur für Angaben ohne Wert (Löschregel, E8).
+    const notNeeded = settleNotNeeded(request.notNeeded, {
+      DURATION: (dates.estimatedDurationMinutes ?? null) !== null,
+      DEADLINE: request.afterCompletion
+        ? request.afterCompletion.dueOffsetDays !== null
+        : (dates.latestEndAt ?? null) !== null,
+      PLACE: Boolean(request.shopId) || placeIds.length > 0,
+    })
+
     {
       const manager = wc.manager
       const repo = manager.getRepository(Task)
@@ -256,6 +268,7 @@ export class TasksService {
           shopId: request.shopId ?? null,
           ...dates,
           reminderOffsetMinutes: request.reminderOffsetMinutes ?? null,
+          notNeeded,
           // Neue Aufgaben kommen unten dazu — auch aus Diktat, Vorlagen und Regeln.
           sortOrder: String(
             await this.placeOrThrow(
@@ -394,10 +407,36 @@ export class TasksService {
       )
     }
 
+    /*
+     * «Ignorieren» (Vervollständigen, E8): aus dem Ergebnis gerechnet. Eine
+     * Angabe mit Wert verliert ihre Marke, auch wenn `notNeeded` nicht
+     * mitkommt; bei Serienaufgaben zählt die Frist des Prototyps.
+     */
+    const notNeededBefore = normalizeNotNeeded(task.notNeeded)
+    const seriesDueAfter = await this.seriesDueOffsetAfter(task, request, db)
+    const shopAfterPatch = patch.shopId !== undefined ? patch.shopId : task.shopId
+    const notNeededAfter = settleNotNeeded(request.notNeeded ?? notNeededBefore, {
+      DURATION:
+        (patch.estimatedDurationMinutes !== undefined
+          ? patch.estimatedDurationMinutes
+          : task.estimatedDurationMinutes) !== null,
+      DEADLINE:
+        seriesDueAfter !== undefined
+          ? seriesDueAfter !== null
+          : (patch.latestEndAt !== undefined ? patch.latestEndAt : task.latestEndAt) !== null,
+      PLACE: shopAfterPatch !== null || (placesAfter ?? placesBefore).length > 0,
+    })
+    const notNeededChanged = !sameFields(notNeededAfter, notNeededBefore)
+    if (notNeededChanged) patch.notNeeded = notNeededAfter
+
     const changes = await this.withShopNames(
       db,
       ActivityService.diff(task, patch, [...LOGGED_FIELDS]),
     )
+    // Im Verlauf als Liste der Angaben («Nicht nötig: Ort»).
+    if (notNeededChanged) {
+      changes.push({ field: 'notNeeded', from: notNeededBefore, to: notNeededAfter })
+    }
     // Im Verlauf als Liste von Namen («Orte: + Waschstrasse Wetzikon»).
     if (placesAfter) {
       const names = await this.placeNames(db, [...placesBefore, ...placesAfter])
@@ -444,6 +483,31 @@ export class TasksService {
           )
         }
       }
+      /*
+       * Antworten gelten für die Serie (E13): Dauer und Ignoriert-Marken gehen
+       * auch in den Prototyp, damit der Nachfolger nicht wieder fragt.
+       */
+      if (task.seriesId) {
+        const proto: Record<string, unknown> = {}
+        if (patch.estimatedDurationMinutes !== undefined) {
+          proto.estimatedDurationMinutes = patch.estimatedDurationMinutes
+        }
+        if (notNeededChanged) proto.notNeeded = notNeededAfter
+        if (Object.keys(proto).length > 0) {
+          await manager.query(
+            `UPDATE recurrence_series
+                SET prototype = prototype || $2::jsonb, updated_at = now()
+              WHERE id = $1`,
+            [task.seriesId, JSON.stringify(proto)],
+          )
+        }
+      }
+      // Für `attach` unten: eine neue Serie soll den neuen Stand tragen.
+      if (patch.estimatedDurationMinutes !== undefined) {
+        task.estimatedDurationMinutes = patch.estimatedDurationMinutes
+      }
+      if (notNeededChanged) task.notNeeded = notNeededAfter
+
       if (patch.shopId !== undefined) {
         /*
          * Der Nachfolger eines Wocheneinkaufs entsteht aus dem Prototyp: ohne
@@ -493,7 +557,8 @@ export class TasksService {
       // `taskWritableFields`), also sehen sie seine Änderung auch nicht.
       // Dasselbe gilt für die möglichen Orte.
       const signalChanges: TriggerChange[] = changes.filter(
-        (change) => change.field !== 'shopId' && change.field !== 'places',
+        (change) =>
+          change.field !== 'shopId' && change.field !== 'places' && change.field !== 'notNeeded',
       )
       const fromCategory = await this.categoryOf(manager, task.statusId)
       const toCategory = patch.statusId
@@ -1075,6 +1140,25 @@ export class TasksService {
       if (rows.length !== fresh.length) throw new NotFoundException('Diesen Ort gibt es nicht.')
     }
     return ids.sort()
+  }
+
+  /**
+   * Der Frist-Versatz der Serie **nach** dieser Anfrage: `undefined`, wenn die
+   * Aufgabe danach keine Serie hat; sonst `dueOffsetDays` (auch `null`).
+   */
+  private async seriesDueOffsetAfter(
+    task: Task,
+    request: UpdateTaskRequest,
+    db: Db,
+  ): Promise<number | null | undefined> {
+    if (request.afterCompletion === null) return undefined
+    if (request.afterCompletion) return request.afterCompletion.dueOffsetDays
+    if (!task.seriesId) return undefined
+    const rows = await db.query<Array<{ due: number | null }>>(
+      `SELECT (prototype->>'dueOffsetDays')::int AS due FROM recurrence_series WHERE id = $1`,
+      [task.seriesId],
+    )
+    return rows[0] ? rows[0].due : undefined
   }
 
   /** Liegt der Ort ausserhalb des Papierkorbs? */

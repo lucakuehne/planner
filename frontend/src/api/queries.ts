@@ -40,6 +40,8 @@ import type {
   UpdateShipmentRequest,
   UpdateShopRequest,
   CalendarWindowDto,
+  CompletenessQueueDto,
+  CompletenessSummaryDto,
   CapacityProfileDto,
   CapacitySlotDto,
   EventDto,
@@ -218,6 +220,8 @@ function invalidateEverything(queryClient: ReturnType<typeof useQueryClient>) {
   // Abhaken und Wieder-Öffnen von Gängen, der Status eines Lieferfensters
   // und der Papierkorb ändern Sendungen und Artikel mit.
   void queryClient.invalidateQueries({ queryKey: qk.procurement.all })
+  // Jede Änderung kann einen Eintrag vervollständigen (oder unvollständig machen).
+  void queryClient.invalidateQueries({ queryKey: qk.completeness.all })
 }
 
 export function useCreateTask() {
@@ -1262,11 +1266,40 @@ function invalidateProcurement(
   void queryClient.invalidateQueries({ queryKey: ['today'] })
   // Jedes Löschen füllt den Papierkorb.
   void queryClient.invalidateQueries({ queryKey: qk.trash.all })
+  void queryClient.invalidateQueries({ queryKey: qk.completeness.all })
   if (planning) {
     void queryClient.invalidateQueries({ queryKey: qk.tasks.all })
     void queryClient.invalidateQueries({ queryKey: qk.events.all })
     void queryClient.invalidateQueries({ queryKey: qk.calendar.all })
   }
+}
+
+// ── Vervollständigen ─────────────────────────────────────────────────────────
+
+/**
+ * Die Zahl unvollständiger Einträge (Seitenleiste, «Mehr», Zeile auf
+ * «Aktuell»). Neu geladen bei Änderungen (gedrosselt, siehe
+ * `useCompletenessRefresh`), beim Zurückkehren ins Fenster und alle 15 Minuten.
+ */
+export function useCompletenessSummary() {
+  return useQuery({
+    queryKey: qk.completeness.summary(),
+    queryFn: async (): Promise<CompletenessSummaryDto> =>
+      unwrap(await api.GET('/api/v1/completeness/summary')),
+    refetchInterval: 15 * 60_000,
+  })
+}
+
+/** Die Warteschlange des Durchgangs (nur solange er offen ist). */
+export function useCompletenessQueue(enabled: MaybeRefOrGetter<boolean> = true) {
+  return useQuery({
+    queryKey: qk.completeness.queue(),
+    enabled: computed(() => toValue(enabled)),
+    queryFn: async (): Promise<CompletenessQueueDto> =>
+      unwrap(await api.GET('/api/v1/completeness/queue', { params: { query: { limit: '500' } } })),
+    // Beim Antworten nicht flackern: die alte Liste bleibt, bis die neue da ist.
+    placeholderData: keepPreviousData,
+  })
 }
 
 export function useShops() {

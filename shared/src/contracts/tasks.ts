@@ -5,6 +5,7 @@ import { STATUS_CATEGORIES } from '../constants.js'
 import { MAX_ESTIMATED_DURATION_MINUTES } from '../tasks/dates.js'
 import { nameSchema } from './catalog.js'
 import { planSlotSchema, shopKindSchema, shopModeBaseSchema } from './procurement.js'
+import { completenessFieldSchema, taskNotNeededSchema } from './completeness.js'
 
 const isoDateTime = z
   .string()
@@ -146,6 +147,15 @@ export const taskSchema = z.object({
    */
   shopOpenItemCount: z.number().nullable(),
 
+  // ── Vervollständigen (Entwurf Orte, 6.2) ──
+  /**
+   * Fehlende Angaben (Dauer, Frist, Ort), ohne die ignorierten. Leer bei
+   * erledigten Aufgaben und Unteraufgaben (`missingTaskFields`).
+   */
+  missing: z.array(completenessFieldSchema),
+  /** «Ignorieren»: diese Angaben braucht die Aufgabe nicht. */
+  notNeeded: z.array(completenessFieldSchema),
+
   isOverdue: z.boolean(),
   completedAt: z.string().nullable(),
   sortOrder: z.number(),
@@ -197,6 +207,12 @@ const shopIdField = {
     .array(z.string())
     .max(MAX_TASK_PLACES, `Höchstens ${MAX_TASK_PLACES} Orte je Aufgabe.`)
     .optional(),
+  /**
+   * «Ignorieren» (Vervollständigen): ersetzt die Liste ganz. Eine Angabe mit
+   * Wert verliert ihre Marke von selbst (Löschregel, E8). Wie `placeIds` nicht
+   * in den Regelfeldern; bei Serienaufgaben gilt sie für die Serie (E13).
+   */
+  notNeeded: taskNotNeededSchema.optional(),
 }
 
 export const createTaskSchema = z.object({

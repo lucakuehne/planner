@@ -34,6 +34,8 @@ function termin(overrides: Partial<EventDto> & Pick<EventDto, 'id' | 'title'>): 
     reminderOffsets: [],
     commentCount: 0,
     needsFollowUp: false,
+    missing: [],
+    notNeeded: [],
     createdAt: '2026-12-01T00:00:00.000Z',
     updatedAt: '2026-12-01T00:00:00.000Z',
     ...overrides,

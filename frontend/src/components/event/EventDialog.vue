@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type {
+  CompletenessField,
   DictationEventDraft,
   EventDto,
   EventPrefill,
@@ -7,13 +8,19 @@ import type {
   SeriesEditScope,
   TemplateDto,
 } from '@planner/shared'
-import { eventPrefillToForm, localDateOf } from '@planner/shared'
+import {
+  eventPrefillToForm,
+  localDateOf,
+  missingEventFields,
+  settleNotNeeded,
+} from '@planner/shared'
 import { Package, Sparkles, X } from 'lucide-vue-next'
 import { computed, ref, useId, watch } from 'vue'
 import { ApiError } from '@/api/client'
 import { useCreateEvent, useDeleteEvent, useShops, useUpdateEvent } from '@/api/queries'
 import ChainingPanel from '@/components/automation/ChainingPanel.vue'
 import CommentsPanel from '@/components/CommentsPanel.vue'
+import CompletenessLine from '@/components/completeness/CompletenessLine.vue'
 import RecurrenceEditor from '@/components/event/RecurrenceEditor.vue'
 import SeriesScopeDialog from '@/components/event/SeriesScopeDialog.vue'
 import SaveAsTemplate from '@/components/template/SaveAsTemplate.vue'
@@ -147,6 +154,32 @@ const confirmDelete = ref(false)
 const isEdit = computed(() => Boolean(props.event))
 /** Entwurfsmodus: nie zugleich mit einem bestehenden Termin. */
 const draftMode = computed(() => Boolean(props.dictationDraft) && !props.event)
+
+/**
+ * Vervollständigen (Entwurf Orte, 7.7): «Fehlt noch: Ort» bzw. «Nicht nötig:
+ * Ort ×» aus dem Stand des Formulars. Bei Serien gilt die Serie als laufend
+ * (ihr Ende kennt der Dialog nicht); gespeichert wird mit dem Wirkungsbereich.
+ */
+const notNeeded = ref<CompletenessField[]>([])
+const shownNotNeeded = computed(() =>
+  settleNotNeeded(notNeeded.value, { PLACE: Boolean(form.value.location.trim()) }, 'EVENT'),
+)
+const shownMissing = computed<CompletenessField[]>(() => {
+  const event = props.event
+  if (!event || draftMode.value) return []
+  return missingEventFields(
+    {
+      endsAt: event.endsAt,
+      isAllDay: form.value.isAllDay,
+      busy: form.value.blocksCapacity ? true : form.value.busy,
+      isDeliveryWindow: Boolean(event.shipmentId),
+      location: form.value.location,
+      notNeeded: notNeeded.value,
+      series: event.seriesId ? { endsAt: null } : null,
+    },
+    new Date(),
+  )
+})
 /** «endet am Folgetag», wenn das Ende nicht nach dem Beginn liegt. */
 const nextDayHint = computed(() => (draftMode.value ? eventNextDayHint(form.value) : null))
 
@@ -327,6 +360,7 @@ watch(
       tagIds: [...(event?.tagIds ?? [])],
       reminderOffsets: [...(event?.reminderOffsets ?? [])],
     }
+    notNeeded.value = event ? [...event.notNeeded] : []
     if (!event && props.prefill) applyPrefill(props.prefill)
 
     // Bei einer bestehenden Serie kommen Regel und Ende aus der Antwort mit —
@@ -445,6 +479,8 @@ async function save(scope: SeriesEditScope): Promise<void> {
     isAllDay: form.value.isAllDay,
     reminderOffsets: form.value.reminderOffsets,
   }
+  // «Kein Ort» nur bei bestehenden Terminen; ein Ort löscht die Marke (Server).
+  if (props.event) body.notNeeded = notNeeded.value
 
   if (form.value.isAllDay) {
     // Ganztägig: echte Kalenderdaten, keine Zeitstempel um Mitternacht.
@@ -733,6 +769,13 @@ async function save(scope: SeriesEditScope): Promise<void> {
         <FormField v-if="TAGS_ENABLED" id="eventTags" label="Tags">
           <TagPicker v-model="form.tagIds" :allow-create="!draftMode" />
         </FormField>
+
+        <CompletenessLine
+          v-if="isEdit && !draftMode"
+          :missing="shownMissing"
+          :not-needed="shownNotNeeded"
+          @restore="notNeeded = notNeeded.filter((field) => field !== $event)"
+        />
 
         <FormField id="eventDescription" label="Beschreibung" :error="fieldErrors.descriptionMd">
           <textarea

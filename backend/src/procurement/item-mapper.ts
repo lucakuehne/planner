@@ -2,6 +2,8 @@ import {
   APP_TIMEZONE,
   itemState,
   localDateOf,
+  missingItemFields,
+  normalizeNotNeeded,
   shipmentEventDate,
   shipmentState,
   type ItemShipmentLink,
@@ -50,6 +52,9 @@ interface ItemRow {
   listed_at: Date
   created_at: Date
   updated_at: Date
+  not_needed: string[] | null
+  /** Hat der Artikel Orte — auch solche im Papierkorb (E12)? */
+  has_place: boolean
 }
 
 interface ItemShopRow {
@@ -99,8 +104,10 @@ export async function loadItemDtos(
 
   const [items, shops, links] = await Promise.all([
     db.query<ItemRow[]>(
-      `SELECT id, name, quantity, note, needed_by, acquired_at, listed_at, created_at, updated_at
-         FROM procurement_items
+      `SELECT id, name, quantity, note, needed_by, acquired_at, listed_at, created_at, updated_at,
+              not_needed,
+              EXISTS (SELECT 1 FROM procurement_item_shops ps WHERE ps.item_id = pi.id) AS has_place
+         FROM procurement_items pi
         WHERE workspace_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL`,
       [workspaceId, unique],
     ),
@@ -212,6 +219,8 @@ function toItemDto(
       }
     })
 
+  const state = itemState(item, links)
+  const notNeeded = normalizeNotNeeded(row.not_needed, 'PROCUREMENT_ITEM')
   return {
     id: row.id,
     name: row.name,
@@ -220,10 +229,13 @@ function toItemDto(
     neededBy: row.needed_by,
     acquiredAt: row.acquired_at?.toISOString() ?? null,
     listedAt: row.listed_at.toISOString(),
-    state: itemState(item, links),
+    state,
     mainShopId: shops[0]?.shopId ?? null,
     shops,
     shipments,
+    // Vervollständigen (Entwurf Orte, 6.6): dieselbe Regel wie die Zählung.
+    missing: missingItemFields({ state, hasPlace: row.has_place, notNeeded }),
+    notNeeded,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
   }

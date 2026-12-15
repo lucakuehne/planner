@@ -1,4 +1,9 @@
-import { EVENT_STATUSES, type EventStatus, type PlainDate } from '@planner/shared'
+import {
+  EVENT_STATUSES,
+  type CompletenessField,
+  type EventStatus,
+  type PlainDate,
+} from '@planner/shared'
 import { Check, Column, Entity, Index, JoinColumn, ManyToOne, Unique, VersionColumn } from 'typeorm'
 import { SoftDeletableEntity } from '../database/base.entity'
 import { RecurrenceSeries } from '../recurrence/recurrence-series.entity'
@@ -61,6 +66,10 @@ export class Event extends SoftDeletableEntity {
    */
   @Column({ type: 'uuid', nullable: true })
   placeId: string | null
+
+  /** «Kein Ort · nicht mehr fragen» (Vervollständigen); CHECK in der Migration. */
+  @Column({ type: 'text', array: true, default: () => "'{}'" })
+  notNeeded: CompletenessField[]
 
   @Column({ type: 'timestamptz' })
   startsAt: Date

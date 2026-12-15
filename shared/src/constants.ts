@@ -134,3 +134,26 @@ export type ProcurementHintKind = (typeof PROCUREMENT_HINT_KINDS)[number]
 /** Worauf eine Benachrichtigung zeigen kann. */
 export const NOTIFICATION_LINK_TYPES = ['TASK', 'EVENT', 'SHIPMENT'] as const
 export type NotificationLinkType = (typeof NOTIFICATION_LINK_TYPES)[number]
+
+// ── Vervollständigen ─────────────────────────────────────────────────────────
+
+/**
+ * Angaben, die als «fehlend» zählen können
+ * (`docs/entwurf-orte-reihenfolge-nachfragen.md`, 6.6): Aufgabe → Dauer,
+ * Frist, Ort; Besorgung und Termin → Ort.
+ */
+export const COMPLETENESS_FIELDS = ['DURATION', 'DEADLINE', 'PLACE'] as const
+export type CompletenessField = (typeof COMPLETENESS_FIELDS)[number]
+
+/** Was der Durchgang «Vervollständigen» kennt. */
+export const COMPLETENESS_ENTITY_TYPES = ['TASK', 'EVENT', 'PROCUREMENT_ITEM'] as const
+export type CompletenessEntityType = (typeof COMPLETENESS_ENTITY_TYPES)[number]
+
+/** Welche Angaben je Art fehlen können — in der Reihenfolge der Fragen. */
+export const COMPLETENESS_FIELDS_BY_TYPE: Readonly<
+  Record<CompletenessEntityType, readonly CompletenessField[]>
+> = {
+  TASK: ['DURATION', 'DEADLINE', 'PLACE'],
+  EVENT: ['PLACE'],
+  PROCUREMENT_ITEM: ['PLACE'],
+}

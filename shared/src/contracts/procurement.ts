@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { plainDateOf } from '../procurement/plain-date.js'
 import {
+  COMPLETENESS_FIELDS,
   EVENT_STATUSES,
   ISO_WEEKDAYS,
   ITEM_STATES,
@@ -217,6 +218,10 @@ export const procurementItemSchema = z.object({
   shops: z.array(itemShopSchema),
   /** Nur die relevanten Verknüpfungen (siehe `itemState`). */
   shipments: z.array(itemShipmentRefSchema),
+  /** Fehlende Angaben (nur `PLACE`), ohne die ignorierten (`missingItemFields`). */
+  missing: z.array(z.enum(COMPLETENESS_FIELDS)),
+  /** «Kein bestimmter Ort · nicht mehr fragen». */
+  notNeeded: z.array(z.enum(COMPLETENESS_FIELDS)),
   createdAt: z.string(),
   updatedAt: z.string(),
 })
@@ -233,6 +238,8 @@ export const createProcurementItemSchema = z.object({
    * ein wieder auf die Liste gesetzter Artikel behält dann seine Läden.
    */
   shops: z.array(itemShopInputSchema).max(20).optional(),
+  /** «Ignorieren» (Vervollständigen): nur `PLACE`; ein Ort löscht die Marke. */
+  notNeeded: z.array(z.literal('PLACE')).max(1).optional(),
 })
 export type CreateProcurementItemRequest = z.infer<typeof createProcurementItemSchema>
 

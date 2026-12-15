@@ -11,6 +11,7 @@ import { RecurrenceModule } from './recurrence/recurrence.module'
 import { TimeBlocksModule } from './time-blocks/time-blocks.module'
 import { CommentsModule } from './comments/comments.module'
 import { CommonModule } from './common/common.module'
+import { CompletenessModule } from './completeness/completeness.module'
 import { DictationModule } from './dictation/dictation.module'
 import { DictationVoiceModule } from './dictation/voice/dictation-voice.module'
 import { OriginGuard } from './common/origin.guard'
@@ -62,6 +63,7 @@ import { WorkspacesModule } from './workspaces/workspaces.module'
     CalendarModule,
     CommentsModule,
     TrashModule,
+    CompletenessModule,
     TemplatesModule,
     ProcurementModule,
     DictationModule,

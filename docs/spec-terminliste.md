@@ -4,6 +4,10 @@
 > eines Termins ist immer `location`: bei einem Ort aus der Ortsliste dessen Name (wird beim
 > Umbenennen des Orts nachgeführt), sonst der freie Text.
 
+> **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, V1):** Ein künftiger,
+> nicht ganztägiger Termin ohne Ort (der Zeit belegt und kein Lieferfenster ist) zählt bei
+> «Vervollständigen»; die Liste selbst zeigt keine Marke.
+
 Drei Änderungen aus einem Auftrag vom 10.12.2026. Frontend, keine Änderung an Server oder Daten.
 
 ## 1. Auftrag (wörtlich)

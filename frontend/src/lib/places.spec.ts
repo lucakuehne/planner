@@ -4,6 +4,7 @@ import {
   normalizeWebsite,
   orderPlaces,
   placeByName,
+  placesInOrder,
   placesSummary,
   recentPlaceIds,
   rememberPlaces,
@@ -63,6 +64,19 @@ describe('Orte (Entwurf Orte, O1–O3)', () => {
     expect(placesSummary([{ name: 'Waschstrasse Hinwil' }, { name: 'Wetzikon' }])).toBe(
       'Waschstrasse Hinwil +1',
     )
+  })
+
+  it('stellt im Ladenmodus den aktuellen Ort vorne', () => {
+    const places = [
+      { id: 'a', name: 'Ort A' },
+      { id: 'b', name: 'Ort B' },
+      { id: 'c', name: 'Ort C' },
+    ]
+    expect(placesSummary(places, 'b')).toBe('Ort B +2')
+    expect(placesInOrder(places, 'c').map((place) => place.id)).toEqual(['c', 'a', 'b'])
+    // Unbekannt oder ohne Angabe: wie bisher.
+    expect(placesSummary(places, 'x')).toBe('Ort A +2')
+    expect(placesSummary(places)).toBe('Ort A +2')
   })
 
   it('merkt sich zuletzt benutzte Orte, neueste zuerst und ohne Doppel', () => {

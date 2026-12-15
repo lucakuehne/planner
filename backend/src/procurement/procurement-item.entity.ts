@@ -10,6 +10,7 @@ import {
   Unique,
   UpdateDateColumn,
 } from 'typeorm'
+import type { CompletenessField } from '@planner/shared'
 import { SoftDeletableEntity } from '../database/base.entity'
 import { Workspace } from '../workspaces/workspace.entity'
 import { Shop } from './shop.entity'
@@ -55,6 +56,10 @@ export class ProcurementItem extends SoftDeletableEntity {
 
   @Column({ type: 'timestamptz', default: () => 'now()' })
   listedAt: Date
+
+  /** «Kein bestimmter Ort · nicht mehr fragen» (Vervollständigen); CHECK in der Migration. */
+  @Column({ type: 'text', array: true, default: () => "'{}'" })
+  notNeeded: CompletenessField[]
 
   /**
    * Generierte Volltextspalte — `asExpression` in PostgreSQLs normalisierter

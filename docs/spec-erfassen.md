@@ -1,5 +1,12 @@
 # Spezifikation: Erfassen – ein Ort für Diktat und «+ Neu»
 
+> **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, V1):** Beim Erfassen
+> erscheint nichts zu fehlenden Angaben. Erst das Formular eines **bestehenden** Eintrags (Aufgabe,
+> Termin, Besorgung) zeigt über «Beschreibung» bzw. unter den Orten die graue Zeile «Fehlt noch:
+> Dauer · Ort» und «Nicht nötig: Ort ×» (das × nimmt das Ignorieren beim Speichern zurück).
+> «Vervollständigen» ist eine eigene Seite (`/vervollstaendigen`, Handy) bzw. ein Fenster wie «Neu
+> erfassen» (ab `md`).
+
 > **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, O2/O3):** Das Formular
 > «Aufgabe» hat an Stelle des Felds «Laden» das Feld **«Orte»** (mögliche Orte, mehrere, mit «+ Ort»
 > und «+ Neuer Ort»); ein Einkaufsgang zeigt «Gang zu …» mit «Kein Gang mehr». Das Formular «Termin»

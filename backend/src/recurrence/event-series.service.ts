@@ -10,6 +10,7 @@ import {
   withWallTime,
   startOfLocalDayOfInstant,
   addLocalDays,
+  settleNotNeeded,
   wallClockOf,
   type EventPrototype,
   type PlainDate,
@@ -365,5 +366,15 @@ export function applyToPrototype(
     assigneeUserId:
       request.assigneeUserId !== undefined ? request.assigneeUserId : proto.assigneeUserId,
     tagIds: request.tagIds ?? proto.tagIds,
+    // «Kein Ort» der Serie; ein Ort löscht die Marke (E8).
+    notNeeded: settleNotNeeded(
+      request.notNeeded ?? proto.notNeeded,
+      {
+        PLACE:
+          ((request.location !== undefined ? request.location : proto.location) ?? '').trim() !==
+          '',
+      },
+      'EVENT',
+    ),
   }
 }

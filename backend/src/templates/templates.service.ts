@@ -424,6 +424,8 @@ function taskToPayload(task: TaskDto): Payload {
     tagIds: task.tagIds,
     // Orte im Papierkorb nicht: eine Vorlage soll keinen toten Ort weitergeben.
     placeIds: task.places.filter((place) => !place.deleted).map((place) => place.id),
+    // «Nicht nötig» geht mit (Entwurf Orte, 8: «Coiffeur anrufen» ohne Ort).
+    notNeeded: task.notNeeded,
   }
 }
 
@@ -439,6 +441,7 @@ function eventToPayload(event: EventDto): Payload {
     descriptionMd: event.descriptionMd,
     location: event.location,
     placeId: event.placeDeleted ? null : event.placeId,
+    notNeeded: event.notNeeded,
     isAllDay: event.isAllDay,
     travelBeforeMinutes: event.travelBeforeMinutes,
     travelAfterMinutes: event.travelAfterMinutes,

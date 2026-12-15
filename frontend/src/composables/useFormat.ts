@@ -195,6 +195,15 @@ export const FIELD_LABELS: Record<string, string> = {
   // Mögliche Orte einer Aufgabe, als Liste von Namen.
   places: 'Orte',
   busy: 'Belegt Zeit',
+  // «Ignorieren» beim Vervollständigen: welche Angaben nicht nötig sind.
+  notNeeded: 'Nicht nötig',
+}
+
+/** Die Angaben von «Nicht nötig» im Verlauf. */
+const NOT_NEEDED_VALUE_LABELS: Record<string, string> = {
+  DURATION: 'Dauer',
+  DEADLINE: 'Frist',
+  PLACE: 'Ort',
 }
 
 /** Zustände eines Artikels auf der Einkaufsliste, im Klartext. */
@@ -276,8 +285,12 @@ export function formatRelative(value: string): string {
  */
 export function formatChangeLine(field: string, from: unknown, to: unknown): string {
   if (Array.isArray(from) || Array.isArray(to)) {
-    const before = Array.isArray(from) ? from.map(String) : []
-    const after = Array.isArray(to) ? to.map(String) : []
+    const label = (entry: unknown): string =>
+      field === 'notNeeded'
+        ? (NOT_NEEDED_VALUE_LABELS[String(entry)] ?? String(entry))
+        : String(entry)
+    const before = Array.isArray(from) ? from.map(label) : []
+    const after = Array.isArray(to) ? to.map(label) : []
     const added = after.filter((entry) => !before.includes(entry)).map((entry) => `+ ${entry}`)
     const removed = before.filter((entry) => !after.includes(entry)).map((entry) => `− ${entry}`)
     return [...added, ...removed].join(' · ') || '—'

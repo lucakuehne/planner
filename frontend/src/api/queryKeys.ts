@@ -92,6 +92,13 @@ export const qk = {
     shipment: (id: string) => [...qk.procurement.all, 'shipment', id] as const,
     shopMode: (shopId: string) => [...qk.procurement.all, 'shop-mode', shopId] as const,
   },
+  // Vervollständigen: die Zahl und die Warteschlange des Durchgangs. Neu
+  // geladen über `refreshCompleteness` (gedrosselt), nicht über `keysForEntity`.
+  completeness: {
+    all: ['completeness'] as const,
+    summary: () => [...qk.completeness.all, 'summary'] as const,
+    queue: () => [...qk.completeness.all, 'queue'] as const,
+  },
   dictation: {
     all: ['dictation'] as const,
     status: () => [...qk.dictation.all, 'status'] as const,

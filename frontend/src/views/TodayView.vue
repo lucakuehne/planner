@@ -1,9 +1,15 @@
 <script setup lang="ts">
-import type { EventDto, TaskDto } from '@planner/shared'
+import { localDateOf, type EventDto, type TaskDto } from '@planner/shared'
 import { computed, ref } from 'vue'
-import { Inbox } from 'lucide-vue-next'
+import { ChevronRight, Inbox, ListChecks, X } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
-import { usePendingCount, useSetEventStatus, useTasks, useToday } from '@/api/queries'
+import {
+  useCompletenessSummary,
+  usePendingCount,
+  useSetEventStatus,
+  useTasks,
+  useToday,
+} from '@/api/queries'
 import AgendaEvents from '@/components/calendar/AgendaEvents.vue'
 import EventDialog from '@/components/event/EventDialog.vue'
 import NewEntryButton from '@/components/layout/NewEntryButton.vue'
@@ -15,6 +21,7 @@ import Button from '@/components/ui/Button.vue'
 import Card from '@/components/ui/Card.vue'
 import { useCompletionNotices } from '@/composables/useCompletionNotices'
 import { formatFullDate, formatTime } from '@/composables/useFormat'
+import { countLabel, hideHint, hintHidden } from '@/lib/completeness'
 import { agendaTasks } from '@/lib/current-view'
 
 /**
@@ -32,6 +39,27 @@ const setEventStatus = useSetEventStatus()
 const { announceEventCompleted } = useCompletionNotices()
 // Auch auf dem Handy sichtbar, wo die untere Seitenleiste fehlt.
 const pendingCount = usePendingCount()
+
+/*
+ * Vervollständigen auf dem Handy (Entwurf Orte, 2.3 und 7.5): höchstens eine
+ * dezente Zeile zuoberst. Das × blendet sie auf diesem Gerät bis morgen aus,
+ * auch wenn inzwischen neue Einträge dazukommen. Am Computer steht die Zahl
+ * in der Seitenleiste.
+ */
+const completeness = useCompletenessSummary()
+const incomplete = computed(() => completeness.data.value?.count ?? 0)
+function hintStorage(): Storage | null {
+  try {
+    return window.localStorage
+  } catch {
+    return null
+  }
+}
+const hintDismissed = ref(hintHidden(hintStorage(), localDateOf(new Date())))
+function dismissHint(): void {
+  hideHint(hintStorage(), localDateOf(new Date()))
+  hintDismissed.value = true
+}
 
 // Die Chips tragen nur wenige Felder; für die Aufgabenzeilen wird die volle
 // Form gebraucht. Die Zuordnung (heute, überfällig, morgen) liegt in `lib/`.
@@ -90,6 +118,30 @@ async function markEvent(event: EventDto, status: 'COMPLETED' | 'NOT_COMPLETED')
       <!-- Ein Knopf für alles Neue; vorgewählt ist die zuletzt gespeicherte Art. -->
       <NewEntryButton kind="zuletzt" />
     </header>
+
+    <div
+      v-if="incomplete > 0 && !hintDismissed"
+      class="-mt-3 mb-4 flex items-center gap-1 text-sm text-muted-foreground md:hidden"
+      data-testid="completeness-hint"
+    >
+      <RouterLink
+        :to="{ name: 'vervollstaendigen' }"
+        class="flex min-h-11 min-w-0 flex-1 items-center gap-2"
+      >
+        <ListChecks class="size-4 shrink-0" aria-hidden="true" />
+        <span class="truncate">{{ countLabel(incomplete) }}</span>
+        <ChevronRight class="size-4 shrink-0" aria-hidden="true" />
+      </RouterLink>
+      <button
+        type="button"
+        class="flex size-11 shrink-0 items-center justify-center rounded-md hover:bg-accent"
+        aria-label="Bis morgen ausblenden"
+        title="Bis morgen ausblenden"
+        @click="dismissHint"
+      >
+        <X class="size-4" aria-hidden="true" />
+      </button>
+    </div>
 
     <RouterLink
       v-if="(pendingCount.data.value?.open ?? 0) > 0"

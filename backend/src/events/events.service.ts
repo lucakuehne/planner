@@ -12,6 +12,10 @@ import {
   diffFields,
   instanceKeyOf,
   isInstanceKey,
+  missingEventFields,
+  normalizeNotNeeded,
+  sameFields,
+  settleNotNeeded,
   occupiedInterval,
   validateEventTiming,
   type CreateEventRequest,
@@ -82,6 +86,10 @@ export interface EventRow {
   reminder_offsets: number[] | null
   /** Die Sendung, deren Lieferfenster dieser Termin ist — `null` sonst. */
   shipment_id: string | null
+  /** «Kein Ort · nicht mehr fragen» (Vervollständigen). */
+  not_needed: string[] | null
+  /** Ende der Serie (`null`: ohne Ende) — nur bei Ausweichzeilen gelesen. */
+  series_ends_at?: Date | null
 }
 
 export const EVENT_SELECT = `
@@ -97,7 +105,8 @@ export const EVENT_SELECT = `
   -- (ux_shipments_event); eine Sendung im Papierkorb zählt nicht.
   (SELECT sp.id FROM shipments sp
     WHERE sp.event_id = e.id AND sp.deleted_at IS NULL LIMIT 1) AS shipment_id,
-  (SELECT pl.deleted_at IS NOT NULL FROM shops pl WHERE pl.id = e.place_id) AS place_deleted
+  (SELECT pl.deleted_at IS NOT NULL FROM shops pl WHERE pl.id = e.place_id) AS place_deleted,
+  (SELECT rs.ends_at FROM recurrence_series rs WHERE rs.id = e.series_id) AS series_ends_at
 `
 
 export const EVENT_JOINS = `
@@ -448,6 +457,12 @@ export class EventsService {
         descriptionMd: request.descriptionMd ?? null,
         location: request.location ?? null,
         placeId: request.placeId ?? null,
+        // «Kein Ort» nur ohne Ort (Löschregel, E8).
+        notNeeded: settleNotNeeded(
+          request.notNeeded,
+          { PLACE: hasLocation(request.location) },
+          'EVENT',
+        ),
         ...timing,
         travelBeforeMinutes: request.travelBeforeMinutes ?? 0,
         travelAfterMinutes: request.travelAfterMinutes ?? 0,
@@ -571,7 +586,19 @@ export class EventsService {
 
     if (timingRequested) Object.assign(patch, this.resolveTiming(request, event))
 
+    // «Kein Ort» (Vervollständigen, E8): ein Ort löscht die Marke.
+    const notNeededBefore = normalizeNotNeeded(event.notNeeded, 'EVENT')
+    const notNeededAfter = settleNotNeeded(
+      request.notNeeded ?? notNeededBefore,
+      { PLACE: hasLocation(patch.location !== undefined ? patch.location : event.location) },
+      'EVENT',
+    )
+    if (!sameFields(notNeededAfter, notNeededBefore)) patch.notNeeded = notNeededAfter
+
     const changes = ActivityService.diff(event, patch, [...LOGGED_FIELDS])
+    if (patch.notNeeded) {
+      changes.push({ field: 'notNeeded', from: notNeededBefore, to: notNeededAfter })
+    }
 
     {
       const manager = wc.manager
@@ -985,6 +1012,11 @@ export class EventsService {
       descriptionMd: request.descriptionMd ?? null,
       location: request.location ?? null,
       placeId: request.placeId ?? null,
+      notNeeded: settleNotNeeded(
+        request.notNeeded,
+        { PLACE: hasLocation(request.location) },
+        'EVENT',
+      ),
       isAllDay: timing.isAllDay,
       allDayDays: days,
       travelBeforeMinutes: request.travelBeforeMinutes ?? 0,
@@ -1282,6 +1314,21 @@ export function toEventDto(
       row.ends_at.getTime() < now.getTime() &&
       (row.event_status === 'PROVISIONAL' || row.event_status === 'PLANNED'),
 
+    // Vervollständigen (Entwurf Orte, 6.6): dieselbe Regel wie die Zählung.
+    missing: missingEventFields(
+      {
+        endsAt: row.ends_at,
+        isAllDay: row.is_all_day,
+        busy: row.busy,
+        isDeliveryWindow: row.shipment_id !== null && row.shipment_id !== undefined,
+        location: row.location,
+        notNeeded: row.not_needed ?? [],
+        series: row.series_id ? { endsAt: row.series_ends_at ?? null } : null,
+      },
+      now,
+    ),
+    notNeeded: normalizeNotNeeded(row.not_needed, 'EVENT'),
+
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
   }
@@ -1316,4 +1363,9 @@ function signalFieldsOf(event: Event): Record<string, unknown> {
     travelBeforeMinutes: event.travelBeforeMinutes,
     travelAfterMinutes: event.travelAfterMinutes,
   }
+}
+
+/** Hat der Termin einen Ort (nicht leerer Text)? */
+export function hasLocation(location: string | null | undefined): boolean {
+  return (location ?? '').trim() !== ''
 }

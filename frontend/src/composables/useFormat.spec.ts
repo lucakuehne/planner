@@ -66,6 +66,11 @@ describe('formatChangeLine', () => {
     expect(formatChangeLine('places', [], [])).toBe('—')
   })
 
+  it('zeigt «Nicht nötig» mit den Wörtern der Angaben', () => {
+    expect(formatChangeLine('notNeeded', [], ['PLACE'])).toBe('+ Ort')
+    expect(formatChangeLine('notNeeded', ['DURATION', 'PLACE'], ['PLACE'])).toBe('− Dauer')
+  })
+
   it('zeigt Einzelwerte als vorher → nachher', () => {
     expect(formatChangeLine('shopId', 'Coop', null)).toBe('Coop → —')
   })

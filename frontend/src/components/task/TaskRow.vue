@@ -19,7 +19,7 @@ import Button from '@/components/ui/Button.vue'
 import { suggestedActualMinutes } from '@/composables/useCompletion'
 import { completionFactsOf, useCompletionNotices } from '@/composables/useCompletionNotices'
 import { formatDeadline, formatDuration } from '@/composables/useFormat'
-import { livePlacesFirst, placesSummary } from '@/lib/places'
+import { placesInOrder, placesSummary } from '@/lib/places'
 import { MOVE_COMMAND_LABELS, type MoveCommand } from '@/lib/task-order'
 
 /**
@@ -41,6 +41,11 @@ const props = defineProps<{
   reorder?: { commands: MoveCommand[] }
   /** Diese Zeile wird gerade gezogen. */
   dragging?: boolean
+  /**
+   * Der Ort, an dem man gerade ist («Aufgaben hier» im Ladenmodus): Er steht
+   * in der Ortsangabe vorne.
+   */
+  currentPlaceId?: string | null
 }>()
 const emit = defineEmits<{
   edit: [TaskDto]
@@ -137,8 +142,8 @@ const isDone = computed(
 const isBlocked = computed(() => props.task.blockedBy.some((b) => b.statusCategory !== 'DONE'))
 
 /** «Waschstrasse Hinwil +1» (Entwurf Orte, 7.2); Online nur mit Weltkugel. */
-const placeLine = computed(() => placesSummary(props.task.places))
-const firstPlace = computed(() => livePlacesFirst(props.task.places)[0])
+const placeLine = computed(() => placesSummary(props.task.places, props.currentPlaceId))
+const firstPlace = computed(() => placesInOrder(props.task.places, props.currentPlaceId)[0])
 const firstPlaceOnline = computed(() => firstPlace.value?.kind === 'ONLINE')
 /** Ein Online-Ort mit Website (nicht im Papierkorb): ein Tipp auf die Weltkugel öffnet sie. */
 const website = computed(
@@ -277,7 +282,7 @@ async function send(extra: Record<string, unknown>): Promise<void> {
             class="flex min-w-0 items-center gap-1"
             :class="firstPlace?.deleted ? 'line-through opacity-70' : ''"
             :title="
-              task.places
+              placesInOrder(task.places, currentPlaceId)
                 .map((place) => (place.deleted ? `${place.name} (Papierkorb)` : place.name))
                 .join(', ')
             "

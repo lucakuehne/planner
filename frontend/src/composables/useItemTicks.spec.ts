@@ -34,6 +34,8 @@ function item(id: string, overrides: Partial<ProcurementItemDto> = {}): Procurem
     mainShopId: 'coop',
     shops: [],
     shipments: [],
+    missing: [],
+    notNeeded: [],
     createdAt: '2026-11-30T10:00:00.000Z',
     updatedAt: '2026-11-30T10:00:00.000Z',
     ...overrides,

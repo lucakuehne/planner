@@ -233,6 +233,13 @@ export function describeTemplate(template: Pick<TemplateDto, 'entityType' | 'ite
     if (travel > 0) parts.push(`${formatDuration(travel)} Reisezeit`)
     if (payload.status === 'PROVISIONAL') parts.push('provisorisch')
   }
+  // «Nicht nötig» (Vervollständigen): geht beim Anwenden als Wert ohne Feld mit.
+  if (Array.isArray(payload.notNeeded) && payload.notNeeded.length > 0) {
+    const words: Record<string, string> = { DURATION: 'Dauer', DEADLINE: 'Frist', PLACE: 'Ort' }
+    parts.push(
+      `Nicht nötig: ${(payload.notNeeded as unknown[]).map((field) => words[String(field)] ?? String(field)).join(', ')}`,
+    )
+  }
   if (TAGS_ENABLED && Array.isArray(payload.tagIds) && payload.tagIds.length > 0) {
     parts.push(payload.tagIds.length === 1 ? '1 Tag' : `${payload.tagIds.length} Tags`)
   }

@@ -2,6 +2,9 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import {
   diffFields,
   nextWalkRank,
+  normalizeNotNeeded,
+  sameFields,
+  settleNotNeeded,
   type AcquireItemRequest,
   type CreateProcurementItemRequest,
   type ItemShopInput,
@@ -223,6 +226,7 @@ export class ItemsService {
       // Leer oder fehlend: die bisherigen Läden samt Preis, Link und Rang
       // bleiben («samt Laden wieder auf die Liste»).
       if (shops.length > 0) await this.replaceShops(manager, previous, shops)
+      await this.settleMarks(manager, previous.id, request.notNeeded ?? previous.notNeeded)
       await this.changeFeed.record(ctx, wc, {
         entityType: 'PROCUREMENT_ITEM',
         entityId: previous.id,
@@ -241,6 +245,12 @@ export class ItemsService {
         note: request.note ?? null,
         neededBy: request.neededBy ?? null,
         acquiredAt: null,
+        // «Kein bestimmter Ort» nur ohne Orte (Löschregel, E8).
+        notNeeded: settleNotNeeded(
+          request.notNeeded,
+          { PLACE: shops.length > 0 },
+          'PROCUREMENT_ITEM',
+        ),
       }),
     )
     if (shops.length > 0) await this.replaceShops(manager, item, shops)
@@ -299,9 +309,13 @@ export class ItemsService {
         }
       }
 
+      // «Kein bestimmter Ort» (Vervollständigen): nach dem Schreiben der Orte.
+      const marks = await this.settleMarks(manager, item.id, request.notNeeded ?? item.notNeeded)
+      if (marks) changes.push({ field: 'notNeeded', from: marks.from, to: marks.to })
+
       if (Object.keys(patch).length > 0) {
         await manager.getRepository(ProcurementItem).update({ id: item.id }, patch)
-      } else if (request.shops !== undefined) {
+      } else if (request.shops !== undefined || marks) {
         // Nur die Läden geändert: der Artikel gilt trotzdem als geändert.
         await manager.query(`UPDATE procurement_items SET updated_at = now() WHERE id = $1`, [
           item.id,
@@ -561,6 +575,33 @@ export class ItemsService {
     if (limited.length > 0) {
       await repo.insert(limited.map((row, position) => repo.create({ ...row, position })))
     }
+  }
+
+  /**
+   * Setzt die Ignoriert-Marken nach der Löschregel (E8): «Kein bestimmter
+   * Ort» nur, solange der Artikel keinen Ort hat (auch keinen im
+   * Papierkorb). Liefert die Änderung oder `null`.
+   */
+  private async settleMarks(
+    db: Db,
+    itemId: string,
+    wanted: readonly string[],
+  ): Promise<{ from: string[]; to: string[] } | null> {
+    const [row] = await db.query<Array<{ not_needed: string[]; has_place: boolean }>>(
+      `SELECT not_needed,
+              EXISTS (SELECT 1 FROM procurement_item_shops ps WHERE ps.item_id = pi.id) AS has_place
+         FROM procurement_items pi WHERE pi.id = $1`,
+      [itemId],
+    )
+    if (!row) return null
+    const from = normalizeNotNeeded(row.not_needed, 'PROCUREMENT_ITEM')
+    const to = settleNotNeeded(wanted, { PLACE: row.has_place }, 'PROCUREMENT_ITEM')
+    if (sameFields(from, to)) return null
+    await db.query(`UPDATE procurement_items SET not_needed = $2::text[] WHERE id = $1`, [
+      itemId,
+      to,
+    ])
+    return { from, to }
   }
 
   private async shopNamesOf(db: Db, itemId: string): Promise<string[]> {

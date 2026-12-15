@@ -9,6 +9,7 @@ import {
   Unique,
   VersionColumn,
 } from 'typeorm'
+import type { CompletenessField } from '@planner/shared'
 import { BaseEntity, SoftDeletableEntity } from '../database/base.entity'
 import { RecurrenceSeries } from '../recurrence/recurrence-series.entity'
 import { Status } from '../status-sets/status.entity'
@@ -137,6 +138,13 @@ export class Task extends SoftDeletableEntity {
    */
   @Column({ type: 'uuid', nullable: true })
   shopId: string | null
+
+  /**
+   * «Ignorieren» (Vervollständigen, Entwurf Orte 5.4): Angaben, die diese
+   * Aufgabe nicht braucht. CHECK in der Migration `1788670000000-NotNeeded`.
+   */
+  @Column({ type: 'text', array: true, default: () => "'{}'" })
+  notNeeded: CompletenessField[]
 
   @Column({ type: 'numeric', precision: 20, scale: 10 })
   sortOrder: string

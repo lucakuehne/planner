@@ -3,6 +3,7 @@ import { AUTOMATION_ENTITY_TYPES } from '../automation/fields.js'
 import { eventWritableFields } from './events.js'
 import { nameSchema } from './catalog.js'
 import { MAX_TASK_PLACES, taskWritableFields } from './tasks.js'
+import { placeNotNeededSchema, taskNotNeededSchema } from './completeness.js'
 
 /**
  * Vorlagen: Feld-Vorbefüllung **eines** Objekts.
@@ -45,6 +46,8 @@ export const taskTemplatePayloadSchema = z
   .extend({
     /** Mögliche Orte («Auto waschen» mit beiden Waschstrassen; Entwurf Orte, 8). */
     placeIds: z.array(z.string()).max(MAX_TASK_PLACES).optional(),
+    /** «Nicht nötig» (Vervollständigen): «Coiffeur anrufen» braucht keinen Ort (Entwurf Orte, 8). */
+    notNeeded: taskNotNeededSchema.optional(),
   })
 
 /** Was eine Termin-Vorlage vorbefüllen darf. Ohne feste Zeiten: die setzt, wer den Termin anlegt. */
@@ -61,6 +64,8 @@ export const eventTemplatePayloadSchema = z
   .extend({
     /** Der Ort aus der Ortsliste; `location` trägt seinen Namen (Entwurf Orte, 8). */
     placeId: z.string().nullable().optional(),
+    /** «Kein Ort» (Vervollständigen). */
+    notNeeded: placeNotNeededSchema.optional(),
     /** Nur die Zustände vor dem Termin — ein Ausgang steht noch nicht fest. */
     status: z.enum(['PROVISIONAL', 'PLANNED']).optional(),
     /**
