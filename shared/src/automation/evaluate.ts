@@ -58,7 +58,7 @@ function evaluateLeaf(
   }
 
   // Ein leeres Feld erfüllt keinen inhaltlichen Vergleich. Sonst gälte
-  // „Priorität ist nicht HOCH" auch für eine Aufgabe ohne Priorität — und das
+  // „Ort ist nicht Coop" auch für einen Termin ohne Ort — und das
   // meint niemand, der die Regel schreibt.
   if (isEmpty(actual)) return false
 

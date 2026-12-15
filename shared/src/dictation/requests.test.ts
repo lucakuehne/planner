@@ -25,7 +25,6 @@ function task(extra: Partial<DictationTaskDraft> = {}): DictationTaskDraft {
     fromDate: null,
     dueDate: '2026-12-04',
     estimatedMinutes: null,
-    priority: 'NONE',
     tagIds: [],
     ...extra,
   }
@@ -96,7 +95,6 @@ describe('Aufgabe', () => {
     expect(request).toEqual({
       title: 'Steuererklärung abschicken',
       descriptionMd: null,
-      priority: 'NONE',
       earliestStartAt: null,
       latestEndAt: '2026-12-03T23:00:00.000Z',
       estimatedDurationMinutes: null,
@@ -122,14 +120,11 @@ describe('Aufgabe', () => {
     expect(request.latestEndAt).toBe(request.earliestStartAt)
   })
 
-  it('Beschreibung, Priorität, Dauer und Tags', () => {
+  it('Beschreibung, Dauer und Tags, keine Priorität', () => {
     expect(
-      requestOf(
-        task({ description: 'um 07:00', priority: 'URGENT', estimatedMinutes: 30, tagIds: ['t'] }),
-      ),
+      requestOf(task({ description: 'um 07:00', estimatedMinutes: 30, tagIds: ['t'] })),
     ).toMatchObject({
       descriptionMd: 'um 07:00',
-      priority: 'URGENT',
       estimatedDurationMinutes: 30,
       tagIds: ['t'],
     })

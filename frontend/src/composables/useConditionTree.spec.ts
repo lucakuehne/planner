@@ -76,9 +76,9 @@ describe('Bedingungsbaum im Editor', () => {
   })
 
   it('passt den Wert an, wenn der Operator eine Liste oder Tage verlangt', () => {
-    const prio = changeLeaf('TASK', blatt, { field: 'priority' })
-    expect(prio.operator).toBe('eq')
-    expect(changeLeaf('TASK', prio, { operator: 'in' }).value).toEqual([])
+    const kategorie = changeLeaf('TASK', blatt, { field: 'statusCategory' })
+    expect(kategorie.operator).toBe('eq')
+    expect(changeLeaf('TASK', kategorie, { operator: 'in' }).value).toEqual([])
 
     const frist = changeLeaf('TASK', blatt, { field: 'latestEndAt' })
     expect(changeLeaf('TASK', frist, { operator: 'in_less_than' }).value).toBe(3)
@@ -93,13 +93,13 @@ describe('Bedingungsbaum im Editor', () => {
     expect(validateConditionTree(leaf, 'TASK')).toEqual([])
   })
 
-  // „Titel ist Coiffeur" → „Priorität …": der Text bliebe sonst stehen, und
-  // „Priorität ist nicht Coiffeur" träfe auf jede Aufgabe zu.
+  // „Titel ist Coiffeur" → „Status-Kategorie …": der Text bliebe sonst stehen,
+  // und „Status-Kategorie ist nicht Coiffeur" träfe auf jede Aufgabe zu.
   it('beginnt den Wert beim Feldwechsel neu, auch wenn der Operator bleibt', () => {
     const titel = changeLeaf('TASK', blatt, { field: 'title', operator: 'eq', value: 'Coiffeur' })
-    const prio = changeLeaf('TASK', titel, { field: 'priority' })
-    expect(prio.value).not.toBe('Coiffeur')
-    expect(validateConditionTree(prio, 'TASK')).toEqual([])
+    const kategorie = changeLeaf('TASK', titel, { field: 'statusCategory' })
+    expect(kategorie.value).not.toBe('Coiffeur')
+    expect(validateConditionTree(kategorie, 'TASK')).toEqual([])
 
     const frist = changeLeaf('TASK', titel, { field: 'latestEndAt' })
     expect(frist.value).not.toBe('Coiffeur')

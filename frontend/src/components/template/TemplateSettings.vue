@@ -15,7 +15,7 @@ import Alert from '@/components/ui/Alert.vue'
 import Button from '@/components/ui/Button.vue'
 import Card from '@/components/ui/Card.vue'
 import Input from '@/components/ui/Input.vue'
-import { EVENT_STATUS_LABELS, PRIORITY_LABELS } from '@/composables/useFormat'
+import { EVENT_STATUS_LABELS } from '@/composables/useFormat'
 import { useModalFocus } from '@/composables/useModalFocus'
 import {
   describeTemplate,
@@ -228,17 +228,6 @@ async function remove(id: string): Promise<void> {
               <Input id="templateTitle" v-model="draft.task.title" />
             </FormField>
             <div class="grid gap-4 sm:grid-cols-2">
-              <FormField id="templatePriority" label="Priorität">
-                <select
-                  id="templatePriority"
-                  v-model="draft.task.priority"
-                  class="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                >
-                  <option v-for="(label, value) in PRIORITY_LABELS" :key="value" :value="value">
-                    {{ label }}
-                  </option>
-                </select>
-              </FormField>
               <FormField id="templateDuration" label="Voraussichtliche Dauer (Minuten)">
                 <Input
                   id="templateDuration"

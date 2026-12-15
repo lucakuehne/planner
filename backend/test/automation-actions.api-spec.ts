@@ -229,7 +229,11 @@ describe('Aufgabe anlegen', () => {
     const vorlage = await luca.client.post('/templates', {
       name: 'Nachbereitung',
       entityType: 'TASK',
-      payload: { title: 'Aus der Vorlage', priority: 'HIGH', estimatedDurationMinutes: 30 },
+      payload: {
+        title: 'Aus der Vorlage',
+        descriptionMd: 'Vorlagentext',
+        estimatedDurationMinutes: 30,
+      },
     })
     await regel({
       triggerConfig: { type: 'TASK_COMPLETED' },
@@ -252,7 +256,7 @@ describe('Aufgabe anlegen', () => {
     expect(list.body.items).toContainEqual(
       expect.objectContaining({
         title: 'Aus der Vorlage',
-        priority: 'HIGH',
+        descriptionMd: 'Vorlagentext',
         estimatedDurationMinutes: 90,
       }),
     )
@@ -292,17 +296,17 @@ describe('Felder ändern und kommentieren', () => {
           config: {
             type: 'UPDATE_FIELDS',
             target: 'TRIGGER',
-            fields: { priority: wert('URGENT'), latestEndAt: ausdruck('today + 1w') },
+            fields: { descriptionMd: wert('Dringend'), latestEndAt: ausdruck('today + 1w') },
           },
         },
       ],
     })
-    const task = await aufgabe({ title: 'Alt', priority: 'LOW' })
+    const task = await aufgabe({ title: 'Alt', descriptionMd: 'alt' })
     await luca.client.patch(`/tasks/${task.id}`, { title: 'Dringend: Steuern' })
     await abarbeiten()
 
     const nachher = await aufgabeHolen(task.id)
-    expect(nachher.priority).toBe('URGENT')
+    expect(nachher.descriptionMd).toBe('Dringend')
     expect(nachher.latestEndAt).not.toBeNull()
 
     const [run] = await laeufe(rule.id)
@@ -313,8 +317,9 @@ describe('Felder ändern und kommentieren', () => {
       [run!.id],
     )
     expect(changes).toEqual([
-      { field: 'priority', before: 'LOW', after: 'URGENT' },
+      // jsonb ordnet die Schlüssel selbst (kürzere zuerst), nicht in Eingabereihenfolge.
       { field: 'latestEndAt', before: null, after: nachher.latestEndAt },
+      { field: 'descriptionMd', before: 'alt', after: 'Dringend' },
     ])
 
     const log = await harness.dataSource.query<
@@ -339,7 +344,7 @@ describe('Felder ändern und kommentieren', () => {
           config: {
             type: 'UPDATE_FIELDS',
             target: 'PARENT_TASK',
-            fields: { priority: wert('HIGH') },
+            fields: { estimatedDurationMinutes: wert(60) },
           },
         },
         {
@@ -352,7 +357,7 @@ describe('Felder ändern und kommentieren', () => {
     await luca.client.post(`/tasks/${sub.id}/complete`, {})
     await abarbeiten()
 
-    expect((await aufgabeHolen(parent.id)).priority).toBe('HIGH')
+    expect((await aufgabeHolen(parent.id)).estimatedDurationMinutes).toBe(60)
     const comments = await luca.client.get(`/tasks/${parent.id}/comments`)
     expect(comments.body).toEqual([
       expect.objectContaining({ bodyMd: 'Ein Teil ist erledigt.', authorDisplayName: 'Luca' }),
@@ -371,7 +376,11 @@ describe('Felder ändern und kommentieren', () => {
       actions: [
         { config: { type: 'ADD_COMMENT', target: 'TRIGGER', bodyMd: 'eins' } },
         {
-          config: { type: 'UPDATE_FIELDS', target: 'TRIGGER', fields: { priority: wert('HIGH') } },
+          config: {
+            type: 'UPDATE_FIELDS',
+            target: 'TRIGGER',
+            fields: { estimatedDurationMinutes: wert(60) },
+          },
         },
         {
           config: {
@@ -391,7 +400,7 @@ describe('Felder ändern und kommentieren', () => {
         { config: { type: 'ADD_COMMENT', target: 'TRIGGER', bodyMd: 'von der heilen Regel' } },
       ],
     })
-    const task = await aufgabe({ title: 'Alt', priority: 'LOW' })
+    const task = await aufgabe({ title: 'Alt', estimatedDurationMinutes: 15 })
     await luca.client.patch(`/tasks/${task.id}`, { title: 'Neu' })
     await abarbeiten()
 
@@ -400,7 +409,7 @@ describe('Felder ändern und kommentieren', () => {
     // Die Meldung der Fachprüfung, nicht die einer Datenbankbedingung.
     expect(fehlschlag!.error_message).not.toMatch(/violates|constraint/i)
 
-    expect((await aufgabeHolen(task.id)).priority).toBe('LOW')
+    expect((await aufgabeHolen(task.id)).estimatedDurationMinutes).toBe(15)
     const comments = await luca.client.get(`/tasks/${task.id}/comments`)
     expect((comments.body as Array<{ bodyMd: string }>).map((c) => c.bodyMd)).toEqual([
       'von der heilen Regel',
@@ -423,17 +432,19 @@ describe('Kaskaden', () => {
       triggerConfig: { type: 'FIELD_CHANGED', fields: ['title'] },
       actions: [
         {
-          config: { type: 'UPDATE_FIELDS', target: 'TRIGGER', fields: { priority: wert('HIGH') } },
+          config: {
+            type: 'UPDATE_FIELDS',
+            target: 'TRIGGER',
+            fields: { estimatedDurationMinutes: wert(60) },
+          },
         },
       ],
     })
     const zweite = await regel({
       name: 'Zweite',
       reactToAutomation: true,
-      triggerConfig: { type: 'FIELD_CHANGED', fields: ['priority'] },
-      actions: [
-        { config: { type: 'ADD_COMMENT', target: 'TRIGGER', bodyMd: 'Priorität geändert' } },
-      ],
+      triggerConfig: { type: 'FIELD_CHANGED', fields: ['estimatedDurationMinutes'] },
+      actions: [{ config: { type: 'ADD_COMMENT', target: 'TRIGGER', bodyMd: 'Dauer geändert' } }],
     })
     const task = await aufgabe({ title: 'Alt' })
     await luca.client.patch(`/tasks/${task.id}`, { title: 'Neu' })
@@ -447,8 +458,8 @@ describe('Kaskaden', () => {
 
   it('stoppt eine Kette bei Tiefe 3', async () => {
     const kette = [
-      { fields: ['title'], set: { priority: wert('HIGH') } },
-      { fields: ['priority'], set: { estimatedDurationMinutes: wert(45) } },
+      { fields: ['title'], set: { latestStartAt: ausdruck('today + 3d') } },
+      { fields: ['latestStartAt'], set: { estimatedDurationMinutes: wert(45) } },
       { fields: ['estimatedDurationMinutes'], set: { descriptionMd: wert('automatisch') } },
       { fields: ['descriptionMd'], set: { latestEndAt: ausdruck('today + 1w') } },
     ]
@@ -482,7 +493,7 @@ describe('Kaskaden', () => {
     const hin = await regel({
       name: 'Hin',
       reactToAutomation: true,
-      triggerConfig: { type: 'FIELD_CHANGED', fields: ['priority'] },
+      triggerConfig: { type: 'FIELD_CHANGED', fields: ['descriptionMd'] },
       actions: [
         {
           config: {
@@ -502,13 +513,13 @@ describe('Kaskaden', () => {
           config: {
             type: 'UPDATE_FIELDS',
             target: 'TRIGGER',
-            fields: { priority: wert('URGENT') },
+            fields: { descriptionMd: wert('von Her') },
           },
         },
       ],
     })
-    const task = await aufgabe({ title: 'Kreis', priority: 'LOW' })
-    await luca.client.patch(`/tasks/${task.id}`, { priority: 'HIGH' })
+    const task = await aufgabe({ title: 'Kreis', descriptionMd: 'alt' })
+    await luca.client.patch(`/tasks/${task.id}`, { descriptionMd: 'neu' })
     await abarbeiten()
 
     const hinLaeufe = await laeufe(hin.id)

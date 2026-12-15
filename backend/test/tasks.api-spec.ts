@@ -40,7 +40,8 @@ describe('Anlegen', () => {
     const task = await newTask(luca, { title: 'Coiffeur anrufen' })
     expect(task.statusCategory).toBe('OPEN')
     expect(task.statusId).toBe(status.OPEN!.id)
-    expect(task.priority).toBe('NONE')
+    // Die Priorität gibt es nicht mehr; die eigene Reihenfolge ersetzt sie.
+    expect(task).not.toHaveProperty('priority')
     // Ohne Tag keine Farbe — die Oberflaeche zeigt dann die neutrale.
     expect(task.color).toBeNull()
     expect(task).not.toHaveProperty('projectId')
@@ -580,18 +581,25 @@ describe('Filter und Suche', () => {
     ])
   })
 
-  it('sortiert nach Prioritaet von dringend nach ohne', async () => {
-    await newTask(luca, { title: 'Ohne' })
-    await newTask(luca, { title: 'Dringend', priority: 'URGENT' })
-    await newTask(luca, { title: 'Mittel', priority: 'MEDIUM' })
+  // Alte Adressen mit «Nach Priorität» zeigen die eigene Reihenfolge; eine
+  // mitgeschickte Priorität (altes Gerät) wird still verworfen.
+  it('liest die alte Sortierung nach Priorität als eigene Reihenfolge', async () => {
+    await newTask(luca, { title: 'Erste' })
+    await newTask(luca, { title: 'Zweite', priority: 'URGENT' })
+    await newTask(luca, { title: 'Dritte', priority: 'MEDIUM' })
 
-    const filter = encodeURIComponent(JSON.stringify({ sort: 'priority' }))
+    const filter = encodeURIComponent(JSON.stringify({ sort: 'priority', priorities: ['HIGH'] }))
     const response = await luca.client.get(`/tasks?filter=${filter}`)
     expect(response.body.items.map((t: { title: string }) => t.title)).toEqual([
-      'Dringend',
-      'Mittel',
-      'Ohne',
+      'Erste',
+      'Zweite',
+      'Dritte',
     ])
+    const [row] = await harness.dataSource.query<Array<{ priority: string }>>(
+      'SELECT priority FROM tasks WHERE title = $1',
+      ['Zweite'],
+    )
+    expect(row!.priority).toBe('NONE')
   })
 
   it('markiert ueberfaellige Aufgaben und filtert danach', async () => {
@@ -625,12 +633,11 @@ describe('Filter und Suche', () => {
 
   it('verbindet onlyUndated mit den uebrigen Filtern', async () => {
     const tag = await createTag(luca, { name: 'Telefon' })
-    await newTask(luca, { title: 'Undatiert mit Tag', tagIds: [tag], priority: 'HIGH' })
-    await newTask(luca, { title: 'Undatiert Garage', priority: 'HIGH' })
+    await newTask(luca, { title: 'Undatiert mit Tag', tagIds: [tag], estimatedDurationMinutes: 20 })
+    await newTask(luca, { title: 'Undatiert Garage', estimatedDurationMinutes: 20 })
     await newTask(luca, {
       title: 'Datiert mit Tag',
       tagIds: [tag],
-      priority: 'HIGH',
       latestEndAt: '2026-09-30T00:00:00.000Z',
     })
     await newTask(luca, { title: 'Datiert Garage', earliestStartAt: '2026-09-01T00:00:00.000Z' })
@@ -645,10 +652,6 @@ describe('Filter und Suche', () => {
     }
 
     expect(await titles({ tagIds: [tag] })).toEqual(['Undatiert mit Tag'])
-    expect(await titles({ priorities: ['HIGH'] })).toEqual([
-      'Undatiert Garage',
-      'Undatiert mit Tag',
-    ])
     expect(await titles({ tagIds: [tag], includeCompleted: true })).toEqual([
       'Undatiert erledigt',
       'Undatiert mit Tag',

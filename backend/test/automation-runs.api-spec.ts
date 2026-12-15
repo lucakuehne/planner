@@ -77,7 +77,7 @@ const dreiFelder = {
         type: 'UPDATE_FIELDS',
         target: 'TRIGGER',
         fields: {
-          priority: wert('URGENT'),
+          reminderOffsetMinutes: wert(1440),
           estimatedDurationMinutes: wert(90),
           descriptionMd: wert('von der Regel'),
         },
@@ -89,7 +89,7 @@ const dreiFelder = {
 async function aufgabeMitRegellauf(ruleId: string) {
   const task = await luca.client.post('/tasks', {
     title: 'Alt',
-    priority: 'LOW',
+    reminderOffsetMinutes: 60,
     estimatedDurationMinutes: 30,
   })
   await luca.client.patch(`/tasks/${task.body.id}`, { title: 'Neu' })
@@ -107,17 +107,19 @@ describe('Protokoll', () => {
     expect(run.changes.map((c) => c.field).sort()).toEqual([
       'descriptionMd',
       'estimatedDurationMinutes',
-      'priority',
+      'reminderOffsetMinutes',
     ])
 
     const detail = await luca.client.get(`/automation/runs/${run.id}`)
     expect(
-      (detail.body.changes as Array<{ field: string }>).find((c) => c.field === 'priority'),
+      (detail.body.changes as Array<{ field: string }>).find(
+        (c) => c.field === 'reminderOffsetMinutes',
+      ),
     ).toMatchObject({
       op: 'UPDATE',
       entityTitle: 'Neu',
-      before: 'LOW',
-      after: 'URGENT',
+      before: 60,
+      after: 1440,
     })
   })
 
@@ -167,22 +169,22 @@ describe('Rückgängig', () => {
   it('nimmt drei Feldänderungen einzeln und dann den Rest zurück', async () => {
     const rule = await regel(dreiFelder)
     const { taskId, run } = await aufgabeMitRegellauf(rule.id)
-    const prioritaet = run.changes.find((c) => c.field === 'priority')!
+    const erinnerung = run.changes.find((c) => c.field === 'reminderOffsetMinutes')!
 
     const einzeln = await luca.client.post(`/automation/runs/${run.id}/undo`, {
-      changeIds: [prioritaet.id],
+      changeIds: [erinnerung.id],
     })
     expect(einzeln.status, JSON.stringify(einzeln.body)).toBe(200)
     expect(einzeln.body).toMatchObject({ status: 'UNDONE', revertedFieldCount: 1 })
     let task = (await luca.client.get(`/tasks/${taskId}`)).body
-    expect(task).toMatchObject({ priority: 'LOW', estimatedDurationMinutes: 90 })
+    expect(task).toMatchObject({ reminderOffsetMinutes: 60, estimatedDurationMinutes: 90 })
     expect((await lauf(rule.id)).undoneAt).toBeNull()
 
     const rest = await luca.client.post(`/automation/runs/${run.id}/undo`, {})
     expect(rest.body).toMatchObject({ status: 'UNDONE', revertedFieldCount: 2 })
     task = (await luca.client.get(`/tasks/${taskId}`)).body
     expect(task).toMatchObject({
-      priority: 'LOW',
+      reminderOffsetMinutes: 60,
       estimatedDurationMinutes: 30,
       descriptionMd: null,
     })
@@ -206,13 +208,13 @@ describe('Rückgängig', () => {
   it('meldet ein von Hand geändertes Feld als Konflikt — force setzt trotzdem zurück', async () => {
     const rule = await regel(dreiFelder)
     const { taskId, run } = await aufgabeMitRegellauf(rule.id)
-    await luca.client.patch(`/tasks/${taskId}`, { priority: 'HIGH' })
+    await luca.client.patch(`/tasks/${taskId}`, { reminderOffsetMinutes: 120 })
 
     const konflikt = await luca.client.post(`/automation/runs/${run.id}/undo`, {})
     expect(konflikt.status).toBe(409)
     expect(konflikt.body.status).toBe('CONFLICT')
     expect(konflikt.body.conflicts).toEqual([
-      expect.objectContaining({ field: 'priority', expected: 'URGENT', current: 'HIGH' }),
+      expect.objectContaining({ field: 'reminderOffsetMinutes', expected: 1440, current: 120 }),
     ])
     // Nichts wurde angefasst.
     expect((await luca.client.get(`/tasks/${taskId}`)).body.estimatedDurationMinutes).toBe(90)
@@ -220,7 +222,7 @@ describe('Rückgängig', () => {
     const trotzdem = await luca.client.post(`/automation/runs/${run.id}/undo`, { force: true })
     expect(trotzdem.status).toBe(200)
     expect((await luca.client.get(`/tasks/${taskId}`)).body).toMatchObject({
-      priority: 'LOW',
+      reminderOffsetMinutes: 60,
       estimatedDurationMinutes: 30,
     })
   })
@@ -263,7 +265,11 @@ describe('Rückgängig', () => {
       actions: [
         { config: { type: 'NOTIFY', message: 'Titel geändert' } },
         {
-          config: { type: 'UPDATE_FIELDS', target: 'TRIGGER', fields: { priority: wert('HIGH') } },
+          config: {
+            type: 'UPDATE_FIELDS',
+            target: 'TRIGGER',
+            fields: { estimatedDurationMinutes: wert(60) },
+          },
         },
       ],
     })
@@ -284,15 +290,19 @@ describe('Rückgängig', () => {
       name: 'Erste',
       actions: [
         {
-          config: { type: 'UPDATE_FIELDS', target: 'TRIGGER', fields: { priority: wert('HIGH') } },
+          config: {
+            type: 'UPDATE_FIELDS',
+            target: 'TRIGGER',
+            fields: { estimatedDurationMinutes: wert(60) },
+          },
         },
       ],
     })
     await regel({
       name: 'Zweite',
       reactToAutomation: true,
-      triggerConfig: { type: 'FIELD_CHANGED', fields: ['priority'] },
-      actions: [{ config: { type: 'NOTIFY', message: 'Priorität' } }],
+      triggerConfig: { type: 'FIELD_CHANGED', fields: ['estimatedDurationMinutes'] },
+      actions: [{ config: { type: 'NOTIFY', message: 'Dauer' } }],
     })
     const task = await luca.client.post('/tasks', { title: 'Alt' })
     await luca.client.patch(`/tasks/${task.body.id}`, { title: 'Neu' })

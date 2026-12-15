@@ -1,5 +1,11 @@
 # Spezifikation: Bestehendes per Diktat ändern; Erfassen ohne Kurzschrift
 
+> **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, R1a):** Aufgaben haben
+> keine Priorität mehr; die eigene Reihenfolge der Aufgabenliste sagt, was wichtiger ist.
+> «Priorität» ist kein änderbares Feld mehr (`change.ts`, `target-snapshot.ts`, Ziele, Karte
+> «Priorität: – → dringend»). Ältere Rückgängig-Angaben mit `priority` werden toleriert: der Wert
+> wird beim Rückgängig übersprungen.
+
 Stand: Montag, 14.12.2026. Nachtrag zu `docs/entwurf-diktat.md` (löst Entscheid 23 ab),
 `docs/spec-diktat.md`, `docs/spec-diktat-geraete-stufe2.md`, `docs/spec-diktat-stimme.md` und
 `docs/spec-erfassen.md` (löst Abschnitt 6 «Kurzschrift und Mehr Felder» ab). Umgesetzt am

@@ -1,5 +1,9 @@
 # Diktat-Erfassung — Entwurf
 
+> **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, R1a):** Aufgaben haben
+> keine Priorität mehr; die eigene Reihenfolge der Aufgabenliste sagt, was wichtiger ist.
+> Im Diktat gibt es das Feld `priority` nicht mehr (Feldliste «Aufgabe» ohne Priorität).
+
 > **Hinweis (14.12.2026):** Bestehendes per Diktat ändern, siehe `docs/spec-diktat-aendern.md`;
 > Entscheid 23 ist abgelöst (Entscheid 27). Die Kurzschrift gibt es nicht mehr: Aufgabe, Besorgung
 > und Sendung zeigen im Erfassen immer das volle Formular, das Erfassungsfeld der Einkaufsliste

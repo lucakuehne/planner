@@ -164,10 +164,12 @@ describe('Beispiele des Entwurfs (Messreihe)', () => {
     expect(marks(geburtstag)).toEqual([])
   })
 
+  // «dringend» ist kein Feld mehr (eigene Reihenfolge statt Priorität).
   it('relative Fristen, dringend', () => {
     const [bericht, miete] = drafts('d10-relative-fristen')
     expect(task(bericht).dueDate).toBe('2026-12-16')
-    expect(task(miete)).toMatchObject({ dueDate: '2026-12-31', priority: 'URGENT' })
+    expect(task(miete)).toMatchObject({ dueDate: '2026-12-31' })
+    expect('priority' in task(miete)).toBe(false)
   })
 
   it('unklar: Karte ohne Art, rot «Art wählen», gelb «Art unsicher»', () => {
@@ -222,7 +224,6 @@ describe('Beispiele des Entwurfs (Messreihe)', () => {
     expect(task(fenster)).toMatchObject({
       fromDate: '2026-12-05',
       dueDate: '2026-12-06',
-      priority: 'HIGH',
     })
   })
 
@@ -448,14 +449,13 @@ describe('Termine', () => {
     expect(marks(d)).toContain('allDay UNSURE ALL_DAY_WITH_TIME')
   })
 
-  it('Notiz wird Beschreibung, Priorität wird übergangen', () => {
+  it('Notiz wird Beschreibung', () => {
     const d = event(
       one(
         modelEntry({
           kind: 'EVENT',
           title: 'Fest',
           note: 'Salat mitnehmen',
-          priority: 'HIGH',
           allDay: true,
           date: said('2026-12-05', 'WEEKDAY', { weekday: 6 }),
         }),

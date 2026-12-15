@@ -38,7 +38,6 @@ const STEUERN = modelEntry({
   fragment: 'bis Freitag die Steuererklärung abschicken',
   dueDate: said('2026-12-04', 'WEEKDAY', { weekday: 5 }),
   durationMinutes: 90,
-  priority: 'HIGH',
   note: 'Belege beilegen',
   tags: ['Arbeit'],
 })
@@ -122,7 +121,7 @@ describe('convertDraft: Termin', () => {
 })
 
 describe('convertDraft: Aufgabe', () => {
-  it('→ Termin: Tag, Zeiten leer und rot, Dauer und Priorität als Zeilen', () => {
+  it('→ Termin: Tag, Zeiten leer und rot, Dauer als Zeile', () => {
     const d = convert(STEUERN, 'EVENT') as DictationEventDraft
     expect(d).toMatchObject({
       date: '2026-12-04',
@@ -130,7 +129,7 @@ describe('convertDraft: Aufgabe', () => {
       allDay: false,
       startTime: null,
       endTime: null,
-      description: 'Belege beilegen\nGeschätzte Dauer: 1 h 30 min\nPriorität: Hoch',
+      description: 'Belege beilegen\nGeschätzte Dauer: 1 h 30 min',
       tagIds: ['tag-arbeit'],
     })
     expect(marks(d)).toEqual(['startTime INVALID START_MISSING', 'endTime INVALID END_MISSING'])
@@ -146,11 +145,11 @@ describe('convertDraft: Aufgabe', () => {
     expect(convert(fenster, 'EVENT')).toMatchObject({ date: '2026-12-05', endDate: '2026-12-06' })
   })
 
-  it('→ Besorgen: Frist wird «bis», Beschreibung, Dauer, Priorität in die Notiz', () => {
+  it('→ Besorgen: Frist wird «bis», Beschreibung und Dauer in die Notiz', () => {
     expect(convert(STEUERN, 'ITEM')).toMatchObject({
       title: 'Steuererklärung abschicken',
       neededBy: '2026-12-04',
-      note: 'Belege beilegen\nGeschätzte Dauer: 1 h 30 min\nPriorität: Hoch',
+      note: 'Belege beilegen\nGeschätzte Dauer: 1 h 30 min',
     })
   })
 
@@ -160,8 +159,8 @@ describe('convertDraft: Aufgabe', () => {
       shipmentType: 'READY',
       pickupUntil: '2026-12-04',
       expectedOn: null,
-      // Dauer und Priorität kennt die Sendung nicht: als Zeilen in die Notiz.
-      note: 'Belege beilegen\nGeschätzte Dauer: 1 h 30 min\nPriorität: Hoch',
+      // Die Dauer kennt die Sendung nicht: als Zeile in die Notiz.
+      note: 'Belege beilegen\nGeschätzte Dauer: 1 h 30 min',
       planTask: true,
     })
     expect(marks(withDue)).toEqual(['shipmentType UNSURE SHIPMENT_TYPE_UNSURE'])

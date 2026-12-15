@@ -9,7 +9,6 @@ describe('Schnappschüsse «vorher»', () => {
         earliestStartAt: new Date('2026-12-02T23:00:00Z'),
         latestEndAt: new Date('2026-12-04T23:00:00Z'),
         estimatedMinutes: null,
-        priority: 'NONE',
         statusCategory: 'OPEN',
       }),
     ).toMatchObject({ fromDate: '2026-12-03', dueDate: '2026-12-04' })

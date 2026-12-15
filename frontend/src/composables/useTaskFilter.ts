@@ -1,7 +1,8 @@
-import type { TagDto, TaskFilter } from '@planner/shared'
+import type { TagDto, TaskFilter, TaskSort } from '@planner/shared'
 import { computed, type ComputedRef, type WritableComputedRef } from 'vue'
 import { useTags } from '@/api/queries'
 import { TAGS_ENABLED } from '@/lib/features'
+import { normalizeTaskSort } from '@/lib/task-order'
 import { useQueryState } from './useQueryState'
 
 /**
@@ -26,7 +27,8 @@ export interface TaskFilterState {
   query: WritableComputedRef<string>
   tagId: WritableComputedRef<string>
   includeCompleted: WritableComputedRef<boolean>
-  sort: WritableComputedRef<NonNullable<TaskFilter['sort']>>
+  /** Standard ist die eigene Reihenfolge (`manual`); sie steht nicht in der Adresse. */
+  sort: WritableComputedRef<TaskSort>
   /** Liste nach dem ersten Tag gruppieren (`?gruppe=tag`). */
   groupByTag: WritableComputedRef<boolean>
   /** Der fertige Filter für `useTasks`. */
@@ -43,10 +45,18 @@ export function useTaskFilter(): TaskFilterState {
   const query = param('q', '')
   const tagId = param('tag', '')
   const includeCompleted = flag('erledigt')
-  const sort = param<NonNullable<TaskFilter['sort']>>('sort', 'dueDate')
+  // Eigene Reihenfolge ist Standard (`docs/entwurf-orte-reihenfolge-nachfragen.md`,
+  // E7). «priority» aus alten Adressen und Unbekanntes lesen sich als sie.
+  const rawSort = param<string>('sort', 'manual')
+  const sort = computed({
+    get: () => normalizeTaskSort(rawSort.value),
+    set: (value: TaskSort) => {
+      rawSort.value = value
+    },
+  }) as WritableComputedRef<TaskSort>
 
   // Die Gruppierung trägt einen sprechenden Wert statt einer 1 — die Adresse
-  // soll lesbar bleiben, wenn später nach Status oder Priorität gruppiert
+  // soll lesbar bleiben, wenn später nach Status oder Ort gruppiert
   // werden kann.
   const groupByTag = computed({
     get: () => current('gruppe') === 'tag',

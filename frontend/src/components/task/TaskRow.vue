@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TaskDto } from '@planner/shared'
-import { CalendarClock, ShoppingBasket } from 'lucide-vue-next'
+import { CalendarClock, Ellipsis, GripVertical, ShoppingBasket } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { ApiError } from '@/api/client'
@@ -11,12 +11,8 @@ import { TAGS_ENABLED } from '@/lib/features'
 import Button from '@/components/ui/Button.vue'
 import { suggestedActualMinutes } from '@/composables/useCompletion'
 import { completionFactsOf, useCompletionNotices } from '@/composables/useCompletionNotices'
-import {
-  formatDeadline,
-  formatDuration,
-  PRIORITY_CLASSES,
-  PRIORITY_LABELS,
-} from '@/composables/useFormat'
+import { formatDeadline, formatDuration } from '@/composables/useFormat'
+import { MOVE_COMMAND_LABELS, type MoveCommand } from '@/lib/task-order'
 
 /**
  * Eine Aufgabe in einer Liste.
@@ -26,8 +22,96 @@ import {
  * Unteraufgaben und eine Statussperre aus Abhängigkeiten — beide werden hier
  * beantwortet, nicht in einem eigenen Dialog.
  */
-const props = defineProps<{ task: TaskDto }>()
-const emit = defineEmits<{ edit: [TaskDto] }>()
+const props = defineProps<{
+  task: TaskDto
+  /**
+   * Eigene Reihenfolge (`docs/entwurf-orte-reihenfolge-nachfragen.md`, 7.2):
+   * Griff zum Ziehen (Computer), Halten der Zeile (Handy), Menü ⋯ und
+   * Alt + ↑/↓. Fehlt es, ist die Zeile nicht verschiebbar (andere Sortierung,
+   * nur Lesen, «Aktuell»).
+   */
+  reorder?: { commands: MoveCommand[] }
+  /** Diese Zeile wird gerade gezogen. */
+  dragging?: boolean
+}>()
+const emit = defineEmits<{
+  edit: [TaskDto]
+  /** Aufnehmen: Griff (Maus) oder Halten der Zeile (Finger). */
+  grab: [PointerEvent]
+  move: [MoveCommand]
+}>()
+
+/** Auf dem Handy nimmt Halten der ganzen Zeile sie auf; die Maus nimmt den Griff. */
+function onRowPointerDown(event: PointerEvent): void {
+  if (!props.reorder || event.pointerType === 'mouse') return
+  emit('grab', event)
+}
+
+/** Alt + ↑/↓, solange der Fokus in der Zeile liegt. */
+function onKeydown(event: KeyboardEvent): void {
+  if (!props.reorder || !event.altKey) return
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+  // Im Menü ⋯ öffnet Alt + ↓ die Auswahl, im Feld der Ist-Dauer gehört die
+  // Taste dem Feld — dort wird nicht verschoben.
+  const target = event.target as HTMLElement | null
+  if (target && ['SELECT', 'INPUT', 'TEXTAREA'].includes(target.tagName)) return
+  event.preventDefault()
+  emit('move', event.key === 'ArrowUp' ? 'up' : 'down')
+}
+
+/**
+ * Ob die Auswahl des Menüs ⋯ gerade offen ist (geschätzt). Unter Windows
+ * wechseln ↑/↓ und Buchstaben auf einem **geschlossenen** Auswahlfeld sofort
+ * den Wert und lösen `change` aus — wer nur durchtabbt und ↓ drückt, schöbe
+ * die Aufgabe ungewollt. Geschlossen werden diese Tasten deshalb geschluckt;
+ * geöffnet (Leertaste, F4, Alt + ↓, Klick) wählen sie wie gewohnt.
+ */
+let menuOpen = false
+
+const MENU_STEP_KEYS = new Set([
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+])
+
+function onMenuKeydown(event: KeyboardEvent): void {
+  const opens =
+    event.key === ' ' ||
+    event.key === 'F4' ||
+    (event.altKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp'))
+  if (opens) {
+    menuOpen = !menuOpen
+    return
+  }
+  if (event.key === 'Escape' || event.key === 'Enter' || event.key === 'Tab') {
+    menuOpen = false
+    return
+  }
+  if (menuOpen || event.ctrlKey || event.metaKey) return
+  if (MENU_STEP_KEYS.has(event.key) || event.key.length === 1) event.preventDefault()
+}
+
+/** Ein Klick öffnet die Auswahl; Escape, Auswahl oder Wegklicken schliessen sie. */
+function onMenuPointerDown(): void {
+  menuOpen = true
+}
+
+function onMenuBlur(): void {
+  menuOpen = false
+}
+
+function onMenu(event: Event): void {
+  menuOpen = false
+  const select = event.target as HTMLSelectElement
+  if (select.value) emit('move', select.value as MoveCommand)
+  // Ein Befehlsfeld, keine Anzeige: zurück auf den leeren Eintrag.
+  select.value = ''
+}
 
 const complete = useCompleteTask()
 const reopen = useReopenTask()
@@ -96,8 +180,34 @@ async function send(extra: Record<string, unknown>): Promise<void> {
 </script>
 
 <template>
-  <div class="border-b last:border-b-0">
-    <div class="flex items-start gap-3 px-3 py-2.5">
+  <div
+    class="group border-b last:border-b-0"
+    :class="[
+      dragging ? 'opacity-40' : '',
+      // Nur für den Finger (Halten der Zeile): mit der Maus bleibt der Titel
+      // markierbar, gezogen wird dort nur am Griff.
+      reorder ? '[-webkit-touch-callout:none] pointer-coarse:select-none' : '',
+    ]"
+    :data-task-id="task.id"
+    @pointerdown="onRowPointerDown"
+    @keydown="onKeydown"
+  >
+    <div class="flex items-start gap-3 px-3 py-2.5" :class="reorder ? 'md:pl-1' : ''">
+      <!-- Griff am Computer: erscheint beim Darüberfahren. Nur der Griff nimmt
+           die Maus, damit ein Klick auf die Zeile ein Klick bleibt. Nur bei
+           feinem Zeiger: auf dem Tablet läge er unsichtbar mit
+           `touch-none` am Zeilenrand und schluckte dort das Wischen. -->
+      <button
+        v-if="reorder"
+        type="button"
+        class="-mr-2 mt-0.5 hidden shrink-0 cursor-grab touch-none rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 pointer-fine:md:block"
+        :aria-label="`${task.title} verschieben (Alt + Pfeil hoch oder runter)`"
+        tabindex="-1"
+        @pointerdown.stop="emit('grab', $event)"
+      >
+        <GripVertical class="size-4" aria-hidden="true" />
+      </button>
+
       <button
         type="button"
         class="touch-hit mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors"
@@ -115,17 +225,15 @@ async function send(extra: Record<string, unknown>): Promise<void> {
         <span v-if="isDone" aria-hidden="true" class="text-xs leading-none">✓</span>
       </button>
 
-      <button type="button" class="min-w-0 flex-1 text-left" @click="emit('edit', task)">
+      <button
+        type="button"
+        class="min-w-0 flex-1 text-left"
+        :aria-keyshortcuts="reorder ? 'Alt+ArrowUp Alt+ArrowDown' : undefined"
+        @click="emit('edit', task)"
+      >
         <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <span class="text-sm" :class="isDone ? 'text-muted-foreground line-through' : ''">
             {{ task.title }}
-          </span>
-          <span
-            v-if="task.priority !== 'NONE'"
-            class="text-xs"
-            :class="PRIORITY_CLASSES[task.priority]"
-          >
-            {{ PRIORITY_LABELS[task.priority] }}
           </span>
         </div>
 
@@ -182,6 +290,30 @@ async function send(extra: Record<string, unknown>): Promise<void> {
       >
         <ShoppingBasket class="size-4" aria-hidden="true" />
       </RouterLink>
+
+      <!-- Menü ⋯: der sichere Weg auf dem Handy und ohne Maus. Ein natives
+           Auswahlfeld über dem Symbol — auf dem iPhone die gewohnte Auswahl,
+           für Tastatur und Vorlesesoftware ohne eigenes ARIA. -->
+      <div
+        v-if="reorder && reorder.commands.length"
+        class="relative -my-1 -mr-1 flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground pointer-coarse:size-11 hover:bg-accent hover:text-foreground has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring"
+        @pointerdown.stop
+      >
+        <Ellipsis class="size-4" aria-hidden="true" />
+        <select
+          class="absolute inset-0 cursor-pointer opacity-0"
+          :aria-label="`${task.title} verschieben`"
+          @keydown="onMenuKeydown"
+          @pointerdown="onMenuPointerDown"
+          @blur="onMenuBlur"
+          @change="onMenu"
+        >
+          <option value="">Verschieben …</option>
+          <option v-for="command in reorder.commands" :key="command" :value="command">
+            {{ MOVE_COMMAND_LABELS[command] }}
+          </option>
+        </select>
+      </div>
     </div>
 
     <!-- Rückfrage: Ist-Dauer -->

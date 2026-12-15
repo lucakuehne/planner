@@ -151,7 +151,6 @@ export const MESSREIHE: Record<string, DictationModelEntry[]> = {
       kind: 'TASK',
       title: 'Miete überweisen',
       fragment: 'Ende Monat die Miete überweisen, das ist dringend',
-      priority: 'URGENT',
       dueDate: { value: '2026-12-31', basis: 'MONTH_END', weekday: 0, offset: 0 },
     }),
   ],
@@ -268,7 +267,6 @@ export const MESSREIHE: Record<string, DictationModelEntry[]> = {
       title: 'Fenster putzen',
       fragment: 'am Wochenende die Fenster putzen, das ist wichtig',
       tags: ['Haus'],
-      priority: 'HIGH',
       dueDate: { value: '2026-12-06', basis: 'WEEKEND', weekday: 0, offset: 0 },
       fromDate: { value: '2026-12-05', basis: 'WEEKEND', weekday: 0, offset: 0 },
     }),
@@ -493,7 +491,6 @@ export const MESSREIHE: Record<string, DictationModelEntry[]> = {
       title: 'Präsentation überarbeiten',
       fragment: 'die Präsentation für die Arbeit überarbeiten, das ist wichtig',
       tags: ['Arbeit'],
-      priority: 'HIGH',
     }),
     modelEntry({
       kind: 'EVENT',

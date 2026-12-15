@@ -1,4 +1,4 @@
-import type { DictationTargetSnapshot } from '@planner/shared'
+import { revertRequest, type DictationTargetSnapshot, type TouchedField } from '@planner/shared'
 import { describe, expect, it } from 'vitest'
 import { removeAppendedNote, undoDecision } from './dictation-change.service'
 
@@ -46,7 +46,6 @@ describe('undoDecision', () => {
       fromDate: null,
       dueDate: null,
       estimatedMinutes: null,
-      priority: 'NONE',
       statusCategory: 'DONE',
     }
     expect(
@@ -56,6 +55,28 @@ describe('undoDecision', () => {
         { after: task, touched: ['status'] },
       ),
     ).toBe('UNDO')
+  })
+
+  // Rückgängig-Angaben von vor dem Wegfall der Priorität (bis 24 Stunden alt):
+  // `priority` in `touched` wird übersprungen, der Rest gilt.
+  it('überspringt eine frühere Priorität in den Rückgängig-Angaben', () => {
+    const task: DictationTargetSnapshot = {
+      kind: 'TASK',
+      title: 'Miete zahlen',
+      fromDate: null,
+      dueDate: '2026-12-31',
+      estimatedMinutes: null,
+      statusCategory: 'OPEN',
+    }
+    const legacy = ['priority', 'title'] as unknown as TouchedField[]
+    expect(undoDecision('UPDATE', task, { after: task, touched: legacy })).toBe('UNDO')
+    const action = revertRequest({ ...task, title: 'Miete' }, legacy)
+    expect(action).toEqual({
+      kind: 'TASK',
+      op: 'UPDATE',
+      update: { title: 'Miete' },
+      noteAppend: null,
+    })
   })
 
   it('DELETE: im Papierkorb → zurück; schon da → ALREADY; endgültig weg → GONE', () => {

@@ -213,7 +213,6 @@ export const dueChipSchema = z.object({
   date: z.string(),
   /** Die Farbe des ersten Tags (nach Name) — `null` ohne Tag, dann neutral. */
   color: z.string().nullable(),
-  priority: z.string(),
   statusCategory: z.string(),
   isOverdue: z.boolean(),
   estimatedDurationMinutes: z.number().nullable(),

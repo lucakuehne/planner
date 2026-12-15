@@ -33,7 +33,6 @@ function modelEntry(overrides: Partial<DictationModelEntry> = {}): DictationMode
     unsure: [],
     recognitionFixes: [],
     tags: [],
-    priority: 'NONE',
     note: '',
     recurrence: '',
     dueDate: date,
@@ -80,7 +79,6 @@ function taskDraft(overrides: Partial<DictationTaskDraft> = {}): DictationTaskDr
     fromDate: null,
     dueDate: '2026-12-04',
     estimatedMinutes: null,
-    priority: 'NONE',
     tagIds: [],
     ...overrides,
   }
@@ -486,5 +484,36 @@ describe('Gerätespeicher: Änderungskarten (`docs/spec-diktat-aendern.md`)', ()
     const loaded = parseRecord(JSON.parse(JSON.stringify(record({ cards: [notice as never] }))))
     expect(loaded?.cards).toHaveLength(1)
     expect(loaded?.cards[0]?.modelEntry.changeOp).toBe('NONE')
+  })
+})
+
+describe('Gerätespeicher: Karten von vor dem Wegfall der Priorität', () => {
+  it('eine Karte mit Priorität bleibt erhalten, die Priorität fällt überall weg', () => {
+    const old = card({ entryId: 'alt' }) as unknown as Record<string, unknown>
+    const draft = {
+      ...(old.draft as Record<string, unknown>),
+      priority: 'URGENT',
+      flags: [{ field: 'priority', level: 'UNSURE', code: 'MODEL_UNSURE', detail: null }],
+    }
+    const legacy = {
+      ...old,
+      draft,
+      modelEntry: {
+        ...(old.modelEntry as Record<string, unknown>),
+        priority: 'URGENT',
+        unsure: ['priority'],
+      },
+      previousDrafts: { TASK: draft },
+    }
+    const loaded = parseRecord(JSON.parse(JSON.stringify(record({ cards: [legacy as never] }))))
+    expect(loaded?.cards).toHaveLength(1)
+    const loadedCard = loaded!.cards[0]!
+    expect('priority' in loadedCard.draft).toBe(false)
+    expect('flags' in loadedCard.draft && loadedCard.draft.flags).toEqual([])
+    expect('priority' in loadedCard.modelEntry).toBe(false)
+    expect(loadedCard.modelEntry.unsure).toEqual([])
+    const previous = loadedCard.previousDrafts.TASK!
+    expect('priority' in previous).toBe(false)
+    expect('flags' in previous && previous.flags).toEqual([])
   })
 })

@@ -90,7 +90,6 @@ function modelEntry(overrides: Partial<DictationModelEntry> = {}): DictationMode
     unsure: [],
     recognitionFixes: [],
     tags: [],
-    priority: 'NONE',
     note: '',
     recurrence: '',
     dueDate: date,
@@ -137,7 +136,6 @@ function taskDraft(overrides: Partial<DictationTaskDraft> = {}): DictationTaskDr
     fromDate: null,
     dueDate: '2026-12-04',
     estimatedMinutes: null,
-    priority: 'NONE',
     tagIds: [],
     ...overrides,
   }

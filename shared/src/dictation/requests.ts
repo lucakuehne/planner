@@ -107,7 +107,6 @@ function taskRequest(draft: DictationTaskDraft): DictationRequestResult {
       request: {
         title: draft.title.trim(),
         descriptionMd: draft.description,
-        priority: draft.priority,
         // Nicht schon exklusiv: `normalizeTaskDate` macht auf dem Server den Folgetag daraus.
         earliestStartAt: from?.toISOString() ?? null,
         latestEndAt: due?.toISOString() ?? null,

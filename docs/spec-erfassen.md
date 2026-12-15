@@ -1,5 +1,9 @@
 # Spezifikation: Erfassen – ein Ort für Diktat und «+ Neu»
 
+> **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, R1a):** Aufgaben haben
+> keine Priorität mehr; die eigene Reihenfolge der Aufgabenliste sagt, was wichtiger ist.
+> Das Formular «Aufgabe» hat kein Feld «Priorität» mehr; neue Aufgaben kommen unten in die Liste.
+
 > **Hinweis (14.12.2026, `docs/spec-diktat-aendern.md`, Paket K):** Kurzschrift-Zeile und «Mehr
 > Felder»/«Weniger Felder» entfallen; Aufgabe, Besorgung und Sendung zeigen immer das volle
 > Formular. Das Erfassungsfeld der Einkaufsliste (`ItemCaptureField`) entfällt ebenfalls. Abschnitt

@@ -1,8 +1,8 @@
 import { z } from 'zod'
-import { EVENT_STATUSES, STATUS_CATEGORIES, TASK_PRIORITIES } from '../constants.js'
+import { EVENT_STATUSES, STATUS_CATEGORIES } from '../constants.js'
 import { plainDateOf } from '../procurement/plain-date.js'
 import { MAX_ESTIMATED_DURATION_MINUTES } from '../tasks/dates.js'
-import { dictationModelEntrySchema } from '../dictation/model-entry.js'
+import { storedModelEntrySchema } from '../dictation/model-entry.js'
 
 /**
  * Diktat-Erfassung, Stufe 1: alle Verträge (`docs/spec-diktat.md`, 3.3).
@@ -95,6 +95,11 @@ export const DICTATION_FLAG_FIELDS = [
   'fromDate',
   'dueDate',
   'estimatedMinutes',
+  /**
+   * Nur noch für gespeicherte Ergebnisse und Geräte-Entwürfe von vor dem
+   * Wegfall der Priorität (24 Stunden bzw. 7 Tage): eine solche Marke muss
+   * lesbar bleiben. Neu setzt sie nichts mehr; Entfernen im Paket A1.
+   */
   'priority',
   'tags',
   'allDay',
@@ -308,7 +313,6 @@ export const dictationTaskDraftSchema = z.object({
   /** «bis», der Tag selbst (inklusiv). Exklusiv wird es erst auf dem Server. */
   dueDate: plainDate.nullable(),
   estimatedMinutes: z.number().int().positive().max(MAX_ESTIMATED_DURATION_MINUTES).nullable(),
-  priority: z.enum(TASK_PRIORITIES),
   tagIds,
 })
 
@@ -378,7 +382,6 @@ export const dictationTargetSnapshotSchema = z.discriminatedUnion('kind', [
     /** Der gemeinte Tag (inklusiv), nicht die exklusive Grenze. */
     dueDate: plainDate.nullable(),
     estimatedMinutes: z.number().int().nullable(),
-    priority: z.enum(TASK_PRIORITIES),
     statusCategory: z.enum(STATUS_CATEGORIES),
   }),
   z.object({
@@ -444,7 +447,6 @@ export const dictationChangeValuesSchema = z.object({
   // Aufgabe
   fromDate: plainDate.nullable(),
   dueDate: plainDate.nullable(),
-  priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).nullable(),
   // Besorgung
   quantity: z.string().max(50).nullable(),
   neededBy: plainDate.nullable(),
@@ -531,13 +533,41 @@ export type DictationDraft = z.infer<typeof dictationDraftSchema>
 export type DictationCommittableDraft = z.infer<typeof dictationCommittableDraftSchema>
 export type DictationCommitDraft = z.infer<typeof dictationCommitDraftSchema>
 
+/**
+ * Ein Entwurf, wie er **gespeichert** sein kann (Ergebnisse 24 Stunden,
+ * Geräte-Entwürfe 7 Tage). Von vor dem Wegfall der Priorität kann er Marken
+ * auf `priority` tragen («KI unsicher»): Sie zeigten eine gelbe Marke für ein
+ * Feld, das es nicht mehr gibt und das sich nicht bearbeiten lässt. Sie fallen
+ * hier weg; `priority` selbst streift das nicht strikte Schema ab.
+ * Entfernen im Aufräumpaket A1, zusammen mit `storedModelEntrySchema`.
+ */
+export const storedDictationDraftSchema = z.preprocess(withoutLegacyFlags, dictationDraftSchema)
+
+function withoutLegacyFlags(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value
+  const draft = value as Record<string, unknown>
+  if (!Array.isArray(draft.flags)) return value
+  return {
+    ...draft,
+    flags: draft.flags.filter(
+      (flag) =>
+        !(
+          typeof flag === 'object' &&
+          flag !== null &&
+          'field' in flag &&
+          flag.field === 'priority'
+        ),
+    ),
+  }
+}
+
 /** Eine Karte, wie sie der Server liefert und speichert. */
 export const dictationParsedCardSchema = z.object({
   /** Vom Server erzeugt (crypto.randomUUID), bleibt über Bearbeiten und Wiederholen gleich. */
   entryId: z.uuid(),
-  draft: dictationDraftSchema,
+  draft: storedDictationDraftSchema,
   /** Der ursprüngliche Modelleintrag (flache Form), `fragment` auf 60 Zeichen gekürzt. */
-  modelEntry: dictationModelEntrySchema,
+  modelEntry: storedModelEntrySchema,
 })
 export type DictationParsedCard = z.infer<typeof dictationParsedCardSchema>
 

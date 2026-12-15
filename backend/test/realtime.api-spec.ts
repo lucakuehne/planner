@@ -202,7 +202,7 @@ describe('Zustellen', () => {
           config: {
             type: 'UPDATE_FIELDS',
             target: 'TRIGGER',
-            fields: { priority: { kind: 'LITERAL', value: 'URGENT' } },
+            fields: { estimatedDurationMinutes: { kind: 'LITERAL', value: 30 } },
           },
         },
       ],

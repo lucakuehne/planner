@@ -104,7 +104,6 @@ const UNSURE_TARGETS: Record<
     endTime: 'description',
     durationMinutes: 'estimatedMinutes',
     location: 'description',
-    priority: 'priority',
     tags: 'tags',
     note: 'description',
   },
@@ -213,7 +212,6 @@ function taskDraft(c: Collector, ctx: DictationDraftContext): DictationTaskDraft
     fromDate,
     dueDate,
     estimatedMinutes,
-    priority: e.priority,
     tagIds: tagIdsOf(e.tags, ctx.tags),
   }
 }

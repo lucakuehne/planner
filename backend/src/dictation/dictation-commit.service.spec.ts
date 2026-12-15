@@ -320,7 +320,6 @@ const taskDraft: DictationCommittableDraft = {
   fromDate: null,
   dueDate: '2026-12-04',
   estimatedMinutes: null,
-  priority: 'NONE',
   tagIds: [],
 }
 const itemDraft: DictationCommittableDraft = {
@@ -447,14 +446,14 @@ describe('DictationCommitService.commit', () => {
     const { db, service } = setup()
     const response = await service.commit(
       ctx,
-      body({ entryId: ENTRY_A, draft: { ...taskDraft, priority: 'SEHR_HOCH' } }),
+      body({ entryId: ENTRY_A, draft: { ...taskDraft, estimatedMinutes: -5 } }),
     )
     expect(response.results[0]).toMatchObject({
       status: 'FAILED',
       kind: 'TASK',
       id: null,
       createdShopIds: [],
-      error: { code: 'INVALID', path: 'priority' },
+      error: { code: 'INVALID', path: 'estimatedMinutes' },
     })
     expect(db.transactions).toBe(0)
   })

@@ -135,7 +135,6 @@ export function flatToWire(entry: DictationModelEntry): DictationWireEntry {
     unsure: [...entry.unsure],
     recognitionFixes: entry.recognitionFixes,
     tags: entry.tags,
-    priority: entry.priority,
     note: entry.note,
     recurrence: entry.recurrence,
     dates,
@@ -273,7 +272,6 @@ export function taskDraft(over: Partial<DictationTaskDraft> = {}): DictationTask
     fromDate: null,
     dueDate: null,
     estimatedMinutes: null,
-    priority: 'NONE',
     tagIds: [],
     ...over,
   }

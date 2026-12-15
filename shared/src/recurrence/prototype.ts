@@ -1,4 +1,4 @@
-import type { EventStatus, TaskPriority } from '../constants.js'
+import type { EventStatus } from '../constants.js'
 import type { PlanSlot } from '../procurement/plan.js'
 
 /**
@@ -38,7 +38,6 @@ export interface EventPrototype {
 export interface TaskPrototype {
   title: string
   descriptionMd: string | null
-  priority: TaskPriority
   estimatedDurationMinutes: number | null
   assigneeUserId: string | null
   tagIds: string[]

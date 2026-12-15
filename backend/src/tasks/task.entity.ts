@@ -1,4 +1,3 @@
-import { TASK_PRIORITIES, type TaskPriority } from '@planner/shared'
 import {
   Check,
   Column,
@@ -34,7 +33,6 @@ import { Workspace } from '../workspaces/workspace.entity'
 @Index('ix_tasks_due', { synchronize: false })
 @Index('ix_tasks_assignee', { synchronize: false })
 @Index('ix_tasks_search', { synchronize: false })
-@Check('ck_tasks_priority', `priority IN ('NONE', 'LOW', 'MEDIUM', 'HIGH', 'URGENT')`)
 @Check('ck_tasks_title_length', `length(btrim(title)) BETWEEN 1 AND 500`)
 @Check(
   'ck_tasks_estimated_duration',
@@ -78,8 +76,12 @@ export class Task extends SoftDeletableEntity {
   @Column({ type: 'uuid' })
   statusId: string
 
-  @Column({ type: 'text', default: 'NONE', enum: TASK_PRIORITIES })
-  priority: TaskPriority
+  /*
+   * Die Spalte `priority` (CHECK `ck_tasks_priority`, Vorgabe NONE) bleibt
+   * vorerst in der Datenbank, wird aber weder gelesen noch geschrieben: die
+   * eigene Reihenfolge ersetzt sie (`docs/entwurf-orte-reihenfolge-nachfragen.md`,
+   * E5). Entfernen im Aufräumpaket A1.
+   */
 
   @Column({ type: 'uuid', nullable: true })
   assigneeUserId: string | null

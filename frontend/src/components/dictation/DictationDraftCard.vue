@@ -14,7 +14,7 @@ import {
 import { Check, Copy, Info, X } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { injectDictation } from '@/composables/useDictation'
-import { formatDuration, PRIORITY_LABELS } from '@/composables/useFormat'
+import { formatDuration } from '@/composables/useFormat'
 import type { DictationCard } from '@/lib/dictation-drafts'
 import { DICTATION_KIND_LABELS, isRed } from '@/lib/dictation-review'
 import { TAGS_ENABLED } from '@/lib/features'
@@ -69,6 +69,7 @@ const FIELD_WORDS: Record<DictationFlagField, string> = {
   fromDate: 'ab',
   dueDate: 'bis',
   estimatedMinutes: 'Dauer',
+  // Nur noch in gespeicherten Karten von vor dem Wegfall der Priorität.
   priority: 'Priorität',
   tags: 'Tags',
   allDay: 'ganztägig',
@@ -153,13 +154,6 @@ function valueChips(): Chip[] {
           prefix: 'Dauer',
           label: formatDuration(d.estimatedMinutes),
           fields: ['estimatedMinutes'],
-        })
-      }
-      if (d.priority !== 'NONE') {
-        push({
-          key: 'priority',
-          label: PRIORITY_LABELS[d.priority] ?? d.priority,
-          fields: ['priority'],
         })
       }
       tagNames(d.tagIds).forEach((name, index) =>

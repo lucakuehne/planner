@@ -5,7 +5,7 @@ import { computed } from 'vue'
 import TaskTags from '@/components/task/TaskTags.vue'
 import { TAGS_ENABLED } from '@/lib/features'
 import type { BoardColumn } from '@/composables/useBoardColumns'
-import { formatDeadline, PRIORITY_CLASSES, PRIORITY_LABELS } from '@/composables/useFormat'
+import { formatDeadline } from '@/composables/useFormat'
 
 /**
  * Eine Aufgabe als Karte im Board.
@@ -52,6 +52,7 @@ function onSelect(event: Event): void {
 <template>
   <article
     data-card
+    :data-task-id="task.id"
     class="rounded-md border bg-card shadow-sm transition-shadow hover:shadow"
     :class="dragging ? 'opacity-40' : ''"
   >
@@ -80,10 +81,6 @@ function onSelect(event: Event): void {
         <div
           class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"
         >
-          <span v-if="task.priority !== 'NONE'" :class="PRIORITY_CLASSES[task.priority]">
-            {{ PRIORITY_LABELS[task.priority] }}
-          </span>
-
           <!-- Überfällige werden nur farblich markiert, nicht umsortiert. -->
           <span
             v-if="task.latestEndAt"

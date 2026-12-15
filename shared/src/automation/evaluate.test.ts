@@ -47,10 +47,10 @@ describe('Grundfälle', () => {
   })
 
   it('vergleicht Aufzählungswerte auch als Liste', () => {
-    const c = ctx({ priority: 'HIGH' })
-    expect(evaluateConditionTree(leaf('priority', 'eq', 'HIGH'), c)).toBe(true)
-    expect(evaluateConditionTree(leaf('priority', 'in', ['HIGH', 'URGENT']), c)).toBe(true)
-    expect(evaluateConditionTree(leaf('priority', 'not_in', ['HIGH']), c)).toBe(false)
+    const c = ctx({ statusCategory: 'ACTIVE' })
+    expect(evaluateConditionTree(leaf('statusCategory', 'eq', 'ACTIVE'), c)).toBe(true)
+    expect(evaluateConditionTree(leaf('statusCategory', 'in', ['ACTIVE', 'BLOCKED']), c)).toBe(true)
+    expect(evaluateConditionTree(leaf('statusCategory', 'not_in', ['ACTIVE']), c)).toBe(false)
   })
 
   it('prüft Wahrheitswerte', () => {
@@ -92,12 +92,12 @@ describe('Leere Felder', () => {
     ).toBe(false)
   })
 
-  // Sonst gälte „Priorität ist nicht HOCH" auch für eine Aufgabe ohne
-  // Priorität — und das meint niemand, der die Regel schreibt.
+  // Sonst gälte „Status-Kategorie ist nicht Aktiv" auch für ein leeres
+  // Feld — und das meint niemand, der die Regel schreibt.
   it('lässt ein leeres Feld keinen inhaltlichen Vergleich erfüllen', () => {
-    const c = ctx({ priority: null })
-    expect(evaluateConditionTree(leaf('priority', 'eq', 'HIGH'), c)).toBe(false)
-    expect(evaluateConditionTree(leaf('priority', 'neq', 'HIGH'), c)).toBe(false)
+    const c = ctx({ statusCategory: null })
+    expect(evaluateConditionTree(leaf('statusCategory', 'eq', 'ACTIVE'), c)).toBe(false)
+    expect(evaluateConditionTree(leaf('statusCategory', 'neq', 'ACTIVE'), c)).toBe(false)
   })
 
   it('behandelt ein gar nicht vorhandenes Feld wie ein leeres', () => {
@@ -107,24 +107,24 @@ describe('Leere Felder', () => {
 })
 
 describe('Gruppen', () => {
-  const c = ctx({ priority: 'HIGH', isOverdue: false, tagIds: ['arzt'] })
+  const c = ctx({ statusCategory: 'ACTIVE', isOverdue: false, tagIds: ['arzt'] })
 
   it('verknüpft mit UND und ODER', () => {
     expect(
       evaluateConditionTree(
-        group('AND', [leaf('priority', 'eq', 'HIGH'), leaf('isOverdue', 'eq', false)]),
+        group('AND', [leaf('statusCategory', 'eq', 'ACTIVE'), leaf('isOverdue', 'eq', false)]),
         c,
       ),
     ).toBe(true)
     expect(
       evaluateConditionTree(
-        group('AND', [leaf('priority', 'eq', 'HIGH'), leaf('isOverdue', 'eq', true)]),
+        group('AND', [leaf('statusCategory', 'eq', 'ACTIVE'), leaf('isOverdue', 'eq', true)]),
         c,
       ),
     ).toBe(false)
     expect(
       evaluateConditionTree(
-        group('OR', [leaf('priority', 'eq', 'LOW'), leaf('isOverdue', 'eq', false)]),
+        group('OR', [leaf('statusCategory', 'eq', 'OPEN'), leaf('isOverdue', 'eq', false)]),
         c,
       ),
     ).toBe(true)
@@ -132,19 +132,19 @@ describe('Gruppen', () => {
 
   // Vom Plan ausdrücklich verlangt.
   it('kehrt eine Gruppe mit negate um', () => {
-    const drin = group('AND', [leaf('priority', 'eq', 'HIGH')])
+    const drin = group('AND', [leaf('statusCategory', 'eq', 'ACTIVE')])
     expect(evaluateConditionTree(drin, c)).toBe(true)
-    expect(evaluateConditionTree(group('AND', [leaf('priority', 'eq', 'HIGH')], true), c)).toBe(
-      false,
-    )
+    expect(
+      evaluateConditionTree(group('AND', [leaf('statusCategory', 'eq', 'ACTIVE')], true), c),
+    ).toBe(false)
   })
 
   it('verschachtelt bis in die vierte Ebene', () => {
     const baum = group('AND', [
-      leaf('priority', 'eq', 'HIGH'),
+      leaf('statusCategory', 'eq', 'ACTIVE'),
       group('OR', [
         leaf('isOverdue', 'eq', true),
-        group('AND', [leaf('tagIds', 'has_any', ['arzt']), leaf('priority', 'neq', 'LOW')]),
+        group('AND', [leaf('tagIds', 'has_any', ['arzt']), leaf('statusCategory', 'neq', 'OPEN')]),
       ]),
     ])
     expect(evaluateConditionTree(baum, c)).toBe(true)
@@ -153,7 +153,11 @@ describe('Gruppen', () => {
   // Die Umkehrung wirkt auf die GANZE Gruppe, nicht auf jedes Kind einzeln:
   // „nicht (A und B)" ist etwas anderes als „nicht A und nicht B".
   it('kehrt die ganze Gruppe um, nicht die einzelnen Bedingungen', () => {
-    const baum = group('AND', [leaf('priority', 'eq', 'HIGH'), leaf('isOverdue', 'eq', true)], true)
+    const baum = group(
+      'AND',
+      [leaf('statusCategory', 'eq', 'ACTIVE'), leaf('isOverdue', 'eq', true)],
+      true,
+    )
     // A trifft zu, B nicht -> UND ist falsch -> negiert wahr.
     expect(evaluateConditionTree(baum, c)).toBe(true)
   })

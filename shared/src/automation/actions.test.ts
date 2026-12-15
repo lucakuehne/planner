@@ -210,26 +210,40 @@ describe('describeAction', () => {
       describeAction({
         type: 'UPDATE_FIELDS',
         target: 'PARENT_TASK',
-        fields: { priority: { kind: 'LITERAL', value: 'HIGH' } },
+        fields: { estimatedDurationMinutes: { kind: 'LITERAL', value: 30 } },
       }),
-    ).toBe('priority ändern an der übergeordneten Aufgabe')
+    ).toBe('estimatedDurationMinutes ändern an der übergeordneten Aufgabe')
   })
 })
 
 describe('validateActionConfig — wörtliche Werte', () => {
-  // Beim Speichern und nicht erst beim Auslösen: eine ungültige Priorität
+  // Beim Speichern und nicht erst beim Auslösen: eine ungültige Dauer
   // flöge sonst nachts als Fehlschlag auf.
   it('weist einen Wert ab, den das Formular nicht annähme', () => {
     const problems = validateActionConfig(
       {
         type: 'UPDATE_FIELDS',
         target: 'TRIGGER',
-        fields: { priority: { kind: 'LITERAL', value: 'SEHR_HOCH' } },
+        fields: { estimatedDurationMinutes: { kind: 'LITERAL', value: -5 } },
       },
       'TASK',
       'TASK_COMPLETED',
     )
     expect(problems.map((p) => p.code)).toEqual(['INVALID_VALUE'])
+  })
+
+  // Die Priorität gibt es nicht mehr (eigene Reihenfolge statt Priorität).
+  it('kennt die Priorität nicht mehr', () => {
+    const problems = validateActionConfig(
+      {
+        type: 'UPDATE_FIELDS',
+        target: 'TRIGGER',
+        fields: { priority: { kind: 'LITERAL', value: 'HIGH' } },
+      },
+      'TASK',
+      'TASK_COMPLETED',
+    )
+    expect(problems.map((p) => p.code)).toEqual(['UNKNOWN_FIELD'])
   })
 
   it('weist einen leeren Titel für eine neue Aufgabe ab', () => {
@@ -253,7 +267,7 @@ describe('validateActionConfig — wörtliche Werte', () => {
           type: 'UPDATE_FIELDS',
           target: 'TRIGGER',
           fields: {
-            priority: { kind: 'LITERAL', value: 'HIGH' },
+            title: { kind: 'LITERAL', value: 'Neu' },
             estimatedDurationMinutes: { kind: 'LITERAL', value: 30 },
             latestEndAt: { kind: 'EXPRESSION', expression: 'today + 1w' },
           },

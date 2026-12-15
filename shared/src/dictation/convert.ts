@@ -12,7 +12,6 @@ import type {
   DictationShopRef,
   DictationTaskDraft,
 } from '../contracts/dictation.js'
-import type { TaskPriority } from '../constants.js'
 import { replaceEszett } from '../text/fold.js'
 import { formatDictationDay } from './format.js'
 import { draftFromModelEntry, type DictationDraftContext } from './draft-from-model.js'
@@ -53,14 +52,6 @@ const DESCRIPTION_MAX = 50_000
 const ITEM_NOTE_MAX = 2000
 const SHIPMENT_NOTE_MAX = 5000
 const LOCATION_MAX = 500
-
-const PRIORITY_LABELS: Record<TaskPriority, string | null> = {
-  NONE: null,
-  LOW: 'Niedrig',
-  MEDIUM: 'Mittel',
-  HIGH: 'Hoch',
-  URGENT: 'Dringend',
-}
 
 /** Marken, die zu einem Art-Wechsel nicht mitgehen. */
 const DROPPED_ON_SWITCH = new Set([
@@ -220,7 +211,6 @@ function toTask(draft: Committable, ctx: DraftContextLite): DictationTaskDraft {
     fromDate,
     dueDate,
     estimatedMinutes: null,
-    priority: 'NONE',
     tagIds,
   }
 }
@@ -232,7 +222,6 @@ function shipmentPlaceLabel(type: DictationShipmentKind | null): string {
 function taskExtraLines(draft: DictationTaskDraft): Array<string | null> {
   return [
     draft.estimatedMinutes ? `Geschätzte Dauer: ${durationText(draft.estimatedMinutes)}` : null,
-    line('Priorität', PRIORITY_LABELS[draft.priority]),
   ]
 }
 

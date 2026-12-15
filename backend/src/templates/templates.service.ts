@@ -391,14 +391,13 @@ function rethrowNameConflict(error: unknown, name: string): never {
  * Lässt Leeres und Vorgaben weg.
  *
  * Eine Vorlage überschreibt beim Anwenden nur, was sie enthält. Trüge sie
- * `priority: 'NONE'` oder eine leere Tag-Liste, setzte sie beim Anwenden eine
- * schon gewählte Priorität oder schon gewählte Tags zurück — genau das, was
+ * `isAllDay: false` oder eine leere Tag-Liste, setzte sie beim Anwenden einen
+ * schon gewählten Wert oder schon gewählte Tags zurück — genau das, was
  * der Editor in den Einstellungen mit „leere Felder bleiben leer" verspricht,
  * nicht zu tun.
  */
 function withoutDefaults(payload: Payload): Payload {
   const DEFAULTS: Record<string, unknown> = {
-    priority: 'NONE',
     isAllDay: false,
     status: 'PLANNED',
     blocksCapacity: false,
@@ -419,7 +418,6 @@ function taskToPayload(task: TaskDto): Payload {
   return {
     title: task.title,
     descriptionMd: task.descriptionMd,
-    priority: task.priority,
     estimatedDurationMinutes: task.estimatedDurationMinutes,
     reminderOffsetMinutes: task.reminderOffsetMinutes,
     assigneeUserId: task.assigneeUserId,

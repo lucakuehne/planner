@@ -1,5 +1,9 @@
 # Spezifikation: «+ Neu» – ein Fenster für alles Neue
 
+> **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, R1a):** Aufgaben haben
+> keine Priorität mehr; die eigene Reihenfolge der Aufgabenliste sagt, was wichtiger ist.
+> Das Formular «Aufgabe» hat kein Feld «Priorität» mehr; neue Aufgaben kommen unten in die Liste.
+
 > **Hinweis (14.12.2026):** Die Kurzschrift («Milch 2l @coop bis fr») ist entfallen, im Erfassen wie
 > auf der Besorgen-Seite (`docs/spec-diktat-aendern.md`, Paket K). Erfasst wird über das volle
 > Formular oder per Diktat.

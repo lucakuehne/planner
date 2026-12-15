@@ -73,7 +73,6 @@ const offerte: Extract<DictationTargetSnapshot, { kind: 'TASK' }> = {
   fromDate: null,
   dueDate: '2026-12-04',
   estimatedMinutes: null,
-  priority: 'NONE',
   statusCategory: 'OPEN',
 }
 const eier: Extract<DictationTargetSnapshot, { kind: 'ITEM' }> = {

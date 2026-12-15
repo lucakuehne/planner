@@ -13,7 +13,6 @@ import {
 const leeresAufgabenFormular = {
   title: '',
   descriptionMd: '',
-  priority: 'NONE',
   estimatedDurationMinutes: '',
   tagIds: [] as string[],
   latestEndAt: '2026-10-01',
@@ -38,14 +37,12 @@ describe('applyTaskTemplate', () => {
   it('füllt die Felder, die die Vorlage kennt, und lässt die übrigen stehen', () => {
     const { form, extras } = applyTaskTemplate(leeresAufgabenFormular, {
       title: 'Steuererklärung',
-      priority: 'HIGH',
       estimatedDurationMinutes: 180,
       tagIds: ['t1'],
     })
     expect(form).toEqual({
       ...leeresAufgabenFormular,
       title: 'Steuererklärung',
-      priority: 'HIGH',
       estimatedDurationMinutes: '180',
       tagIds: ['t1'],
     })
@@ -57,10 +54,24 @@ describe('applyTaskTemplate', () => {
     const { form } = applyTaskTemplate(
       { ...leeresAufgabenFormular, title: 'Schon getippt' },
       {
-        priority: 'LOW',
+        estimatedDurationMinutes: 30,
       },
     )
     expect(form.title).toBe('Schon getippt')
+  })
+
+  // Eine alte Vorlage mit Priorität: das Feld gibt es nicht mehr, und es
+  // geht auch nicht als «Wert ohne Feld» an den Server.
+  it('lässt eine frühere Priorität fallen', () => {
+    const { form, extras } = applyTaskTemplate(leeresAufgabenFormular, {
+      title: 'x',
+      priority: 'HIGH',
+    })
+    expect(form).not.toHaveProperty('priority')
+    expect(extras).toEqual({})
+    expect(
+      describeTemplate({ entityType: 'TASK', items: [{ payload: { priority: 'HIGH' } }] } as never),
+    ).not.toContain('Priorität')
   })
 
   it('reicht Werte ohne Formularfeld als extras weiter', () => {
@@ -120,7 +131,6 @@ describe('Editor: Formular ↔ Vorlage', () => {
   it('übersteht den Rundweg einer Aufgaben-Vorlage unverändert', () => {
     const payload = {
       title: 'Offerte',
-      priority: 'MEDIUM',
       estimatedDurationMinutes: 45,
       tagIds: ['a'],
     }

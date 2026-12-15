@@ -113,7 +113,6 @@ export function wireEntry(partial: Partial<DictationWireEntry> = {}): DictationW
     unsure: [],
     recognitionFixes: [],
     tags: [],
-    priority: 'NONE',
     note: '',
     recurrence: '',
     dates: [],

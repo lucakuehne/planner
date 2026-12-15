@@ -44,10 +44,10 @@ describe('buildSignals', () => {
     const signals = buildSignals({
       ...basis,
       op: 'UPDATED',
-      changes: [{ field: 'priority', from: 'LOW', to: 'HIGH' }],
+      changes: [{ field: 'title', from: 'Alt', to: 'Neu' }],
     })
     expect(signals.map((s) => s.trigger)).toEqual(['FIELD_CHANGED'])
-    expect(triggerMatches({ type: 'FIELD_CHANGED', fields: ['priority'] }, signals[0]!).fires).toBe(
+    expect(triggerMatches({ type: 'FIELD_CHANGED', fields: ['title'] }, signals[0]!).fires).toBe(
       true,
     )
   })

@@ -2,13 +2,7 @@
 import type { TaskDto } from '@planner/shared'
 import { computed, ref } from 'vue'
 import { ApiError } from '@/api/client'
-import {
-  useCompleteTask,
-  useCurrentWorkspace,
-  useStatusSet,
-  useTasks,
-  useUpdateTask,
-} from '@/api/queries'
+import { useCompleteTask, useCurrentWorkspace, useStatusSet, useTasks } from '@/api/queries'
 import TaskCard from '@/components/task/TaskCard.vue'
 import TaskDialog from '@/components/task/TaskDialog.vue'
 import TaskFilterBar from '@/components/task/TaskFilterBar.vue'
@@ -24,6 +18,8 @@ import {
 import { useCardDrag } from '@/composables/useCardDrag'
 import { completionFactsOf, useCompletionNotices } from '@/composables/useCompletionNotices'
 import { useTaskFilter } from '@/composables/useTaskFilter'
+import { gapInContainer, useTaskReorder } from '@/composables/useTaskReorder'
+import { dropRequest, type MoveRequest } from '@/lib/task-order'
 
 /**
  * Das Board — Aufgaben nach Status in Spalten.
@@ -36,12 +32,22 @@ import { useTaskFilter } from '@/composables/useTaskFilter'
  * die erledigten Spalten grundsätzlich leer — und schlimmer: eine Karte, die
  * man erfolgreich nach „Erledigt" zieht, fiele beim nächsten Abgleich aus der
  * Abfrage und verschwände kommentarlos vom Schirm.
+ *
+ * Jede Spalte zeigt die eigene Reihenfolge (`docs/entwurf-orte-reihenfolge-
+ * nachfragen.md`, 7.3): Ziehen innerhalb der Spalte ordnet um, in eine andere
+ * Spalte ändert Status **und** Platz in einem PATCH.
  */
 const state = useTaskFilter()
-const boardFilter = computed(() => ({ ...state.filter.value, includeCompleted: true }))
+const boardFilter = computed(() => ({
+  ...state.filter.value,
+  includeCompleted: true,
+  sort: 'manual' as const,
+}))
 const tasks = useTasks(boardFilter)
-
-const updateTask = useUpdateTask()
+const reorder = useTaskReorder(
+  computed(() => tasks.data.value?.items ?? []),
+  () => tasks.refetch(),
+)
 const completeTask = useCompleteTask()
 const statusSet = useStatusSet()
 const workspace = useCurrentWorkspace()
@@ -64,14 +70,19 @@ function keyOf(task: TaskDto): string {
 
 const tasksByColumn = computed(() => {
   const buckets = new Map<string, TaskDto[]>(columns.value.map((column) => [column.key, []]))
-  for (const task of tasks.data.value?.items ?? []) buckets.get(keyOf(task))?.push(task)
+  for (const task of reorder.ordered.value) buckets.get(keyOf(task))?.push(task)
   return buckets
 })
 
 // ── Verschieben ─────────────────────────────────────────────────────────────
 
 const error = ref('')
-const question = ref<{ task: TaskDto; column: BoardColumn; message: string } | null>(null)
+const question = ref<{
+  task: TaskDto
+  column: BoardColumn
+  message: string
+  request: MoveRequest | null
+} | null>(null)
 const subtaskHint = ref<{ task: TaskDto; count: number } | null>(null)
 
 /** Ein Ziel ist jede andere Spalte — sofern man überhaupt schreiben darf. */
@@ -80,7 +91,17 @@ function canDrop(task: TaskDto, columnKey: string): boolean {
   return columnKey !== keyOf(task) && columns.value.some((entry) => entry.key === columnKey)
 }
 
-async function move(task: TaskDto, column: BoardColumn, override = false): Promise<void> {
+/** Beim Ziehen zählt auch die eigene Spalte: dort ordnet es um. */
+function canDropOrReorder(task: TaskDto, columnKey: string): boolean {
+  return canDrop(task, columnKey) || (movable.value && columnKey === keyOf(task))
+}
+
+async function move(
+  task: TaskDto,
+  column: BoardColumn,
+  override = false,
+  request: MoveRequest | null = null,
+): Promise<void> {
   error.value = ''
   moved.value = new Map(moved.value).set(task.id, column.key)
   // In eine DONE-Spalte gezogen wirkt wie Abhaken: die Pakete am Gang gelten
@@ -90,9 +111,9 @@ async function move(task: TaskDto, column: BoardColumn, override = false): Promi
   const completes = column.category === 'DONE' && task.statusCategory !== 'DONE'
   const before = completionFactsOf(task)
   try {
-    await updateTask.mutateAsync({
-      id: task.id,
-      body: { statusId: column.key, ...(override ? { overrideDependencyLock: true } : {}) },
+    await reorder.send(task, request, {
+      statusId: column.key,
+      ...(override ? { overrideDependencyLock: true } : {}),
     })
     question.value = null
     // Der Statuswechsel per PATCH fragt nicht nach Unteraufgaben — das tut nur
@@ -106,7 +127,7 @@ async function move(task: TaskDto, column: BoardColumn, override = false): Promi
     // Ein 409 aus einem Zug ist immer die Abhängigkeitssperre: die Rückfrage
     // nach offenen Unteraufgaben entsteht ausschliesslich beim Abhaken.
     if (caught instanceof ApiError && caught.status === 409) {
-      question.value = { task, column, message: caught.message }
+      question.value = { task, column, message: caught.message, request }
     } else {
       error.value =
         caught instanceof ApiError ? caught.message : 'Das Verschieben hat nicht geklappt.'
@@ -136,12 +157,52 @@ async function completeSubtasks(): Promise<void> {
 const board = ref<HTMLElement | null>(null)
 
 const drag = useCardDrag<TaskDto>({
-  isValidTarget: canDrop,
-  scrollContainer: () => board.value,
-  onDrop: async (task, columnKey) => {
+  isValidTarget: canDropOrReorder,
+  // Waagrecht das Band, senkrecht die Spalte unter dem Zeiger (ab md scrollt
+  // jede selbst) und die Seite (darunter sind die Spalten gestapelt) — sonst
+  // bleiben Ziele weiter unten in einer langen Spalte unerreichbar.
+  scrollContainer: ({ x, y }) => [
+    board.value,
+    document
+      .elementsFromPoint(x, y)
+      .map((element) => element.closest('[data-column-scroll]'))
+      .find((element) => element !== null) ?? null,
+    document.scrollingElement,
+  ],
+  onDrop: async (task, columnKey, point) => {
     const column = columns.value.find((entry) => entry.key === columnKey)
-    if (column) await move(task, column)
+    if (!column) return
+    const ids = (tasksByColumn.value.get(columnKey) ?? []).map((entry) => entry.id)
+    const sameColumn = columnKey === keyOf(task)
+    const request = dropRequest(ids, task.id, gapInContainer(columnKey, task.id, point.y), {
+      sameList: sameColumn,
+    })
+    if (!sameColumn) {
+      await move(task, column, false, request)
+      return
+    }
+    error.value = ''
+    try {
+      await reorder.send(task, request)
+    } catch (caught) {
+      error.value =
+        caught instanceof ApiError
+          ? `Das Verschieben hat nicht geklappt: ${caught.message}`
+          : 'Das Verschieben hat nicht geklappt.'
+    }
   },
+})
+
+/** Die Einfügestelle in der Spalte unter dem Zeiger: vor dieser Karte, `null` = am Ende. */
+const dropLine = computed<{ column: string; beforeId: string | null } | null>(() => {
+  const dragged = drag.item.value
+  const key = drag.overKey.value
+  if (!dragged || !key) return null
+  const rest = (tasksByColumn.value.get(key) ?? [])
+    .map((entry) => entry.id)
+    .filter((id) => id !== dragged.id)
+  const gap = gapInContainer(key, dragged.id, drag.pointer.value.y)
+  return { column: key, beforeId: rest[gap] ?? null }
 })
 
 const visibleColumns = computed(() =>
@@ -163,7 +224,7 @@ function columnState(column: BoardColumn): 'ziel' | 'unmoeglich' | 'ruhig' {
   const dragged = drag.item.value
   if (!dragged) return 'ruhig'
   if (drag.overKey.value === column.key) return 'ziel'
-  return canDrop(dragged, column.key) || column.key === keyOf(dragged) ? 'ruhig' : 'unmoeglich'
+  return canDropOrReorder(dragged, column.key) ? 'ruhig' : 'unmoeglich'
 }
 
 /** 200 ist die harte Decke der API; ein stilles Abschneiden sieht aus wie leer. */
@@ -213,7 +274,11 @@ async function moveTo(task: TaskDto, columnKey: string): Promise<void> {
     <Alert v-if="question" variant="warning" class="mb-3">
       <p>{{ question.message }}</p>
       <div class="mt-2 flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" @click="move(question.task, question.column, true)">
+        <Button
+          size="sm"
+          variant="outline"
+          @click="move(question.task, question.column, true, question.request)"
+        >
           Trotzdem verschieben
         </Button>
         <Button size="sm" variant="ghost" @click="question = null">Abbrechen</Button>
@@ -278,17 +343,27 @@ async function moveTo(task: TaskDto, columnKey: string): Promise<void> {
           </span>
         </h2>
 
-        <div class="flex-1 space-y-2 overflow-y-auto p-2">
-          <TaskCard
-            v-for="task in tasksByColumn.get(column.key) ?? []"
-            :key="task.id"
-            :task="task"
-            :dragging="drag.item.value?.id === task.id"
-            :movable="movable"
-            :targets="targetsFor(task)"
-            @open="openTask(task)"
-            @move="moveTo(task, $event)"
-            @grab="drag.start($event, task)"
+        <div class="flex-1 space-y-2 overflow-y-auto p-2" data-column-scroll>
+          <template v-for="task in tasksByColumn.get(column.key) ?? []" :key="task.id">
+            <div
+              v-if="dropLine?.column === column.key && dropLine.beforeId === task.id"
+              class="h-0.5 rounded bg-ring"
+              aria-hidden="true"
+            />
+            <TaskCard
+              :task="task"
+              :dragging="drag.item.value?.id === task.id"
+              :movable="movable"
+              :targets="targetsFor(task)"
+              @open="openTask(task)"
+              @move="moveTo(task, $event)"
+              @grab="drag.start($event, task)"
+            />
+          </template>
+          <div
+            v-if="dropLine?.column === column.key && dropLine.beforeId === null"
+            class="h-0.5 rounded bg-ring"
+            aria-hidden="true"
           />
 
           <p

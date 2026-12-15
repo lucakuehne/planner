@@ -1,5 +1,11 @@
 # Spezifikation: Diktat-Erfassung, Stufe 1
 
+> **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, R1a):** Aufgaben haben
+> keine Priorität mehr; die eigene Reihenfolge der Aufgabenliste sagt, was wichtiger ist.
+> Das Diktat erkennt keine Priorität mehr (Feld aus Schema, Anleitung, Karten und Messreihe
+> entfernt); «wichtig» und «dringend» fallen weg, ausser sie gehören zum Inhalt. Gespeicherte
+> Ergebnisse und Geräte-Entwürfe mit `priority` bleiben lesbar, das Feld wird ignoriert.
+
 > **Hinweis (14.12.2026):** Das Diktat kann jetzt auch Bestehendes verschieben, ändern, erledigen
 > und löschen; die Prüfliste zeigt «vorher → nachher», «Rückgängig» nimmt Änderungen zurück
 > (`docs/spec-diktat-aendern.md`, löst Entscheid 23 ab). Die Kurzschrift-Zeile im Erfassen gibt es

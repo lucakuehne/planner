@@ -13,6 +13,12 @@ export type StatusCategory = (typeof STATUS_CATEGORIES)[number]
 /** Kategorien, die eine Aufgabe als abgeschlossen gelten lassen. */
 export const CLOSED_STATUS_CATEGORIES: readonly StatusCategory[] = ['DONE', 'CANCELLED']
 
+/**
+ * Die frühere Priorität der Aufgaben. Es gibt sie nicht mehr — die eigene
+ * Reihenfolge sagt, was wichtiger ist (`docs/entwurf-orte-reihenfolge-nachfragen.md`,
+ * R1a). Die Werte bleiben nur, damit alte Verlaufseinträge («Priorität: Hoch →
+ * Keine») lesbar sind; Entfernen im Aufräumpaket A1.
+ */
 export const TASK_PRIORITIES = ['NONE', 'LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const
 export type TaskPriority = (typeof TASK_PRIORITIES)[number]
 

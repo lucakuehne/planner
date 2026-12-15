@@ -153,7 +153,7 @@ describe('Kommentare', () => {
 describe('Verlauf', () => {
   it('protokolliert Anlegen, Aendern und Abschliessen mit den Feldwerten', async () => {
     const task = await newTask(luca, { title: 'Alt' })
-    await luca.client.patch(`/tasks/${task.id}`, { title: 'Neu', priority: 'HIGH' })
+    await luca.client.patch(`/tasks/${task.id}`, { title: 'Neu', estimatedDurationMinutes: 45 })
     await luca.client.post(`/tasks/${task.id}/complete`, {})
 
     const activity = await luca.client.get(`/tasks/${task.id}/activity`)
@@ -168,7 +168,7 @@ describe('Verlauf', () => {
     expect(updated.changes).toEqual(
       expect.arrayContaining([
         { field: 'title', from: 'Alt', to: 'Neu' },
-        { field: 'priority', from: 'NONE', to: 'HIGH' },
+        { field: 'estimatedDurationMinutes', from: null, to: 45 },
       ]),
     )
   })

@@ -37,7 +37,12 @@ import {
 import type { AuthContext } from '../auth/auth-context'
 import { AccessScopeService, type Scope } from '../common/access-scope.service'
 import { containsPattern } from '../common/like'
-import { orderBetween, toSortNumber } from '../common/sort-order'
+import {
+  placeTask,
+  SortTargetNotFoundError,
+  type TaskGroup,
+  type TaskPlacement,
+} from '../common/sort-order'
 import { ShipmentEffectsService } from '../procurement/shipment-effects.service'
 import { StatusSet } from '../status-sets/status-set.entity'
 import { Status } from '../status-sets/status.entity'
@@ -53,7 +58,6 @@ const LOGGED_FIELDS = [
   'title',
   'descriptionMd',
   'statusId',
-  'priority',
   'assigneeUserId',
   'earliestStartAt',
   'latestStartAt',
@@ -162,7 +166,7 @@ export class TasksService {
     const rows = await this.dataSource.query<TaskRow[]>(
       `SELECT ${TASK_SELECT} ${TASK_JOINS}
         WHERE t.parent_task_id = $1 AND t.deleted_at IS NULL
-        ORDER BY t.sort_order ASC`,
+        ORDER BY t.sort_order ASC, t.id ASC`,
       [taskId],
     )
     return this.decorate(rows)
@@ -220,12 +224,18 @@ export class TasksService {
           title: request.title,
           descriptionMd: request.descriptionMd ?? null,
           statusId,
-          priority: request.priority ?? 'NONE',
           assigneeUserId: request.assigneeUserId ?? null,
           shopId: request.shopId ?? null,
           ...dates,
           reminderOffsetMinutes: request.reminderOffsetMinutes ?? null,
-          sortOrder: String(await this.nextSortOrder(manager, workspaceId, request.parentTaskId)),
+          // Neue Aufgaben kommen unten dazu — auch aus Diktat, Vorlagen und Regeln.
+          sortOrder: String(
+            await this.placeOrThrow(
+              manager,
+              { workspaceId, parentTaskId: request.parentTaskId ?? null },
+              {},
+            ),
+          ),
         }),
       )
 
@@ -272,7 +282,7 @@ export class TasksService {
 
     const patch: Partial<Task> = {}
 
-    for (const field of ['title', 'descriptionMd', 'priority', 'assigneeUserId'] as const) {
+    for (const field of ['title', 'descriptionMd', 'assigneeUserId'] as const) {
       if (request[field] !== undefined) Object.assign(patch, { [field]: request[field] })
     }
     if (request.reminderOffsetMinutes !== undefined) {
@@ -310,14 +320,24 @@ export class TasksService {
       patch.completedAt = status.category === 'DONE' ? (task.completedAt ?? new Date()) : null
     }
 
-    if (request.sortAfterTaskId !== undefined) {
-      patch.sortOrder = String(
-        await this.orderAfter(
-          task.workspaceId,
-          patch.parentTaskId !== undefined ? patch.parentTaskId : task.parentTaskId,
-          request.sortAfterTaskId,
-          db,
-        ),
+    /*
+     * Umsortieren (eigene Reihenfolge). Ein Wechsel der Elternaufgabe ohne
+     * Angabe hängt ans Ende der neuen Gruppe. Geschrieben wird der Platz
+     * getrennt und ohne `updated_at` (unten): Umsortieren ist keine
+     * Bearbeitung — ein verschobener Serien-Nachfolger bleibt «unberührt».
+     */
+    const placement = this.placementOf(request)
+    const parentChanged = patch.parentTaskId !== undefined
+    let newSortOrder: number | null = null
+    if (placement || parentChanged) {
+      newSortOrder = await this.placeOrThrow(
+        db,
+        {
+          workspaceId: task.workspaceId,
+          parentTaskId: parentChanged ? (patch.parentTaskId ?? null) : task.parentTaskId,
+          taskId,
+        },
+        placement ?? {},
       )
     }
 
@@ -336,6 +356,12 @@ export class TasksService {
 
       if (Object.keys(patch).length > 0) {
         await manager.getRepository(Task).update({ id: taskId }, patch)
+      }
+      if (newSortOrder !== null) {
+        await manager.query(`UPDATE tasks SET sort_order = $2 WHERE id = $1`, [
+          taskId,
+          newSortOrder,
+        ])
       }
       if (request.tagIds !== undefined) {
         await this.tags.setTags(manager, {
@@ -434,6 +460,16 @@ export class TasksService {
               patch.latestEndAt !== undefined ? patch.latestEndAt : task.latestEndAt,
             ),
           }),
+        })
+      } else if (newSortOrder !== null) {
+        // Nur umsortiert: kein Verlauf, keine Regel — aber die anderen Geräte
+        // sollen die neue Reihenfolge sehen (eine gemeinsame je Mandant).
+        await this.changeFeed.record(ctx, wc, {
+          entityType: 'TASK',
+          entityId: taskId,
+          action: 'updated',
+          logActivity: false,
+          workspaceId: task.workspaceId,
         })
       }
 
@@ -550,6 +586,7 @@ export class TasksService {
               series,
               now,
               task.seriesOccurrenceStart,
+              taskId,
             )
           }
           if (successor) {
@@ -697,6 +734,14 @@ export class TasksService {
               .getRepository(Task)
               .update({ id: successor.id }, { seriesId: null, seriesOccurrenceStart: null })
             await manager.getRepository(Task).softDelete({ id: successor.id })
+            // Die wieder geöffnete Aufgabe bekommt ihren Platz zurück, den
+            // der Nachfolger beim Abhaken übernommen hatte (roh, ohne `updated_at`).
+            if (task.parentTaskId === null) {
+              await manager.query(`UPDATE tasks SET sort_order = $2 WHERE id = $1`, [
+                taskId,
+                successor.sortOrder,
+              ])
+            }
             await this.changeFeed.record(ctx, wc, {
               entityType: 'TASK',
               entityId: successor.id,
@@ -1218,42 +1263,33 @@ export class TasksService {
     }
   }
 
-  /** Ans Ende der Geschwister: oberste Ebene des Mandanten oder unter demselben Elternteil. */
-  private async nextSortOrder(
-    manager: EntityManager,
-    workspaceId: string,
-    parentTaskId: string | null | undefined,
-  ): Promise<number> {
-    const rows = await manager.query<Array<{ sort_order: string }>>(
-      `SELECT sort_order FROM tasks
-        WHERE workspace_id = $1 AND deleted_at IS NULL
-          AND parent_task_id IS NOT DISTINCT FROM $2
-        ORDER BY sort_order DESC LIMIT 1`,
-      [workspaceId, parentTaskId ?? null],
-    )
-    return orderBetween(toSortNumber(rows[0]?.sort_order) || null, null)
+  /** Was die Anfrage über den Platz sagt — `null`, wenn sie nichts sagt. */
+  private placementOf(request: UpdateTaskRequest): TaskPlacement | null {
+    const after = request.sortAfterTaskId
+    const before = request.sortBeforeTaskId
+    if (after !== undefined && before !== undefined) {
+      throw new BadRequestException(
+        'Entweder «hinter» oder «vor» einer Aufgabe einordnen, nicht beides.',
+      )
+    }
+    if (after !== undefined) return { after }
+    if (before !== undefined) return { before }
+    return null
   }
 
-  private async orderAfter(
-    workspaceId: string,
-    parentTaskId: string | null,
-    afterTaskId: string | null,
-    db: Db = this.dataSource,
-  ): Promise<number> {
-    const rows = await db.query<Array<{ id: string; sort_order: string }>>(
-      `SELECT id, sort_order FROM tasks
-        WHERE workspace_id = $1 AND deleted_at IS NULL
-          AND parent_task_id IS NOT DISTINCT FROM $2
-        ORDER BY sort_order ASC`,
-      [workspaceId, parentTaskId],
-    )
-    const orders = rows.map((row) => toSortNumber(row.sort_order))
-
-    if (afterTaskId === null) return orderBetween(null, orders[0] ?? null)
-
-    const index = rows.findIndex((row) => row.id === afterTaskId)
-    if (index === -1) throw new NotFoundException('Die Zielaufgabe gibt es nicht.')
-    return orderBetween(orders[index]!, orders[index + 1] ?? null)
+  /**
+   * Ein Platz in der Geschwistergruppe (`placeTask`). Liegt die Zielaufgabe
+   * nicht in derselben Gruppe, ist das ein 404 wie bei jeder fehlenden Aufgabe.
+   */
+  private async placeOrThrow(db: Db, group: TaskGroup, placement: TaskPlacement): Promise<number> {
+    try {
+      return (await placeTask(db, group, placement)).sortOrder
+    } catch (error) {
+      if (error instanceof SortTargetNotFoundError) {
+        throw new NotFoundException('Die Zielaufgabe gibt es in dieser Liste nicht.')
+      }
+      throw error
+    }
   }
 
   // ── Intern: Filter ─────────────────────────────────────────────────────────
@@ -1275,9 +1311,6 @@ export class TasksService {
     }
     if (filter.statusCategories?.length) {
       clauses.push(`s.category = ANY(${add(filter.statusCategories)}::text[])`)
-    }
-    if (filter.priorities?.length) {
-      clauses.push(`t.priority = ANY(${add(filter.priorities)}::text[])`)
     }
     if (filter.assigneeUserIds?.length) {
       clauses.push(`t.assignee_user_id = ANY(${add(filter.assigneeUserIds)}::uuid[])`)
@@ -1341,19 +1374,15 @@ export class TasksService {
     switch (filter.sort) {
       case 'dueDate':
         // NULLS LAST: Aufgaben ohne Deadline gehoeren ans Ende, nicht an den Anfang.
-        return `ORDER BY t.latest_end_at ${direction} NULLS LAST, t.sort_order ASC`
-      case 'priority':
-        return `ORDER BY CASE t.priority
-                  WHEN 'URGENT' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2
-                  WHEN 'LOW' THEN 3 ELSE 4 END ${direction}, t.sort_order ASC`
+        return `ORDER BY t.latest_end_at ${direction} NULLS LAST, t.sort_order ASC, t.id ASC`
       case 'title':
-        return `ORDER BY lower(t.title) ${direction}`
+        return `ORDER BY lower(t.title) ${direction}, t.sort_order ASC, t.id ASC`
       case 'createdAt':
-        return `ORDER BY t.created_at ${direction}`
+        return `ORDER BY t.created_at ${direction}, t.id ASC`
       case 'updatedAt':
-        return `ORDER BY t.updated_at ${direction}`
+        return `ORDER BY t.updated_at ${direction}, t.id ASC`
       default:
-        return `ORDER BY t.sort_order ${direction}, t.created_at ASC`
+        return `ORDER BY t.sort_order ${direction}, t.id ${direction}`
     }
   }
 }

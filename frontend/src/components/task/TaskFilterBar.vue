@@ -58,11 +58,10 @@ const { tags, activeTag } = props.state
         class="h-9 rounded-md border border-input bg-background px-2 text-sm"
         aria-label="Sortierung"
       >
-        <option value="dueDate">Nach Deadline</option>
-        <option value="priority">Nach Priorität</option>
+        <option value="manual">Eigene Reihenfolge</option>
+        <option value="dueDate">Nach Frist</option>
         <option value="title">Nach Titel</option>
         <option value="createdAt">Nach Erstellung</option>
-        <option value="manual">Manuell</option>
       </select>
 
       <label v-if="showSort" class="flex items-center gap-1.5">

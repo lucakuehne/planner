@@ -98,7 +98,7 @@ describe('Rückgängig', () => {
     const vorher = (await luca.client.get(`/tasks/${task.id}`)).body.latestEndAt as string
 
     const ruleId = await regel({
-      triggerConfig: { type: 'FIELD_CHANGED', fields: ['priority'] },
+      triggerConfig: { type: 'FIELD_CHANGED', fields: ['estimatedDurationMinutes'] },
       actions: [
         {
           config: {
@@ -109,7 +109,7 @@ describe('Rückgängig', () => {
         },
       ],
     })
-    await luca.client.patch(`/tasks/${task.id}`, { priority: 'HIGH' })
+    await luca.client.patch(`/tasks/${task.id}`, { estimatedDurationMinutes: 60 })
     await abarbeiten()
     const [run] = await laeufe(ruleId)
     expect(run?.status).toBe('SUCCEEDED')
@@ -364,15 +364,15 @@ describe('Dispatcher', () => {
   it('wertet einen Wiederanlauf gegen den Zustand des ersten Versuchs aus', async () => {
     const ruleId = await regel({
       triggerConfig: { type: 'FIELD_CHANGED', fields: ['title'] },
-      conditionTree: { kind: 'LEAF', field: 'priority', operator: 'eq', value: 'HIGH' },
+      conditionTree: { kind: 'LEAF', field: 'estimatedDurationMinutes', operator: 'eq', value: 60 },
       actions: folgeaufgabe('Eilt'),
     })
-    const task = await anlegen(luca, '/tasks', { title: 'Alt', priority: 'LOW' })
+    const task = await anlegen(luca, '/tasks', { title: 'Alt', estimatedDurationMinutes: 15 })
     await abarbeiten()
     await luca.client.patch(`/tasks/${task.id}`, { title: 'Neu' })
 
-    // Erster Versuch hielt den Zustand fest (Priorität niedrig) und brach ab;
-    // inzwischen hat etwas anderes die Priorität geändert.
+    // Erster Versuch hielt den Zustand fest (Dauer 15 Minuten) und brach ab;
+    // inzwischen hat etwas anderes die Dauer geändert.
     const [row] = await harness.dataSource.query<Array<{ id: string }>>(
       `SELECT id FROM automation_outbox WHERE processed_at IS NULL`,
     )
@@ -381,7 +381,10 @@ describe('Dispatcher', () => {
       `UPDATE automation_outbox SET entity_snapshot = $2::jsonb, attempts = 1 WHERE id = $1`,
       [row!.id, JSON.stringify(zustand)],
     )
-    await harness.dataSource.query(`UPDATE tasks SET priority = 'HIGH' WHERE id = $1`, [task.id])
+    await harness.dataSource.query(
+      `UPDATE tasks SET estimated_duration_minutes = 60 WHERE id = $1`,
+      [task.id],
+    )
 
     await dispatcher.processOutbox(row!.id)
     expect(await laeufe(ruleId)).toEqual([])

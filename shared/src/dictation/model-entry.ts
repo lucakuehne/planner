@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { TASK_PRIORITIES } from '../constants.js'
 
 /**
  * Antwortform der KI beim Aufteilen eines Diktats (Structured Outputs).
@@ -154,7 +153,6 @@ export const DICTATION_UNSURE_FIELDS = [
   'merchant',
   'pickupPlace',
   'tracking',
-  'priority',
   'tags',
   'note',
   'targetTitle',
@@ -193,7 +191,6 @@ export const dictationModelEntrySchema = z.strictObject({
   recognitionFixes: z.array(z.strictObject({ heard: z.string(), corrected: z.string() })),
   /** Nur Namen aus der Tagliste des Kontexts. */
   tags: z.array(z.string()),
-  priority: z.enum(TASK_PRIORITIES),
   /** Weitere gesagte Angaben ohne eigenes Feld (Beschreibung bzw. Notiz). */
   note: z.string(),
   /** Gesagte Wiederholung wörtlich («jeden Montag»); angelegt wird sie nicht. */
@@ -253,6 +250,28 @@ export const dictationModelEntrySchema = z.strictObject({
 export type DictationModelEntry = z.infer<typeof dictationModelEntrySchema>
 /** Die flache Form, wie sie gespeichert sein kann (ältere ohne die Änderungsfelder). */
 export type DictationModelEntryInput = z.input<typeof dictationModelEntrySchema>
+
+/**
+ * Die flache Form, wie sie **gespeichert** sein kann: in Ergebnissen des
+ * Servers (24 Stunden) und in Entwürfen auf dem Gerät (7 Tage).
+ *
+ * Vor dem Wegfall der Priorität (`docs/entwurf-orte-reihenfolge-nachfragen.md`,
+ * R1a) trug jeder Eintrag `priority`, und `unsure` konnte `priority`
+ * nennen. Die strenge Form lehnte beides ab, und ein ganzes gespeichertes
+ * Ergebnis gälte als verloren. Hier fällt beides vor der Prüfung weg.
+ * Entfernen im Aufräumpaket A1.
+ */
+export const storedModelEntrySchema = z.preprocess(withoutLegacyFields, dictationModelEntrySchema)
+
+function withoutLegacyFields(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value
+  const { priority: _priority, ...rest } = value as Record<string, unknown>
+  void _priority
+  if (Array.isArray(rest.unsure)) {
+    rest.unsure = rest.unsure.filter((field) => field !== 'priority')
+  }
+  return rest
+}
 
 export const dictationModelSchema = z.strictObject({
   /** Höchstens 30 setzt der Code durch; Structured Outputs erzwingt `maxItems` nicht. */

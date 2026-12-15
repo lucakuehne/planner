@@ -10,7 +10,7 @@ import {
 import { Plus, X } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { useStatusSet, useTags } from '@/api/queries'
-import { EVENT_STATUS_LABELS, FIELD_LABELS, PRIORITY_LABELS } from '@/composables/useFormat'
+import { EVENT_STATUS_LABELS, FIELD_LABELS } from '@/composables/useFormat'
 import { offeredFields } from '@/lib/features'
 
 /**
@@ -51,7 +51,6 @@ function initial(field: string): ActionValue {
   if (dateFields.value.includes(field)) return { kind: 'EXPRESSION', expression: 'today + 1w' }
   if (NUMBER_FIELDS.has(field)) return { kind: 'LITERAL', value: 30 }
   if (BOOLEAN_FIELDS.has(field)) return { kind: 'LITERAL', value: true }
-  if (field === 'priority') return { kind: 'LITERAL', value: 'HIGH' }
   if (field === 'status') return { kind: 'LITERAL', value: 'PLANNED' }
   if (field === 'tagIds') return { kind: 'LITERAL', value: [] }
   if (field === 'statusId') {
@@ -135,18 +134,6 @@ const inputClass = 'h-9 rounded-md border border-input bg-background px-2 text-s
           }}
         </p>
       </div>
-
-      <select
-        v-else-if="field === 'priority'"
-        :value="literal(field)"
-        :class="inputClass"
-        :aria-label="label(field)"
-        @change="set(field, { kind: 'LITERAL', value: ($event.target as HTMLSelectElement).value })"
-      >
-        <option v-for="(text, value) in PRIORITY_LABELS" :key="value" :value="value">
-          {{ text }}
-        </option>
-      </select>
 
       <select
         v-else-if="field === 'status'"

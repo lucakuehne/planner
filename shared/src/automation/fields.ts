@@ -1,4 +1,4 @@
-import { EVENT_STATUSES, STATUS_CATEGORIES, TASK_PRIORITIES } from '../constants.js'
+import { EVENT_STATUSES, STATUS_CATEGORIES } from '../constants.js'
 
 /**
  * Welche Felder eine Bedingung prüfen darf — und welchen Typ sie haben.
@@ -48,7 +48,6 @@ const TASK_FIELDS: readonly ConditionField[] = [
     label: 'Status-Kategorie',
     options: STATUS_CATEGORIES,
   },
-  { key: 'priority', type: 'enum', label: 'Priorität', options: TASK_PRIORITIES },
   { key: 'assigneeUserId', type: 'id', label: 'Zuständig' },
   { key: 'parentTaskId', type: 'id', label: 'Übergeordnete Aufgabe' },
   { key: 'earliestStartAt', type: 'date', label: 'Frühestens beginnen' },
@@ -97,7 +96,6 @@ export const SIGNAL_FIELDS: Record<AutomationEntityType, readonly string[]> = {
     'descriptionMd',
     'statusId',
     'statusCategory',
-    'priority',
     'assigneeUserId',
     'parentTaskId',
     'earliestStartAt',

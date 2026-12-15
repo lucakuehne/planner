@@ -37,10 +37,24 @@ const HOLD_MS = 250
 export interface CardDragOptions<T> {
   /** Darf dieses Element dort abgelegt werden? Entscheidet über die Markierung. */
   isValidTarget: (item: T, targetKey: string) => boolean
-  /** Wird beim Loslassen über einem gültigen Ziel gerufen. */
-  onDrop: (item: T, targetKey: string) => void | Promise<void>
-  /** Waagerecht oder senkrecht mitscrollen, wenn der Zeiger an den Rand kommt. */
-  scrollContainer?: () => HTMLElement | null
+  /** Wird beim Loslassen über einem gültigen Ziel gerufen; `point` ist die Stelle des Loslassens. */
+  onDrop: (item: T, targetKey: string, point: { x: number; y: number }) => void | Promise<void>
+  /**
+   * Waagerecht oder senkrecht mitscrollen, wenn der Zeiger an den Rand kommt.
+   * `document.scrollingElement` scrollt die Seite (Rand = Rand des Fensters).
+   * Mehrere Kandidaten sind erlaubt (Board: das Band waagrecht, die Spalte
+   * unter dem Zeiger senkrecht, auf dem Handy die Seite); jeder scrollt nur,
+   * wenn der Zeiger an seinem eigenen Rand steht.
+   */
+  scrollContainer?: (point: { x: number; y: number }) => Element | null | Array<Element | null>
+  /**
+   * Liste statt Board (`docs/entwurf-orte-reihenfolge-nachfragen.md`, 7.2):
+   * Auf dem Handy nimmt **nur Halten** die Zeile auf; wer vorher wischt,
+   * scrollt die Liste. Die Zeile hat kein `touch-action: none` (sonst liesse
+   * sie sich nicht scrollen), deshalb unterbindet ein `touchmove`-Lauscher
+   * das Scrollen, solange gezogen wird.
+   */
+  touchHoldOnly?: boolean
 }
 
 export function useCardDrag<T>(options: CardDragOptions<T>) {
@@ -54,6 +68,7 @@ export function useCardDrag<T>(options: CardDragOptions<T>) {
   let candidate: {
     item: T
     pointerId: number
+    pointerType: string
     startX: number
     startY: number
     handle: HTMLElement
@@ -81,7 +96,8 @@ export function useCardDrag<T>(options: CardDragOptions<T>) {
     window.clearTimeout(candidate.timer)
 
     const box =
-      handle.closest('[data-card]')?.getBoundingClientRect() ?? handle.getBoundingClientRect()
+      handle.closest('[data-card], [data-task-id]')?.getBoundingClientRect() ??
+      handle.getBoundingClientRect()
     size.value = { width: box.width, height: box.height }
     offset.value = { x: pointer.value.x - box.left, y: pointer.value.y - box.top }
 
@@ -94,6 +110,8 @@ export function useCardDrag<T>(options: CardDragOptions<T>) {
     }
     document.body.classList.add('select-none')
     item.value = dragged
+    // Ein kurzes Rütteln bestätigt das Aufnehmen, wo das Gerät es kann (nicht auf dem iPhone).
+    if (candidate.pointerType === 'touch') navigator.vibrate?.(15)
   }
 
   function onKeydown(event: KeyboardEvent): void {
@@ -102,9 +120,17 @@ export function useCardDrag<T>(options: CardDragOptions<T>) {
 
   /** Am Rand mitscrollen — sonst sind weit aussen liegende Ziele unerreichbar. */
   function autoScroll(x: number, y: number): void {
-    const container = options.scrollContainer?.()
-    if (!container) return
-    const box = container.getBoundingClientRect()
+    const found = options.scrollContainer?.({ x, y }) ?? null
+    for (const container of Array.isArray(found) ? found : [found]) {
+      if (container) scrollEdge(container, x, y)
+    }
+  }
+
+  function scrollEdge(container: Element, x: number, y: number): void {
+    const box =
+      container === document.scrollingElement
+        ? { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight }
+        : container.getBoundingClientRect()
     const zone = 64
     const step = 14
     if (container.scrollWidth > container.clientWidth) {
@@ -126,6 +152,11 @@ export function useCardDrag<T>(options: CardDragOptions<T>) {
         Math.abs(event.clientX - candidate.startX) > MOVE_THRESHOLD ||
         Math.abs(event.clientY - candidate.startY) > MOVE_THRESHOLD
       if (!far) return
+      // In der Liste heisst Wischen vor der Haltezeit: scrollen, nicht ziehen.
+      if (options.touchHoldOnly && candidate.pointerType !== 'mouse') {
+        cleanup()
+        return
+      }
       begin()
     }
 
@@ -146,11 +177,47 @@ export function useCardDrag<T>(options: CardDragOptions<T>) {
   function onUp(event: PointerEvent): void {
     if (!candidate || candidate.pointerId !== event.pointerId) return
     const dragged = item.value
+    // Nach einem Zug ist das Loslassen kein Klick: sonst hakte eine gehaltene
+    // und am Platz losgelassene Zeile ab, öffnete den Dialog oder den Laden.
+    if (dragged) swallowNextClick()
     // Frisch bestimmt statt aus `overKey` übernommen: bei einem schnellen Zug
     // kam das letzte Einzelbild nie, und der Zug fiele lautlos aus.
     const target = dragged ? validTargetAt(dragged, event.clientX, event.clientY) : null
     cleanup()
-    if (dragged && target) void options.onDrop(dragged, target)
+    if (dragged && target) {
+      void options.onDrop(dragged, target, { x: event.clientX, y: event.clientY })
+    }
+  }
+
+  /**
+   * Schluckt den einen `click`, den der Browser nach dem Loslassen an das
+   * Element unter dem Finger schickt. Fällt keiner (Loslassen über einer
+   * anderen Stelle), räumt der nächste `pointerdown` oder die Frist auf.
+   */
+  function swallowNextClick(): void {
+    const swallow = (event: Event): void => {
+      event.preventDefault()
+      event.stopPropagation()
+      release()
+    }
+    const release = (): void => {
+      window.clearTimeout(timer)
+      window.removeEventListener('click', swallow, true)
+      window.removeEventListener('pointerdown', release, true)
+    }
+    const timer = window.setTimeout(release, 400)
+    window.addEventListener('click', swallow, true)
+    window.addEventListener('pointerdown', release, true)
+  }
+
+  /** Während des Ziehens scrollt der Finger nicht die Seite (Liste auf dem Handy). */
+  function onTouchMove(event: TouchEvent): void {
+    if (item.value !== null && event.cancelable) event.preventDefault()
+  }
+
+  /** Langes Drücken öffnet sonst das Kontextmenü (Android) über der gehaltenen Zeile. */
+  function onContextMenu(event: Event): void {
+    if (candidate || item.value !== null) event.preventDefault()
   }
 
   function onCancel(event: PointerEvent): void {
@@ -165,6 +232,10 @@ export function useCardDrag<T>(options: CardDragOptions<T>) {
     method('pointerup', onUp as EventListener)
     method('pointercancel', onCancel as EventListener)
     method('keydown', onKeydown as EventListener)
+    if (options.touchHoldOnly) {
+      method('touchmove', onTouchMove as EventListener, { passive: false })
+      method('contextmenu', onContextMenu as EventListener)
+    }
   }
 
   function cleanup(): void {
@@ -185,6 +256,7 @@ export function useCardDrag<T>(options: CardDragOptions<T>) {
     candidate = {
       item: dragged,
       pointerId: event.pointerId,
+      pointerType: event.pointerType,
       startX: event.clientX,
       startY: event.clientY,
       handle: event.currentTarget as HTMLElement,

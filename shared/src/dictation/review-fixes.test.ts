@@ -338,7 +338,6 @@ describe('Lens 1, Nr. 9 und Lens 3, Nr. 5: Art-Wechsel ohne stillen Verlust', ()
       fromDate: '2026-12-07',
       dueDate: '2026-12-13',
       estimatedMinutes: null,
-      priority: 'NONE',
       tagIds: [],
     }
     const shipment = convertDraft(task, 'SHIPMENT', { modelEntry: modelEntry({}) }, ctx)

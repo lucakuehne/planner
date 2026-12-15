@@ -100,20 +100,17 @@ export function inputsToIso(day: string, time24: string): string | null {
   return new Date(`${day}T${time24 || '00:00'}:00`).toISOString()
 }
 
+/**
+ * Die frühere Priorität — nur noch für alte Verlaufseinträge («Priorität: Hoch →
+ * Keine»). Aufgaben haben keine Priorität mehr; die eigene Reihenfolge ersetzt
+ * sie (`docs/entwurf-orte-reihenfolge-nachfragen.md`, R1a).
+ */
 export const PRIORITY_LABELS: Record<string, string> = {
   NONE: 'Keine',
   LOW: 'Niedrig',
   MEDIUM: 'Mittel',
   HIGH: 'Hoch',
   URGENT: 'Dringend',
-}
-
-export const PRIORITY_CLASSES: Record<string, string> = {
-  NONE: 'text-muted-foreground',
-  LOW: 'text-muted-foreground',
-  MEDIUM: 'text-foreground',
-  HIGH: 'text-warning-foreground',
-  URGENT: 'text-destructive',
 }
 
 export const EVENT_STATUS_LABELS: Record<string, string> = {

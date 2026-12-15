@@ -1,8 +1,8 @@
 import {
   DICTATION_DRAFT_KINDS,
   DICTATION_ENTITY_KINDS,
-  dictationDraftSchema,
-  dictationModelEntrySchema,
+  storedDictationDraftSchema,
+  storedModelEntrySchema,
   type DictationEntityKind,
   type DictationKindHistory,
   type DictationReviewCard,
@@ -168,9 +168,9 @@ const duplicateAckSchema = z.discriminatedUnion('source', [
 const cardSchema = z.object({
   entryId: z.string().min(1),
   sectionId: z.string().min(1),
-  draft: dictationDraftSchema,
-  modelEntry: dictationModelEntrySchema,
-  previousDrafts: z.partialRecord(z.enum(DICTATION_DRAFT_KINDS), dictationDraftSchema),
+  draft: storedDictationDraftSchema,
+  modelEntry: storedModelEntrySchema,
+  previousDrafts: z.partialRecord(z.enum(DICTATION_DRAFT_KINDS), storedDictationDraftSchema),
   checked: z.boolean(),
   duplicateAck: duplicateAckSchema.nullable(),
   lostCheck: z.boolean(),

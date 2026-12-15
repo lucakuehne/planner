@@ -38,7 +38,6 @@ interface DueRow {
   title: string
   latest_end_at: Date
   color: string | null
-  priority: string
   status_category: string
   estimated_duration_minutes: number | null
 }
@@ -48,7 +47,7 @@ interface DueRow {
  * Aufgabe — `null` ohne Tag, dann zeichnet die Oberfläche neutral.
  */
 const DUE_COLUMNS = `t.id, t.title, t.latest_end_at, ${tagColorSql('TASK', 't.id')} AS color,
-  t.priority, s.category AS status_category, t.estimated_duration_minutes`
+  s.category AS status_category, t.estimated_duration_minutes`
 
 /** Höchstens ein Vierteljahr auf einmal — sonst wird die Antwort unbrauchbar gross. */
 const MAX_WINDOW_DAYS = 100
@@ -275,7 +274,7 @@ export class CalendarService {
          FROM tasks t
          JOIN statuses s ON s.id = t.status_id
         WHERE ${where} AND s.category NOT IN ('DONE', 'CANCELLED')
-        ORDER BY t.latest_end_at ASC`,
+        ORDER BY t.latest_end_at ASC, t.sort_order ASC, t.id ASC`,
       params,
     )
     return rows.map((row) => this.toChip(row))
@@ -291,7 +290,7 @@ export class CalendarService {
           AND t.latest_end_at IS NOT NULL AND t.latest_end_at <= $2
           AND t.workspace_id = $1
           AND s.category NOT IN ('DONE', 'CANCELLED')
-        ORDER BY t.latest_end_at ASC
+        ORDER BY t.latest_end_at ASC, t.sort_order ASC, t.id ASC
         LIMIT 100`,
       [scope.workspaceId, before],
     )
@@ -372,7 +371,6 @@ export class CalendarService {
       // davor, also auf den letzten Tag, an dem die Aufgabe zu erledigen ist.
       date: localDateOf(new Date(row.latest_end_at.getTime() - 1), APP_TIMEZONE),
       color: row.color,
-      priority: row.priority,
       statusCategory: row.status_category,
       isOverdue: row.latest_end_at.getTime() <= Date.now(),
       estimatedDurationMinutes: row.estimated_duration_minutes,

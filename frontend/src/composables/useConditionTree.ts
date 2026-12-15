@@ -165,7 +165,7 @@ export function changeLeaf(
   let operator = patch.operator ?? leaf.operator
   if (type && !operatorsFor(type).includes(operator)) operator = operatorsFor(type)[0]!
   // Ein anderes Feld heisst ein anderer Werttyp: „Coiffeur" passt als Text,
-  // aber nicht als Datum oder Priorität — der Wert beginnt neu. Nur ein
+  // aber nicht als Datum oder Status-Kategorie — der Wert beginnt neu. Nur ein
   // anderer Operator am selben Feld behält den Wert, wenn er noch passt.
   const fieldChanged = patch.field !== undefined && patch.field !== leaf.field
   const operatorChanged = patch.operator !== undefined

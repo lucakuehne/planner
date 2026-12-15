@@ -26,7 +26,6 @@ import {
   type PlainDate,
   type StatusCategory,
   type TargetCandidateInput,
-  type TaskPriority,
 } from '@planner/shared'
 import { DataSource, type EntityManager } from 'typeorm'
 import { type AuthContext } from '../auth/auth-context'
@@ -80,7 +79,6 @@ interface TaskRow {
   earliest_start_at: Date | null
   latest_end_at: Date | null
   estimated_duration_minutes: number | null
-  priority: TaskPriority
   category: StatusCategory
   created_at: Date
 }
@@ -114,7 +112,7 @@ interface ShipmentRow {
 }
 
 const TASK_SELECT = `SELECT t.id, t.title, t.earliest_start_at, t.latest_end_at,
-         t.estimated_duration_minutes, t.priority, s.category, t.created_at
+         t.estimated_duration_minutes, s.category, t.created_at
     FROM tasks t JOIN statuses s ON s.id = t.status_id`
 
 const ITEM_SELECT = `SELECT pi.id, pi.name, pi.quantity, pi.needed_by::text AS needed_by,
@@ -141,7 +139,6 @@ function taskInput(row: TaskRow, today: PlainDate): TargetCandidateInput {
     earliestStartAt: row.earliest_start_at ? new Date(row.earliest_start_at) : null,
     latestEndAt: row.latest_end_at ? new Date(row.latest_end_at) : null,
     estimatedMinutes: row.estimated_duration_minutes,
-    priority: row.priority,
     statusCategory: row.category,
   })
   return {

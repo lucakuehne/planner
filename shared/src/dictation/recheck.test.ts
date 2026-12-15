@@ -46,7 +46,6 @@ function taskDraft(extra: Partial<DictationTaskDraft> = {}): DictationTaskDraft 
     fromDate: null,
     dueDate: '2026-12-04',
     estimatedMinutes: null,
-    priority: 'NONE',
     tagIds: [],
     ...extra,
   }

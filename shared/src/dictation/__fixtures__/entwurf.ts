@@ -24,7 +24,6 @@ export function modelEntry(partial: Partial<DictationModelEntry>): DictationMode
     unsure: [],
     recognitionFixes: [],
     tags: [],
-    priority: 'NONE',
     note: '',
     recurrence: '',
     dueDate: NO_DATE,

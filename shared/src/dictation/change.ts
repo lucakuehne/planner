@@ -12,7 +12,6 @@ import {
   type DictationTargetCandidate,
   type DictationTargetSnapshot,
 } from '../contracts/dictation.js'
-import type { TaskPriority } from '../constants.js'
 import { addPlainDays, plainDaysBetween } from '../procurement/plain-date.js'
 import { MAX_ESTIMATED_DURATION_MINUTES } from '../tasks/dates.js'
 import { replaceEszett } from '../text/fold.js'
@@ -49,14 +48,19 @@ import type {
 
 // ── Grundbegriffe ────────────────────────────────────────────────────────────
 
-/** Felder, die verglichen (E6) und beim Rückgängig zurückgesetzt werden. */
+/**
+ * Felder, die verglichen (E6) und beim Rückgängig zurückgesetzt werden.
+ *
+ * Ältere Rückgängig-Angaben (`dictation_changes.undo`) können noch
+ * `priority` enthalten; die Priorität gibt es nicht mehr, der Wert wird beim
+ * Vergleich und beim Zurücksetzen übersprungen.
+ */
 export const TOUCHED_FIELDS = [
   'title',
   'timing',
   'location',
   'dates',
   'estimatedMinutes',
-  'priority',
   'quantity',
   'neededBy',
   'shops',
@@ -83,7 +87,6 @@ export const EMPTY_CHANGE_VALUES: DictationChangeValues = {
   location: null,
   fromDate: null,
   dueDate: null,
-  priority: null,
   quantity: null,
   neededBy: null,
   shops: null,
@@ -159,7 +162,6 @@ const UNSURE_CHANGE: Partial<Record<DictationUnsureField, DictationFlagField>> =
   merchant: 'merchant',
   pickupPlace: 'pickupPlace',
   tracking: 'tracking',
-  priority: 'priority',
   note: 'note',
   shipmentType: 'op',
 }
@@ -231,7 +233,6 @@ export function changeDraftFromModel(
     location: c.text(entry.location, 500, 'location'),
     fromDate,
     dueDate,
-    priority: entry.priority === 'NONE' ? null : entry.priority,
     quantity: c.text(entry.quantity, 50, 'quantity'),
     neededBy,
     shops: shop ? [shop] : null,
@@ -606,7 +607,6 @@ function applyTask(
     m.add('fromDate', 'INVALID', 'FROM_AFTER_DUE')
   }
   if (ch.durationMinutes !== null) a.estimatedMinutes = ch.durationMinutes
-  if (ch.priority !== null) a.priority = ch.priority
   if (ch.title !== null) a.title = ch.title
   // Uhrzeit und Ort einer Aufgabe: als Zeilen in die Beschreibung (wie beim Anlegen).
   let timeLine: string | null = null
@@ -750,7 +750,6 @@ function diffTouched(b: DictationTargetSnapshot, a: DictationTargetSnapshot): To
   if (a.kind === 'TASK' && b.kind === 'TASK') {
     if (a.fromDate !== b.fromDate || a.dueDate !== b.dueDate) out.push('dates')
     if (a.estimatedMinutes !== b.estimatedMinutes) out.push('estimatedMinutes')
-    if (a.priority !== b.priority) out.push('priority')
   }
   if (a.kind === 'ITEM' && b.kind === 'ITEM') {
     if (a.quantity !== b.quantity) out.push('quantity')
@@ -917,7 +916,6 @@ export interface TaskChangeUpdate {
   /** Beginn des gemeinten Tages; `normalizeTaskDate` macht auf dem Server die exklusive Grenze daraus. */
   latestEndAt?: string | null
   estimatedDurationMinutes?: number | null
-  priority?: TaskPriority
 }
 export interface EventChangeUpdate {
   title?: string
@@ -992,7 +990,6 @@ function updateFor(
         update.latestEndAt = target.dueDate ? startOfLocalDay(target.dueDate).toISOString() : null
       }
       if (has('estimatedMinutes')) update.estimatedDurationMinutes = target.estimatedMinutes
-      if (has('priority')) update.priority = target.priority
       return { kind: 'TASK', op: 'UPDATE', update, noteAppend }
     }
     case 'EVENT': {
@@ -1100,14 +1097,6 @@ export interface ChangeSummaryLine {
   label: string | null
   from: string
   to: string
-}
-
-const PRIORITY_TEXT: Record<TaskPriority, string> = {
-  NONE: '–',
-  LOW: 'niedrig',
-  MEDIUM: 'mittel',
-  HIGH: 'hoch',
-  URGENT: 'dringend',
 }
 
 function dayText(date: PlainDate | null, today: PlainDate): string {
@@ -1233,13 +1222,6 @@ export function changeSummary(
         label: 'Dauer',
         from: minutes(before.estimatedMinutes),
         to: minutes(a.estimatedMinutes),
-      })
-    }
-    if (has('priority')) {
-      lines.push({
-        label: 'Priorität',
-        from: PRIORITY_TEXT[before.priority],
-        to: PRIORITY_TEXT[a.priority],
       })
     }
   }

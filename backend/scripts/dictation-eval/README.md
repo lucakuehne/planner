@@ -35,7 +35,7 @@ Pro erwartetem Eintrag: `kind` (TASK, EVENT, PURCHASE, SHIPMENT, UNKNOWN, CHANGE
 
 ## Feldnamen
 
-Die Erwartungen benutzen die Namen des Modellschemas (`backend/src/dictation/dictation-model-schema.ts`): `startTime`, `endTime`, `durationMinutes` (bei Terminen die gesagte Dauer, bei Aufgaben die gesagte geschätzte), `allDay`, `showAsFree`, `location`, `priority`, `tags`, `quantity` (Text wie gesagt, etwa «2 Liter»), `shop`, `note`, `recurrence` und die Sendungsfelder.
+Die Erwartungen benutzen die Namen des Modellschemas (`backend/src/dictation/dictation-model-schema.ts`): `startTime`, `endTime`, `durationMinutes` (bei Terminen die gesagte Dauer, bei Aufgaben die gesagte geschätzte), `allDay`, `showAsFree`, `location`, `tags`, `quantity` (Text wie gesagt, etwa «2 Liter»), `shop`, `note`, `recurrence` und die Sendungsfelder.
 
 Einige Erwartungen sind kürzer geschrieben; der Bewerter bildet sie auf das Schema ab (`conventions.scorerAliases` in `dataset.json`):
 

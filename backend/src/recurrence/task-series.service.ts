@@ -13,6 +13,7 @@ import {
   type TaskPrototype,
 } from '@planner/shared'
 import { IsNull, type EntityManager } from 'typeorm'
+import { placeTask } from '../common/sort-order'
 import { Task } from '../tasks/task.entity'
 import { TimeBlock } from '../time-blocks/time-block.entity'
 import { RecurrenceSeries } from './recurrence-series.entity'
@@ -45,7 +46,6 @@ export class TaskSeriesService {
     const prototype: TaskPrototype = {
       title: task.title,
       descriptionMd: task.descriptionMd,
-      priority: task.priority,
       estimatedDurationMinutes: task.estimatedDurationMinutes,
       assigneeUserId: task.assigneeUserId,
       tagIds: [],
@@ -136,6 +136,8 @@ export class TaskSeriesService {
     completedAt: Date,
     /** `series_occurrence_start` der abgehakten Instanz — der Bezug der Einrastung. */
     previousOccurrenceStart?: Date | null,
+    /** Die abgehakte Aufgabe: ihr Platz in der Reihenfolge geht an die Folgeaufgabe. */
+    predecessorId?: string | null,
   ): Promise<Task | null> {
     if (series.mode !== 'AFTER_COMPLETION') return null
     if (!series.afterCompletionCount || !series.afterCompletionUnit) return null
@@ -186,10 +188,8 @@ export class TaskSeriesService {
     const statusId = statusRows[0]?.id
     if (!statusId) return null
 
-    const sortRows = await manager.query<Array<{ next: string }>>(
-      `SELECT COALESCE(MAX(sort_order), 0) + 1000 AS next FROM tasks WHERE workspace_id = $1`,
-      [series.workspaceId],
-    )
+    // Die Folgeaufgabe übernimmt den Platz der erledigten (eigene Reihenfolge).
+    const sortOrder = await this.successorPlace(manager, series.workspaceId, predecessorId ?? null)
 
     const successor = await tasks.save(
       tasks.create({
@@ -198,13 +198,12 @@ export class TaskSeriesService {
         title: proto.title,
         descriptionMd: proto.descriptionMd,
         statusId,
-        priority: proto.priority,
         assigneeUserId: proto.assigneeUserId,
         earliestStartAt: occurrenceStart,
         latestEndAt,
         estimatedDurationMinutes: proto.estimatedDurationMinutes,
         reminderOffsetMinutes: proto.reminderOffsetMinutes,
-        sortOrder: sortRows[0]?.next ?? '1000',
+        sortOrder,
         seriesId: series.id,
         seriesOccurrenceStart: occurrenceStart,
       }),
@@ -229,6 +228,47 @@ export class TaskSeriesService {
       )
     }
     return successor
+  }
+
+  /**
+   * Der Platz der Folgeaufgabe in der eigenen Reihenfolge
+   * (`docs/entwurf-orte-reihenfolge-nachfragen.md`, 2.2 und 6.2).
+   *
+   * Sie übernimmt den Wert der erledigten Vorgängerin, und die Vorgängerin
+   * rückt ans Ende ihrer Gruppe. So rutscht «Blumen giessen» nicht bei jedem
+   * Abhaken ans Ende, und es halbiert sich keine Lücke. Geschrieben wird roh
+   * und ohne `updated_at`.
+   *
+   * Ohne Vorgängerin auf oberster Ebene (Unteraufgabe, gelöscht, fehlend)
+   * kommt die Folgeaufgabe wie jede neue Aufgabe ans Ende.
+   */
+  private async successorPlace(
+    manager: EntityManager,
+    workspaceId: string,
+    predecessorId: string | null,
+  ): Promise<string> {
+    const group = { workspaceId, parentTaskId: null }
+    if (predecessorId) {
+      const rows = await manager.query<Array<{ parent_task_id: string | null }>>(
+        `SELECT parent_task_id FROM tasks WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL`,
+        [predecessorId, workspaceId],
+      )
+      if (rows[0] && rows[0].parent_task_id === null) {
+        // Das Ende ohne die Vorgängerin selbst; erst danach ihren (womöglich
+        // eben neu verteilten) Wert lesen.
+        const end = await placeTask(manager, { ...group, taskId: predecessorId }, {})
+        const [own] = await manager.query<Array<{ sort_order: string }>>(
+          `SELECT sort_order FROM tasks WHERE id = $1`,
+          [predecessorId],
+        )
+        await manager.query(`UPDATE tasks SET sort_order = $2 WHERE id = $1`, [
+          predecessorId,
+          end.sortOrder,
+        ])
+        return own!.sort_order
+      }
+    }
+    return String((await placeTask(manager, group, {})).sortOrder)
   }
 
   /**

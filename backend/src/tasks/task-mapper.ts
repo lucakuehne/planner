@@ -7,7 +7,6 @@ import {
   type ShipmentDirection,
   type StatusCategory,
   type TaskDto,
-  type TaskPriority,
   type TaskRefDto,
   type CalendarUnit,
 } from '@planner/shared'
@@ -29,7 +28,6 @@ export interface TaskRow {
   title: string
   description_md: string | null
   status_id: string
-  priority: TaskPriority
   assignee_user_id: string | null
   earliest_start_at: Date | null
   latest_start_at: Date | null
@@ -94,7 +92,6 @@ export function toTaskDto(row: TaskRow, relations: TaskRelations, now: Date): Ta
     statusName: row.status_name,
     statusColor: row.status_color,
     statusCategory: row.status_category,
-    priority: row.priority,
 
     earliestStartAt: iso(row.earliest_start_at),
     latestStartAt: iso(row.latest_start_at),

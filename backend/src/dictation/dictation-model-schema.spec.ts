@@ -21,11 +21,21 @@ export const MESSREIHE_2026_12_02_LENGTH = 2210
 /**
  * Das erweiterte Schema mit Änderungen an Bestehendem
  * (`docs/spec-diktat-aendern.md`, 5): 26 Eigenschaften je Eintrag, weiter
- * 5 Objekte, 57 Enum-Werte. **Noch nicht gegen die API gemessen; vor dem
- * Produktivbetrieb Messreihe nach Ja des Nutzers.**
+ * 5 Objekte, 57 Enum-Werte, 2553 Zeichen. Als Beleg stehen gelassen.
  */
-const SCHEMA_2026_12_14_SHA256 = '49a326e4effcb697731903a72b4bf7beef2e946335b7fb98d607bfe5903c26b5'
-const SCHEMA_2026_12_14_LENGTH = 2553
+export const SCHEMA_2026_12_14_LENGTH = 2553
+
+/**
+ * Ohne Priorität (`docs/entwurf-orte-reihenfolge-nachfragen.md`, 10.1, R1a):
+ * 25 Eigenschaften je Eintrag, weiter 5 Objekte, 52 Enum-Werte, 87 Zeichen
+ * weniger als am 14.12.2026. Eine reine Verkleinerung (kein neues Objekt,
+ * keine neue Liste); die Grammatik kann dadurch nur kleiner werden. **Noch
+ * nicht gegen die API gemessen; vor dem Produktivbetrieb Messreihe nach Ja
+ * des Nutzers.**
+ */
+const SCHEMA_OHNE_PRIORITAET_SHA256 =
+  '8233e14b74552223c16e362d64f6c3d68560c6445b13afd718b845cf4cc5a259'
+const SCHEMA_OHNE_PRIORITAET_LENGTH = 2466
 
 type Node = Record<string, unknown>
 
@@ -49,7 +59,6 @@ const sampleEntry: DictationModelEntry = {
   unsure: [],
   recognitionFixes: [],
   tags: [],
-  priority: 'NONE',
   note: '',
   recurrence: '',
   dueDate: NONE_DATE,
@@ -90,7 +99,6 @@ const sampleWire: DictationWireEntry = {
   unsure: [],
   recognitionFixes: [],
   tags: [],
-  priority: 'NONE',
   note: '',
   recurrence: '',
   dates: [{ field: 'date', value: '2026-12-03', basis: 'TODAY_OFFSET', weekday: 0, offset: 1 }],
@@ -158,7 +166,8 @@ describe('dictationJsonSchema', () => {
   it('beschreibt die Wire-Form (Daten und Uhrzeiten als Listen)', () => {
     const entry = (schema.properties as Record<string, Node>).entries!.items as Node
     expect(Object.keys(entry.properties as Node).sort()).toEqual(Object.keys(sampleWire).sort())
-    expect(Object.keys(entry.properties as Node)).toHaveLength(26)
+    expect(Object.keys(entry.properties as Node)).toHaveLength(25)
+    expect(entry.properties).not.toHaveProperty('priority')
   })
 
   it('Änderungen: nur Skalare am Ende, bisheriges Datum und Uhrzeit in den Listen', () => {
@@ -185,16 +194,19 @@ describe('dictationJsonSchema', () => {
    * Die Messreihe vom 02.12.2026 (32 Diktate, alle richtig) lief mit dem
    * Schema `MESSREIHE_2026_12_02_*`. Die Erweiterung um Änderungen
    * (14.12.2026) ändert, was die KI bekommt: +343 Zeichen, keine neuen
-   * Objekte. Noch nicht gegen die API gemessen; vor dem Produktivbetrieb
-   * Messreihe nach Ja des Nutzers. Ändert sich das Schema erneut, gehört
-   * wieder eine Messung dazu, und erst danach eine neue Prüfsumme.
+   * Objekte. Der Wegfall der Priorität (R1a) nimmt wieder 87 Zeichen und
+   * 5 Enum-Werte weg. Beides noch nicht gegen die API gemessen; vor dem
+   * Produktivbetrieb Messreihe nach Ja des Nutzers. Ändert sich das Schema
+   * erneut, gehört wieder eine Messung dazu, und erst danach eine neue
+   * Prüfsumme.
    */
-  it('Schema an die KI ist bytegleich zum Stand vom 14.12.2026 (ungemessen)', () => {
+  it('Schema an die KI ist bytegleich zum Stand ohne Priorität (ungemessen)', () => {
     const text = JSON.stringify(dictationJsonSchema())
-    expect(text).toHaveLength(SCHEMA_2026_12_14_LENGTH)
-    expect(createHash('sha256').update(text).digest('hex')).toBe(SCHEMA_2026_12_14_SHA256)
-    expect(text.length - MESSREIHE_2026_12_02_LENGTH).toBe(343)
-    expect(MESSREIHE_2026_12_02_SHA256).not.toBe(SCHEMA_2026_12_14_SHA256)
+    expect(text).toHaveLength(SCHEMA_OHNE_PRIORITAET_LENGTH)
+    expect(createHash('sha256').update(text).digest('hex')).toBe(SCHEMA_OHNE_PRIORITAET_SHA256)
+    expect(SCHEMA_2026_12_14_LENGTH - text.length).toBe(87)
+    expect(text.length - MESSREIHE_2026_12_02_LENGTH).toBe(256)
+    expect(MESSREIHE_2026_12_02_SHA256).not.toBe(SCHEMA_OHNE_PRIORITAET_SHA256)
   })
 })
 

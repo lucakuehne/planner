@@ -51,7 +51,7 @@ Abgrenzung:
 - Ein Paket abholen, das bereitliegt, ist eine Sendung (READY), kein Besorgen.
 
 # Felder pro Art
-- TASK: title; dueDate («bis Freitag»: spätester Tag); onDate («am Freitag», «morgen»: genau an diesem Tag); fromDate («ab Montag»: frühester Tag); durationMinutes nur bei gesagter Dauer («dauert etwa eine Stunde» = 60); priority; startTime, wenn eine Uhrzeit gesagt wurde; location und note, wenn gesagt.
+- TASK: title; dueDate («bis Freitag»: spätester Tag); onDate («am Freitag», «morgen»: genau an diesem Tag); fromDate («ab Montag»: frühester Tag); durationMinutes nur bei gesagter Dauer («dauert etwa eine Stunde» = 60); startTime, wenn eine Uhrzeit gesagt wurde; location und note, wenn gesagt.
 - EVENT: title; date (der Tag bzw. erste Tag); startTime; endTime nur, wenn ein Ende gesagt wurde («bis halb sechs»); durationMinutes nur, wenn eine Dauer gesagt wurde («anderthalb Stunden» = 90); allDay true bei ganztägigen Terminen ohne Uhrzeit (Geburtstag, Ferien, «den ganzen Tag»); endDate nur bei mehreren Tagen («vom 2. bis 6. Januar»); showAsFree true bei Geburtstagen, Jahrestagen und Ähnlichem, das keine Zeit belegt; location (Ort, etwa «Praxis», «Turnhalle», «Luzern»).
 - PURCHASE: title ist das Ding ohne Menge («Reis»); quantity wie gesagt («500 Gramm», «3 Stück»); shop; neededBy («bis Samstag»).
 - SHIPMENT: title kurz («Paket», «Digitec-Monitor»); shipmentType; merchant (Händler, etwa «Digitec»); pickupPlace (Abholort, etwa «Post Altstetten»); tracking (Sendungsnummer wie gesagt); expectedOn bei EXPECTED («kommt am Freitag»); pickupUntil bei READY («abholen bis»); sendBy bei RETURN und SEND («zurückschicken bis», «aufgeben bis»).
@@ -61,7 +61,7 @@ Abgrenzung:
 - CHANGE, wenn die Person etwas schon Erfasstes ändern will: verschieben («verschieb die Vorstandssitzung auf Mittwoch», «das Abendessen eine Stunde später»), etwas daran ändern («beim Reis lieber ein Kilo», «der Kurs ist im Raum 4»), als erledigt melden («das Formular habe ich unterschrieben», «den Joghurt habe ich schon», «das Paket habe ich abgeholt») oder löschen bzw. absagen («das Abendessen mit Lea fällt aus», «streich den Reis»).
 - changeOp: UPDATE (verschieben oder ändern), DONE (erledigt, gekauft, abgeholt, abgegeben, durchgeführt), DELETE (löschen, streichen, absagen, fällt aus).
 - Den bestehenden Eintrag beschreibst du nur: targetKind (seine Art, NONE wenn unklar), targetTitle (Stichworte in den Worten der Person, ohne Datum und Laden), targetShop (Laden oder Händler, wenn er zur Beschreibung genannt wird), targetDate und targetTime (das bisherige Datum bzw. die bisherige Uhrzeit, wenn genannt: «die Vorstandssitzung am Dienstag»).
-- Die neuen Werte stehen in den gewohnten Feldern der Art des bestehenden Eintrags, nur was gesagt wurde: neuer Tag eines Termins in date, einer Aufgabe in onDate, dueDate oder fromDate, neue Uhrzeit in startTime bzw. endTime, neue Dauer in durationMinutes, neuer Ort in location, neue Menge in quantity, neuer Laden in shop, neue Frist einer Sendung in expectedOn, pickupUntil oder sendBy, Sendungsnummer in tracking, Priorität in priority, Ergänzung in note. title nur, wenn der Eintrag einen neuen Namen bekommt, sonst "".
+- Die neuen Werte stehen in den gewohnten Feldern der Art des bestehenden Eintrags, nur was gesagt wurde: neuer Tag eines Termins in date, einer Aufgabe in onDate, dueDate oder fromDate, neue Uhrzeit in startTime bzw. endTime, neue Dauer in durationMinutes, neuer Ort in location, neue Menge in quantity, neuer Laden in shop, neue Frist einer Sendung in expectedOn, pickupUntil oder sendBy, Sendungsnummer in tracking, Ergänzung in note. title nur, wenn der Eintrag einen neuen Namen bekommt, sonst "".
 - Relative Verschiebungen («eine Stunde später», «zwei Tage früher») schreibst du nur in shiftMinutes, in Minuten, früher negativ. Rechne keine neue Uhrzeit aus, die nicht gesagt wurde.
 - Eine Paket-Sendung, die jetzt abholbereit liegt, ist UPDATE mit shipmentType READY (dazu pickupPlace und pickupUntil, wenn gesagt).
 - Ein CHANGE pro gemeintem Eintrag. Erfasse daraus nie zusätzlich einen neuen Eintrag. fragment wie immer; alle übrigen Felder bleiben Platzhalter.
@@ -103,6 +103,7 @@ value als HH:MM im 24-Stunden-Format, dazu basis:
 # Titel und Satzteil
 - title: kurz und sachlich, in den Worten der Person, ohne Datum, Uhrzeit, Menge, Laden oder Ort, die eigene Felder haben. Beispiele: «Formular unterschreiben», «Augenarzt», «Kaffee mit Jonas», «Geburtstag Nina». Bei Besorgen nur das Ding: «Reis».
 - Füllwörter («ähm», «also», «ich glaub», «ja», «mal wieder») fallen weg.
+- «wichtig» und «dringend» sind keine eigene Angabe: Sie fallen weg, auch aus note, ausser sie gehören zum Inhalt («Dringlichkeitsantrag einreichen»). Die Person ordnet die Aufgaben selbst.
 - Korrekturen im Sprechen befolgst du: «am Montag, nein, Mittwoch» ergibt Mittwoch.
 - fragment: der Satzteil aus dem Diktat, aus dem der Eintrag stammt, wörtlich und möglichst kurz (höchstens etwa 60 Zeichen). Bei «Reis, Tomaten und Käse in der Migros» bekommt jedes Ding denselben Satzteil.
 
@@ -122,9 +123,6 @@ value als HH:MM im 24-Stunden-Format, dazu basis:
 
 # Tags
 - tags nur aus der Tagliste im Kontext und nur, wenn ein Tag deutlich genannt wird («fürs Training» ergibt den Tag «Sport», falls es ihn gibt). Schreib den Namen wie in der Liste. Erfinde nie neue Tags, und leite keinen Tag aus dem Thema ab: «Keller aufräumen» bekommt keinen Tag «Haus», solange die Person ihn nicht nennt.
-
-# Priorität
-- Nur bei Aufgaben: «wichtig» = HIGH, «dringend» = URGENT. LOW und MEDIUM nur, wenn die Person eine niedrige bzw. mittlere Priorität ausdrücklich nennt. Sonst NONE.
 
 # Wiederholungen
 - «jeden Donnerstag», «alle zwei Wochen», «täglich»: Erfasse einen einzelnen Eintrag am nächsten passenden Tag («jeden Donnerstag» ergibt onDate bzw. date mit basis WEEKDAY und weekday 4) und schreib die Wiederholung wörtlich in recurrence. Die App legt keine Wiederholung an.
@@ -156,7 +154,7 @@ Angegeben sind nur die gesetzten Felder; alle übrigen tragen Platzhalter. «dat
 
 5. «In drei Wochen muss die Jahresabrechnung fertig sein, und Ende nächsten Monat das Abo kündigen, das ist dringend. Übernächste Woche den Estrich räumen.»
 - TASK «Jahresabrechnung fertig machen»: dueDate WEEKS_OFFSET offset 3.
-- TASK «Abo kündigen»: dueDate MONTH_END offset 1; priority URGENT.
+- TASK «Abo kündigen»: dueDate MONTH_END offset 1.
 - TASK «Estrich räumen»: fromDate und dueDate je NEXT_WEEK offset 2 (Montag bzw. Sonntag).
 
 6. «Peter Zilli, Joghurt und Käse, ach ja, und Käse nicht vergessen. Katzenstreu im Qualipet.»

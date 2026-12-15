@@ -33,7 +33,7 @@ import Button from '@/components/ui/Button.vue'
 import Input from '@/components/ui/Input.vue'
 import { timeSummary as summarise } from '@/composables/useCompletion'
 import { applyTaskTemplate } from '@/composables/useTemplates'
-import { deadlineToIso, isoToDayInput, PRIORITY_LABELS } from '@/composables/useFormat'
+import { deadlineToIso, isoToDayInput } from '@/composables/useFormat'
 import { useModalFocus } from '@/composables/useModalFocus'
 import { useViewportFit } from '@/composables/useViewportFit'
 import { openShipment } from '@/composables/useProcurementDialogs'
@@ -103,7 +103,6 @@ const form = ref({
   title: '',
   descriptionMd: '',
   statusId: '',
-  priority: 'NONE',
   earliestStartAt: '',
   latestStartAt: '',
   latestEndAt: '',
@@ -232,7 +231,6 @@ watch(
       title: task?.title ?? props.defaultTitle ?? '',
       descriptionMd: task?.descriptionMd ?? '',
       statusId: task?.statusId ?? '',
-      priority: task?.priority ?? 'NONE',
       earliestStartAt: isoToDayInput(task?.earliestStartAt ?? null),
       latestStartAt: isoToDayInput(task?.latestStartAt ?? null),
       // Die Deadline ist die exklusive Grenze — angezeigt wird der Tag davor.
@@ -313,7 +311,6 @@ async function submit(): Promise<void> {
     ...(props.task ? {} : templateExtras.value),
     title: form.value.title.trim(),
     descriptionMd: form.value.descriptionMd.trim() || null,
-    priority: form.value.priority,
     earliestStartAt: deadlineToIso(form.value.earliestStartAt),
     latestStartAt: deadlineToIso(form.value.latestStartAt),
     latestEndAt: deadlineToIso(form.value.latestEndAt),
@@ -423,8 +420,9 @@ async function submit(): Promise<void> {
           <Input id="title" v-model="form.title" autofocus :invalid="!!fieldErrors.title" />
         </FormField>
 
-        <div class="grid gap-4 sm:grid-cols-2">
-          <FormField v-if="!draftMode" id="status" label="Status">
+        <!-- Keine Priorität: die eigene Reihenfolge in der Liste sagt, was wichtiger ist. -->
+        <div v-if="!draftMode" class="grid gap-4 sm:grid-cols-2">
+          <FormField id="status" label="Status">
             <select
               id="status"
               v-model="form.statusId"
@@ -438,18 +436,6 @@ async function submit(): Promise<void> {
                 :value="status.id"
               >
                 {{ status.name }}
-              </option>
-            </select>
-          </FormField>
-
-          <FormField id="priority" label="Priorität">
-            <select
-              id="priority"
-              v-model="form.priority"
-              class="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-            >
-              <option v-for="(label, value) in PRIORITY_LABELS" :key="value" :value="value">
-                {{ label }}
               </option>
             </select>
           </FormField>

@@ -186,7 +186,6 @@ const VALID_TEXT = JSON.stringify({
       unsure: [],
       recognitionFixes: [],
       tags: [],
-      priority: 'NONE',
       note: '',
       recurrence: '',
       dates: [{ field: 'dueDate', value: '2026-12-04', basis: 'WEEKDAY', weekday: 5, offset: 0 }],

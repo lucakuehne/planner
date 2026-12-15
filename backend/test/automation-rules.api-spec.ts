@@ -211,7 +211,7 @@ describe('Anlegen', () => {
             config: {
               type: 'UPDATE_FIELDS',
               target: 'TRIGGER',
-              fields: { priority: { kind: 'LITERAL', value: 'SEHR_HOCH' } },
+              fields: { estimatedDurationMinutes: { kind: 'LITERAL', value: -5 } },
             },
           },
         ],
@@ -219,7 +219,7 @@ describe('Anlegen', () => {
     )
     expect(response.status).toBe(400)
     expect(response.body.errors[0]).toMatchObject({
-      path: 'actions.0.config.fields.priority',
+      path: 'actions.0.config.fields.estimatedDurationMinutes',
       code: 'INVALID_VALUE',
     })
   })

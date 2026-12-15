@@ -130,17 +130,19 @@ describe('Folge 1: bestellt', () => {
     const digitec = await shop(luca, 'Digitec')
     const monitor = await item(luca, 'Monitor')
     const kabel = await item(luca, 'Kabel')
+    // Künftig, damit der Fall nicht mit dem Kalender kippt (vorher fest 12.12.2026).
+    const expectedOn = addDays(today(), 7)
     const result = await createShipment(luca, {
       direction: 'IN',
       shopId: digitec,
-      expectedOn: '2026-12-12',
+      expectedOn,
       items: [{ itemId: monitor }, { itemId: kabel, quantityNote: '2 Stk' }],
     })
     expect(result.shipment).toMatchObject({
       title: 'Digitec: Monitor +1',
       shopName: 'Digitec',
-      expectedOn: '2026-12-12',
-      date: '2026-12-12',
+      expectedOn,
+      date: expectedOn,
       state: 'EXPECTED',
       siblingCount: 0,
     })
@@ -502,7 +504,7 @@ describe('Folge 6: bereit und Abholen einplanen', () => {
             type: 'UPDATE_FIELDS',
             target: 'TRIGGER',
             fields: {
-              priority: { kind: 'LITERAL', value: 'URGENT' },
+              estimatedDurationMinutes: { kind: 'LITERAL', value: 20 },
               latestEndAt: { kind: 'EXPRESSION', expression: 'today + 3w' },
             },
           },
@@ -524,7 +526,7 @@ describe('Folge 6: bereit und Abholen einplanen', () => {
     )
     expect(runs.map((run) => run.status)).toEqual(['SUCCEEDED'])
     const task = (await luca.client.get(`/tasks/${s.taskId}`)).body
-    expect(task.priority).toBe('URGENT')
+    expect(task.estimatedDurationMinutes).toBe(20)
     expect(task.latestEndAt).toBe(endOfLocalDayExclusive(until).toISOString())
   })
 

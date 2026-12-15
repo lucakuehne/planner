@@ -125,10 +125,13 @@ describe('ENTITY_CREATED und FIELD_CHANGED', () => {
   })
 
   it('trifft, wenn eines der genannten Felder sich ändert', () => {
-    const config: TriggerConfig = { type: 'FIELD_CHANGED', fields: ['priority', 'latestEndAt'] }
+    const config: TriggerConfig = {
+      type: 'FIELD_CHANGED',
+      fields: ['estimatedDurationMinutes', 'latestEndAt'],
+    }
     const trifft = signal({
       trigger: 'FIELD_CHANGED',
-      changes: [{ field: 'priority', from: 'LOW', to: 'HIGH' }],
+      changes: [{ field: 'estimatedDurationMinutes', from: 30, to: 60 }],
     })
     const trifftNicht = signal({
       trigger: 'FIELD_CHANGED',
@@ -189,7 +192,7 @@ describe('validateTriggerConfig', () => {
   it('verlangt beim Datumsauslöser ein Datumsfeld', () => {
     expect(
       validateTriggerConfig(
-        { type: 'DATE_REACHED', anchorField: 'priority', offsetDays: 0, atLocalTime: '08:00' },
+        { type: 'DATE_REACHED', anchorField: 'title', offsetDays: 0, atLocalTime: '08:00' },
         'TASK',
       )[0]?.code,
     ).toBe('FIELD_NOT_DATE')
@@ -225,7 +228,7 @@ describe('describeTrigger', () => {
       TASK_COMPLETED: { type: 'TASK_COMPLETED' },
       EVENT_STATUS_CHANGED: { type: 'EVENT_STATUS_CHANGED', from: null, to: ['COMPLETED'] },
       ENTITY_CREATED: { type: 'ENTITY_CREATED' },
-      FIELD_CHANGED: { type: 'FIELD_CHANGED', fields: ['priority'] },
+      FIELD_CHANGED: { type: 'FIELD_CHANGED', fields: ['title'] },
       DATE_REACHED: {
         type: 'DATE_REACHED',
         anchorField: 'latestEndAt',
@@ -275,7 +278,7 @@ describe('„Feld ändert sich" auf gemeldete Felder', () => {
 
   it('weist berechnete Felder ab, die kein Schreibvorgang meldet', () => {
     const problems = validateTriggerConfig(
-      { type: 'FIELD_CHANGED', fields: ['openSubtaskCount', 'priority'] },
+      { type: 'FIELD_CHANGED', fields: ['openSubtaskCount', 'title'] },
       'TASK',
     )
     expect(problems.map((problem) => problem.code)).toEqual(['FIELD_NOT_OBSERVABLE'])

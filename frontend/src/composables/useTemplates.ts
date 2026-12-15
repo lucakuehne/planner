@@ -1,5 +1,5 @@
 import type { TemplateDto } from '@planner/shared'
-import { formatDuration, PRIORITY_LABELS } from '@/composables/useFormat'
+import { formatDuration } from '@/composables/useFormat'
 import { TAGS_ENABLED } from '@/lib/features'
 
 /**
@@ -24,11 +24,16 @@ type Payload = Record<string, unknown>
 export interface TaskTemplateFormPart {
   title: string
   descriptionMd: string
-  priority: string
   estimatedDurationMinutes: string
   tagIds: string[]
 }
 
+/**
+ * `priority` steht mit drin, obwohl es kein Feld mehr ist: eine Vorlage von
+ * vor dem Wegfall der Priorität (die Migration räumt sie auf, ein Gerät kann
+ * aber noch einen alten Stand haben) soll sie nicht als «Wert ohne Feld»
+ * weiterreichen.
+ */
 const TASK_FORM_KEYS = [
   'title',
   'descriptionMd',
@@ -51,7 +56,6 @@ export function applyTaskTemplate<T extends TaskTemplateFormPart>(
   const next = { ...form }
   if (typeof payload.title === 'string' && payload.title) next.title = payload.title
   if (typeof payload.descriptionMd === 'string') next.descriptionMd = payload.descriptionMd
-  if (typeof payload.priority === 'string') next.priority = payload.priority
   if (typeof payload.estimatedDurationMinutes === 'number') {
     next.estimatedDurationMinutes = String(payload.estimatedDurationMinutes)
   }
@@ -62,7 +66,7 @@ export function applyTaskTemplate<T extends TaskTemplateFormPart>(
 /** Der Editor in den Einstellungen: Vorlage → Eingabefelder. */
 export function taskTemplateToForm(payload: Payload): TaskTemplateFormPart {
   return applyTaskTemplate(
-    { title: '', descriptionMd: '', priority: 'NONE', estimatedDurationMinutes: '', tagIds: [] },
+    { title: '', descriptionMd: '', estimatedDurationMinutes: '', tagIds: [] },
     payload,
   ).form
 }
@@ -71,14 +75,13 @@ export function taskTemplateToForm(payload: Payload): TaskTemplateFormPart {
  * Der Editor in den Einstellungen: Eingabefelder → Vorlage.
  *
  * Leere Felder fallen weg, statt als leerer Wert gespeichert zu werden — eine
- * Vorlage mit `priority: 'NONE'` würde beim Anwenden eine gewählte Priorität
+ * Vorlage mit einer leeren Dauer würde beim Anwenden eine eingetragene Dauer
  * zurücksetzen. Werte ohne Feld aus `original` bleiben stehen.
  */
 export function taskFormToPayload(form: TaskTemplateFormPart, original: Payload = {}): Payload {
   const payload: Payload = extrasOf(original, TASK_FORM_KEYS)
   if (form.title.trim()) payload.title = form.title.trim()
   if (form.descriptionMd.trim()) payload.descriptionMd = form.descriptionMd.trim()
-  if (form.priority && form.priority !== 'NONE') payload.priority = form.priority
   const minutes = Number(form.estimatedDurationMinutes)
   if (form.estimatedDurationMinutes.trim() && minutes > 0) {
     payload.estimatedDurationMinutes = Math.round(minutes)
@@ -217,9 +220,6 @@ export function describeTemplate(template: Pick<TemplateDto, 'entityType' | 'ite
   if (typeof payload.title === 'string' && payload.title) parts.push(`„${payload.title}"`)
 
   if (template.entityType === 'TASK') {
-    if (typeof payload.priority === 'string' && payload.priority !== 'NONE') {
-      parts.push(`Priorität ${PRIORITY_LABELS[payload.priority] ?? payload.priority}`)
-    }
     if (typeof payload.estimatedDurationMinutes === 'number') {
       parts.push(formatDuration(payload.estimatedDurationMinutes))
     }

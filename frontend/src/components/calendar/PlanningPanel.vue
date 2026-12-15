@@ -12,8 +12,6 @@ import {
   formatTime,
   formatWeekday,
   formatDayMonth,
-  PRIORITY_CLASSES,
-  PRIORITY_LABELS,
 } from '@/composables/useFormat'
 
 /**
@@ -28,7 +26,8 @@ import {
  * entscheiden.
  *
  * Sortiert nach Deadline, Aufgaben ganz ohne Datum zuletzt — das Dringende
- * oben. Das erledigt der Server (`dueDate` sortiert `NULLS LAST`).
+ * oben. Das erledigt der Server (`dueDate` sortiert `NULLS LAST`); bei gleicher
+ * Frist gilt die eigene Reihenfolge.
  *
  * Nur Aufgaben der obersten Ebene: eine Unteraufgabe wird über ihre
  * Elternaufgabe geplant, und einzeln aufgezählt verdoppelte sie die Liste.
@@ -165,11 +164,6 @@ function toggle(): void {
   open.value = !open.value
   void nextTick(() => (open.value ? headerButton : stripButton).value?.focus())
 }
-
-/** „Keine" Priorität ist keine Information — sie stünde nur als Rauschen da. */
-function showsPriority(task: TaskDto): boolean {
-  return task.priority !== 'NONE'
-}
 </script>
 
 <template>
@@ -289,13 +283,6 @@ function showsPriority(task: TaskDto): boolean {
                   {{ formatDuration(task.estimatedDurationMinutes) }}
                 </span>
               </span>
-            </span>
-            <span
-              v-if="showsPriority(task)"
-              class="mt-0.5 shrink-0 text-xs"
-              :class="PRIORITY_CLASSES[task.priority]"
-            >
-              {{ PRIORITY_LABELS[task.priority] }}
             </span>
           </button>
         </li>

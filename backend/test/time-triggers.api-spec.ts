@@ -178,7 +178,12 @@ describe('Vor der Deadline', () => {
   it('belegt den Zeitschlitz auch, wenn die Bedingung nicht zutrifft — und prüft nicht jede Minute neu', async () => {
     const ruleId = await regel({
       triggerConfig: { type: 'BEFORE_DEADLINE', days: 0, atLocalTime: '09:00' },
-      conditionTree: { kind: 'LEAF', field: 'priority', operator: 'eq', value: 'URGENT' },
+      conditionTree: {
+        kind: 'LEAF',
+        field: 'estimatedDurationMinutes',
+        operator: 'eq',
+        value: 120,
+      },
     })
     await anlegen('/tasks', { title: 'Unwichtig', latestEndAt: '2026-11-05T12:00:00.000Z' })
     await jedeMinute(at('2026-11-05T08:00:00Z'), at('2026-11-05T08:10:00Z'))

@@ -13,6 +13,15 @@ committet. Er ändert nicht nur Diktat-Dateien, sondern auch `tasks.service.ts`,
 `ShoppingList.vue`, `ItemDialog.vue`, `ShipmentDialog.vue`, `queries.ts` und `router/table.ts`.
 Fast jedes Paket hier stiesse sonst auf Konflikte.
 
+> **Umsetzung (15.12.2026):** Die Pakete **R0, R1a und R1b** sind gebaut (eigene Reihenfolge,
+> Priorität weg auch im Diktat, Ziehen und Menü). Migrationen `1788620000000-OwnOrder` (Index
+> `ix_tasks_order`) und `1788630000000-RemovePriority` (Neuverteilung, Vorlagen, Prototypen,
+> Regeln, Sicherungen `_backup_task_order` und `_backup_priority_payloads`). Abweichungen: Eine
+> wieder geöffnete Serienaufgabe, deren unberührter Nachfolger weggeräumt wird, bekommt dessen Platz
+> zurück (2.2 «alter Platz»); Umsortieren ändert `updated_at` nicht (sonst gälte ein verschobener
+> Serien-Nachfolger als bearbeitet). Orte (O1–O3), Vervollständigen (V1, V2), Diktat-Orte (D1) und
+> Aufräumen (A1) folgen.
+
 Aufbau wie bei den anderen Entwürfen: Zuerst kommt, wie es sich für dich anfühlt. Danach folgen
 Entscheide und Begriffe. Das Technische steht gesammelt am Schluss, zuletzt die offenen Entscheide.
 

@@ -10,7 +10,6 @@ import {
   type DictationShipmentKind,
   type DictationShopRef,
   type DictationTaskDraft,
-  type TaskPriority,
 } from '@planner/shared'
 
 /**
@@ -167,7 +166,6 @@ function tooLong(value: string, max: number): string | null {
 export interface TaskDraftForm {
   title: string
   descriptionMd: string
-  priority: string
   /** «Frühestens beginnen» = `fromDate`. */
   earliestStartAt: string
   /** «Spätestens abschliessen» = `dueDate` (der Tag selbst, inklusiv). */
@@ -180,7 +178,6 @@ export function taskDraftToForm(draft: DictationTaskDraft): TaskDraftForm {
   return {
     title: draft.title,
     descriptionMd: draft.description ?? '',
-    priority: draft.priority,
     earliestStartAt: draft.fromDate ?? '',
     latestEndAt: draft.dueDate ?? '',
     estimatedDurationMinutes: draft.estimatedMinutes === null ? '' : String(draft.estimatedMinutes),
@@ -214,7 +211,6 @@ export function taskFormToDraft(
     fromDate: day(form.earliestStartAt),
     dueDate: day(form.latestEndAt),
     estimatedMinutes,
-    priority: form.priority as TaskPriority,
     tagIds: [...form.tagIds],
   }
   return finish(

@@ -33,7 +33,10 @@ function tief(tiefe: number): ConditionNode {
 
 describe('Form', () => {
   it('nimmt einen gültigen Baum an', () => {
-    const baum = group([leaf('priority', 'eq', 'HIGH'), leaf('tagIds', 'has_any', ['arzt'])])
+    const baum = group([
+      leaf('statusCategory', 'eq', 'ACTIVE'),
+      leaf('tagIds', 'has_any', ['arzt']),
+    ])
     expect(conditionTreeSchema.safeParse(baum).success).toBe(true)
   })
 
@@ -61,7 +64,10 @@ describe('Form', () => {
 
 describe('validateConditionTree', () => {
   it('lässt einen sauberen Baum durch', () => {
-    const baum = group([leaf('priority', 'eq', 'HIGH'), leaf('latestEndAt', 'in_less_than', 3)])
+    const baum = group([
+      leaf('statusCategory', 'eq', 'ACTIVE'),
+      leaf('latestEndAt', 'in_less_than', 3),
+    ])
     expect(validateConditionTree(baum, 'TASK')).toEqual([])
   })
 
@@ -71,18 +77,18 @@ describe('validateConditionTree', () => {
     expect(problems[0]!.code).toBe('UNKNOWN_FIELD')
   })
 
-  // `priority` gibt es nur an der Aufgabe. Eine Regel auf Terminen, die danach
+  // `statusCategory` gibt es nur an der Aufgabe. Eine Regel auf Terminen, die danach
   // fragt, würde nie zutreffen.
   it('trennt die Felder der beiden Objektarten', () => {
-    expect(validateConditionTree(leaf('priority', 'eq', 'HIGH'), 'TASK')).toEqual([])
-    expect(validateConditionTree(leaf('priority', 'eq', 'HIGH'), 'EVENT')[0]?.code).toBe(
+    expect(validateConditionTree(leaf('statusCategory', 'eq', 'ACTIVE'), 'TASK')).toEqual([])
+    expect(validateConditionTree(leaf('statusCategory', 'eq', 'ACTIVE'), 'EVENT')[0]?.code).toBe(
       'UNKNOWN_FIELD',
     )
     expect(validateConditionTree(leaf('location', 'contains', 'Bern'), 'EVENT')).toEqual([])
   })
 
   it('erkennt einen Operator, der zum Feldtyp nicht passt', () => {
-    const problems = validateConditionTree(leaf('priority', 'contains', 'HIG'), 'TASK')
+    const problems = validateConditionTree(leaf('statusCategory', 'contains', 'ACT'), 'TASK')
     expect(problems[0]?.code).toBe('OPERATOR_NOT_ALLOWED')
   })
 
@@ -114,7 +120,7 @@ describe('validateConditionTree', () => {
   })
 
   it('verlangt sonst einen Wert', () => {
-    expect(validateConditionTree(leaf('priority', 'eq', null), 'TASK')[0]?.code).toBe(
+    expect(validateConditionTree(leaf('statusCategory', 'eq', null), 'TASK')[0]?.code).toBe(
       'VALUE_MISMATCH',
     )
   })

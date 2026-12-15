@@ -67,12 +67,17 @@ describe('Aufgaben', () => {
   })
 
   it('meldet eine Feldänderung mit ihren Werten', async () => {
-    const task = await luca.client.post('/tasks', { title: 'Coiffeur', priority: 'LOW' })
-    await luca.client.patch(`/tasks/${task.body.id}`, { priority: 'HIGH' })
+    const task = await luca.client.post('/tasks', {
+      title: 'Coiffeur',
+      estimatedDurationMinutes: 15,
+    })
+    await luca.client.patch(`/tasks/${task.body.id}`, { estimatedDurationMinutes: 30 })
 
     const [, update] = await outbox(task.body.id)
     expect(triggers(update)).toEqual(['FIELD_CHANGED'])
-    expect(update!.signals[0]!.changes).toEqual([{ field: 'priority', from: 'LOW', to: 'HIGH' }])
+    expect(update!.signals[0]!.changes).toEqual([
+      { field: 'estimatedDurationMinutes', from: 15, to: 30 },
+    ])
   })
 
   it('meldet eine reine Tag-Änderung, ohne den Verlauf zu füllen', async () => {

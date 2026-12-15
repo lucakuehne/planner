@@ -111,18 +111,26 @@ describe('Eine Verkettung ist eine Regel', () => {
   })
 
   it('lässt sich im Regel-Editor um eine Bedingung erweitern — und bleibt am Objekt', async () => {
-    const task = await anlegen('/tasks', { title: 'Offerte senden', priority: 'HIGH' })
+    const task = await anlegen('/tasks', { title: 'Offerte senden', estimatedDurationMinutes: 60 })
     const rule = await verkettungAnAufgabe(task.id, 'Nachfassen')
 
     const erweitert = await luca.client.patch(`/automation/rules/${rule.id}`, {
-      conditionTree: { kind: 'LEAF', field: 'priority', operator: 'eq', value: 'LOW' },
+      conditionTree: {
+        kind: 'LEAF',
+        field: 'estimatedDurationMinutes',
+        operator: 'eq',
+        value: 15,
+      },
     })
     expect(erweitert.status, JSON.stringify(erweitert.body)).toBe(200)
 
     const [amObjekt] = await regelnAm(task.id)
-    expect(amObjekt!.conditionTree).toMatchObject({ kind: 'LEAF', field: 'priority' })
+    expect(amObjekt!.conditionTree).toMatchObject({
+      kind: 'LEAF',
+      field: 'estimatedDurationMinutes',
+    })
 
-    // Die Bedingung wirkt: hohe Priorität, also keine Folgeaufgabe.
+    // Die Bedingung wirkt: eine Stunde statt 15 Minuten, also keine Folgeaufgabe.
     await luca.client.post(`/tasks/${task.id}/complete`, {})
     await abarbeiten()
     expect(await aufgabenTitel()).toEqual(['Offerte senden'])

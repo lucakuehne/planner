@@ -76,7 +76,6 @@ const task: DictationTaskDraft = {
   fromDate: '2026-12-03',
   dueDate: '2026-12-04',
   estimatedMinutes: 45,
-  priority: 'URGENT',
   tagIds: ['tag-arbeit'],
 }
 
@@ -186,7 +185,6 @@ describe('Aufgabe', () => {
     expect(form).toEqual({
       title: 'Steuererklärung abschicken',
       descriptionMd: 'um 07:00\nOrt: Gemeindehaus',
-      priority: 'URGENT',
       earliestStartAt: '2026-12-03',
       latestEndAt: '2026-12-04',
       estimatedDurationMinutes: '45',

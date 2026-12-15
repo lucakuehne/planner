@@ -73,7 +73,6 @@ describe('Anlegen und Benutzen', () => {
       entityType: 'TASK',
       payload: {
         title: 'Steuererklärung ausfüllen',
-        priority: 'HIGH',
         estimatedDurationMinutes: 180,
         tagIds: [tag.body.id],
       },
@@ -83,7 +82,6 @@ describe('Anlegen und Benutzen', () => {
     expect(task.status, JSON.stringify(task.body)).toBe(201)
     expect(task.body).toMatchObject({
       title: 'Steuererklärung ausfüllen',
-      priority: 'HIGH',
       estimatedDurationMinutes: 180,
       tagIds: [tag.body.id],
     })
@@ -271,7 +269,6 @@ describe('Aus bestehendem Objekt', () => {
   it('übernimmt aus einer Aufgabe keine Daten', async () => {
     const task = await luca.client.post('/tasks', {
       title: 'Offerte schreiben',
-      priority: 'MEDIUM',
       estimatedDurationMinutes: 45,
       latestEndAt: '2026-10-01T10:00:00.000Z',
     })
@@ -284,7 +281,6 @@ describe('Aus bestehendem Objekt', () => {
     // Ohne Daten und ohne leere Werte (Beschreibung, Zuständig, Tags).
     expect(response.body.items[0].payload).toEqual({
       title: 'Offerte schreiben',
-      priority: 'MEDIUM',
       estimatedDurationMinutes: 45,
     })
   })

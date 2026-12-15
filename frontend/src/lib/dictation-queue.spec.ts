@@ -77,7 +77,6 @@ function modelEntry(): DictationModelEntry {
     unsure: [],
     recognitionFixes: [],
     tags: [],
-    priority: 'NONE',
     note: '',
     recurrence: '',
     dueDate: date,
@@ -123,7 +122,6 @@ function taskDraft(): DictationTaskDraft {
     fromDate: null,
     dueDate: '2026-12-03',
     estimatedMinutes: null,
-    priority: 'NONE',
     tagIds: [],
   }
 }

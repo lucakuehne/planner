@@ -155,13 +155,16 @@ describe('createTemplateSchema', () => {
 describe('taskTemplatePayloadSchema', () => {
   // Ein festes Datum wäre beim zweiten Gebrauch falsch, ein Status gehört zu
   // einem bestimmten Projekt.
-  it('lässt Daten und Status aus einer Aufgaben-Vorlage fallen', () => {
+  // Die Priorität gibt es nicht mehr: ein altes Gerät, das sie noch schickt,
+  // verliert sie still.
+  it('lässt Daten, Status und die frühere Priorität aus einer Aufgaben-Vorlage fallen', () => {
     const result = createTemplateSchema.safeParse({
       name: 'Steuererklärung',
       entityType: 'TASK',
       payload: {
         title: 'Steuererklärung',
         priority: 'HIGH',
+        estimatedDurationMinutes: 120,
         latestEndAt: '2026-03-31T22:00:00.000Z',
         statusId: 'irgendein-status',
       },
@@ -169,7 +172,7 @@ describe('taskTemplatePayloadSchema', () => {
     expect(result.success).toBe(true)
     expect(result.success && result.data.payload).toEqual({
       title: 'Steuererklärung',
-      priority: 'HIGH',
+      estimatedDurationMinutes: 120,
     })
   })
 

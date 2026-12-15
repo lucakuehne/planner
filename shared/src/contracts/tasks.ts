@@ -1,12 +1,10 @@
 import { z } from 'zod'
 import { MAX_REMINDER_OFFSET_MINUTES } from '../notifications/reminders.js'
 import { afterCompletionInputSchema, calendarOffsetSchema } from './recurrence.js'
-import { STATUS_CATEGORIES, TASK_PRIORITIES } from '../constants.js'
+import { STATUS_CATEGORIES } from '../constants.js'
 import { MAX_ESTIMATED_DURATION_MINUTES } from '../tasks/dates.js'
 import { nameSchema } from './catalog.js'
 import { planSlotSchema } from './procurement.js'
-
-export const taskPrioritySchema = z.enum(TASK_PRIORITIES)
 
 const isoDateTime = z
   .string()
@@ -49,7 +47,6 @@ export const taskSchema = z.object({
   statusName: z.string(),
   statusColor: z.string(),
   statusCategory: z.enum(STATUS_CATEGORIES),
-  priority: taskPrioritySchema,
 
   earliestStartAt: z.string().nullable(),
   latestStartAt: z.string().nullable(),
@@ -138,7 +135,6 @@ export const taskWritableFields = {
   descriptionMd: z.string().max(50_000).nullable().optional(),
   parentTaskId: z.string().nullable().optional(),
   statusId: z.string().optional(),
-  priority: taskPrioritySchema.optional(),
   earliestStartAt: isoDateTime.nullable().optional(),
   latestStartAt: isoDateTime.nullable().optional(),
   latestEndAt: isoDateTime.nullable().optional(),
@@ -183,7 +179,14 @@ export const updateTaskSchema = z.object({
   ...shopIdField,
   /** Setzt die Statussperre aus Abhängigkeiten bewusst ausser Kraft. */
   overrideDependencyLock: z.boolean().optional(),
+  /**
+   * Umsortieren in der eigenen Reihenfolge: direkt hinter diese Aufgabe,
+   * `null` = ganz nach oben. Gerechnet wird gegen die aktuellen Nachbarn in
+   * der Datenbank, nicht gegen den Stand des Geräts.
+   */
   sortAfterTaskId: z.string().nullable().optional(),
+  /** Direkt vor diese Aufgabe, `null` = ganz nach unten. Nicht zusammen mit `sortAfterTaskId`. */
+  sortBeforeTaskId: z.string().nullable().optional(),
 })
 export type UpdateTaskRequest = z.infer<typeof updateTaskSchema>
 
@@ -215,10 +218,13 @@ export type CreateDependencyRequest = z.infer<typeof createDependencySchema>
  * Bewusst flach und ohne Verschachtelung: es gibt keine gespeicherten
  * Ansichten, also muss der Filter aus der Adresszeile lesbar bleiben.
  */
+/** Sortierungen der Aufgabenliste; `manual` ist die eigene Reihenfolge. */
+export const TASK_SORTS = ['manual', 'dueDate', 'title', 'createdAt', 'updatedAt'] as const
+export type TaskSort = (typeof TASK_SORTS)[number]
+
 export const taskFilterSchema = z.object({
   statusIds: z.array(z.string()).optional(),
   statusCategories: z.array(z.enum(STATUS_CATEGORIES)).optional(),
-  priorities: z.array(taskPrioritySchema).optional(),
   tagIds: z.array(z.string()).optional(),
   assigneeUserIds: z.array(z.string()).optional(),
   /** Volltext über Titel, Beschreibung und Kommentare. */
@@ -237,7 +243,14 @@ export const taskFilterSchema = z.object({
   onlyUndated: z.boolean().optional(),
   /** Nur Einkäufe und Gänge zu diesem Laden. */
   shopId: z.string().optional(),
-  sort: z.enum(['manual', 'dueDate', 'priority', 'title', 'createdAt', 'updatedAt']).optional(),
+  /**
+   * `manual` = eigene Reihenfolge (Standard). `priority` aus alten Adressen
+   * wird als `manual` gelesen — die Priorität gibt es nicht mehr.
+   */
+  sort: z
+    .enum([...TASK_SORTS, 'priority'])
+    .transform((value): TaskSort => (value === 'priority' ? 'manual' : value))
+    .optional(),
   direction: z.enum(['asc', 'desc']).optional(),
   limit: z.number().int().min(1).max(200).optional(),
   cursor: z.string().optional(),

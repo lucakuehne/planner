@@ -15,6 +15,7 @@ import {
 } from '../activity/change-feed.service'
 import type { AuthContext } from '../auth/auth-context'
 import { AccessScopeService } from '../common/access-scope.service'
+import { separateRestoredTask } from '../common/sort-order'
 import { tagColorSql } from '../common/tag-color'
 import { CONFIG, type AppConfig } from '../config/env'
 import { ShipmentEffectsService } from '../procurement/shipment-effects.service'
@@ -172,6 +173,20 @@ export class TrashService {
         await manager.query(`UPDATE tasks SET deleted_at = NULL WHERE parent_task_id = $1`, [
           entityId,
         ])
+        // Gleichstand mit einer inzwischen angelegten Aufgabe auflösen
+        // (Eltern zuerst: ihre Gruppe ist die obere).
+        for (const id of [row.parent_task_id, entityId]) {
+          if (!id) continue
+          const [placed] = await manager.query<
+            Array<{ workspace_id: string; parent_task_id: string | null }>
+          >(`SELECT workspace_id, parent_task_id FROM tasks WHERE id = $1`, [id])
+          if (!placed) continue
+          await separateRestoredTask(manager, {
+            workspaceId: placed.workspace_id,
+            parentTaskId: placed.parent_task_id,
+            taskId: id,
+          })
+        }
       }
       await this.activity.record(ctx, { entityType, entityId, action: 'restored' }, manager)
       return

@@ -1,5 +1,5 @@
 import type { DictationShipmentKind, DictationTargetSnapshot } from '../contracts/dictation.js'
-import type { EventStatus, StatusCategory, TaskPriority } from '../constants.js'
+import type { EventStatus, StatusCategory } from '../constants.js'
 import { deadlineDayStart } from '../tasks/dates.js'
 import { localDateOf, type PlainDate } from '../time/timezone.js'
 import { wallClockOf } from '../time/wall-clock.js'
@@ -31,7 +31,6 @@ export function taskSnapshot(row: {
   /** Die gespeicherte, exklusive Grenze (Folgetag 00:00). */
   latestEndAt: Date | null
   estimatedMinutes: number | null
-  priority: TaskPriority
   statusCategory: StatusCategory
 }): TaskSnapshot {
   const due = deadlineDayStart(row.latestEndAt)
@@ -41,7 +40,6 @@ export function taskSnapshot(row: {
     fromDate: row.earliestStartAt ? localDateOf(row.earliestStartAt) : null,
     dueDate: due ? localDateOf(due) : null,
     estimatedMinutes: row.estimatedMinutes,
-    priority: row.priority,
     statusCategory: row.statusCategory,
   }
 }

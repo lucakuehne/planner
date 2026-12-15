@@ -103,13 +103,13 @@ describe('Abhaken', () => {
     expect(Math.round((ende - start) / 86_400_000)).toBe(4)
   })
 
-  it('erbt Priorität und Schätzung aus der Vorlage', async () => {
-    const task = await wiederkehrend({ priority: 'HIGH', estimatedDurationMinutes: 30 })
+  it('erbt die Schätzung aus der Vorlage', async () => {
+    const task = await wiederkehrend({ estimatedDurationMinutes: 30 })
     await luca.client.post(`/tasks/${task.id}/complete`, {})
 
     const offen = await offeneAufgaben()
     const nachfolger = await luca.client.get(`/tasks/${offen[0]!.id}`)
-    expect(nachfolger.body.priority).toBe('HIGH')
+    expect(nachfolger.body).not.toHaveProperty('priority')
     expect(nachfolger.body.estimatedDurationMinutes).toBe(30)
     expect(nachfolger.body.afterCompletion).toEqual({ count: 6, unit: 'WEEK' })
   })
