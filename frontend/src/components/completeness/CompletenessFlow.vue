@@ -130,6 +130,8 @@ const busy = ref(false)
 /** «Antwort sagen» rechnet oder übernimmt gerade: der Durchgang wartet mit. */
 const voiceBusy = ref(false)
 const locked = computed(() => busy.value || voiceBusy.value)
+// Ein neuer Eintrag oder eine neue Frage hat eine frische Antwortkarte.
+watch([() => entry.value?.id, () => field.value], () => (voiceBusy.value = false))
 const error = ref('')
 
 /** Was der Eintrag schon hat — damit die Frage nicht im luftleeren Raum steht. */
@@ -295,6 +297,8 @@ const undoDictation = useUndoDictation()
  * (wie jede Änderung per Diktat, über `POST /capture/dictation/undo`).
  */
 function voiceAnswered(fields: CompletenessField[], entryId: string): void {
+  // Die Antwortkarte hängt gleich aus und kann «fertig» nicht mehr melden.
+  voiceBusy.value = false
   const current = entry.value
   if (!current) return
   offerUndo({
