@@ -212,7 +212,7 @@ describe('describeAction', () => {
         target: 'PARENT_TASK',
         fields: { estimatedDurationMinutes: { kind: 'LITERAL', value: 30 } },
       }),
-    ).toBe('estimatedDurationMinutes ändern an der übergeordneten Aufgabe')
+    ).toBe('Geschätzte Dauer ändern an der übergeordneten Aufgabe')
   })
 })
 

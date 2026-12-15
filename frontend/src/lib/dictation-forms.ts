@@ -172,6 +172,11 @@ export interface TaskDraftForm {
   latestEndAt: string
   estimatedDurationMinutes: string
   tagIds: string[]
+  /**
+   * Die bekannten Orte des Entwurfs (MATCH) als Ids für die Ortsauswahl.
+   * Neue und mehrdeutige Orte bleiben in der Karte (`draftOtherPlaces`).
+   */
+  placeIds: string[]
 }
 
 export function taskDraftToForm(draft: DictationTaskDraft): TaskDraftForm {
@@ -182,7 +187,24 @@ export function taskDraftToForm(draft: DictationTaskDraft): TaskDraftForm {
     latestEndAt: draft.dueDate ?? '',
     estimatedDurationMinutes: draft.estimatedMinutes === null ? '' : String(draft.estimatedMinutes),
     tagIds: [...draft.tagIds],
+    placeIds: draft.places.flatMap((ref) => (ref.kind === 'MATCH' ? [ref.shopId] : [])),
   }
+}
+
+/**
+ * Die Orte eines Aufgaben-Entwurfs, die der Dialog nicht als Auswahl führt:
+ * neue («wird angelegt») und mehrdeutige («Ort wählen» in der Karte).
+ */
+export function draftOtherPlaces(
+  draft: Pick<DictationTaskDraft, 'places'>,
+): Array<{ label: string; ambiguous: boolean }> {
+  return draft.places.flatMap((ref): Array<{ label: string; ambiguous: boolean }> => {
+    if (ref.kind === 'NEW') {
+      return [{ label: ref.online ? `${ref.newShop} (online)` : ref.newShop, ambiguous: false }]
+    }
+    if (ref.kind === 'AMBIGUOUS') return [{ label: ref.query, ambiguous: true }]
+    return []
+  })
 }
 
 export function taskFormToDraft(
@@ -211,8 +233,12 @@ export function taskFormToDraft(
     fromDate: day(form.earliestStartAt),
     dueDate: day(form.latestEndAt),
     estimatedMinutes,
-    // Die Orte bearbeitet die Karte selbst (Paket D1); der Dialog lässt sie stehen.
-    places: previous.places,
+    // Bekannte Orte aus der Auswahl des Dialogs, neue und mehrdeutige bleiben
+    // (sie bearbeitet die Karte, Paket D1).
+    places: [
+      ...[...new Set(form.placeIds)].map((shopId) => ({ kind: 'MATCH' as const, shopId })),
+      ...previous.places.filter((ref) => ref.kind !== 'MATCH'),
+    ],
     tagIds: [...form.tagIds],
   }
   return finish(

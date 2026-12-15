@@ -139,6 +139,31 @@ export function findConditionField(
   return conditionFieldsFor(entityType).find((field) => field.key === key) ?? null
 }
 
+/**
+ * Felder, die es nicht mehr gibt, die aber in ausgeschalteten Regeln stehen
+ * können (Migration «Priorität weg»: Regeln mit Bedingung oder Auslöser auf
+ * der Priorität bleiben erhalten, nur ausgeschaltet).
+ */
+export const RETIRED_FIELD_LABELS: Readonly<Record<string, string>> = {
+  priority: 'Priorität (gibt es nicht mehr)',
+}
+
+/**
+ * Die Beschriftung eines Felds für Sätze über Regeln: zuerst die der
+ * Objektart (wenn bekannt), dann die der anderen, dann ein früheres Feld;
+ * sonst der interne Name.
+ */
+export function fieldLabel(key: string, entityType?: AutomationEntityType): string {
+  const kinds: AutomationEntityType[] = entityType
+    ? [entityType, ...AUTOMATION_ENTITY_TYPES.filter((kind) => kind !== entityType)]
+    : [...AUTOMATION_ENTITY_TYPES]
+  for (const kind of kinds) {
+    const found = findConditionField(kind, key)
+    if (found) return found.label
+  }
+  return RETIRED_FIELD_LABELS[key] ?? key
+}
+
 // ── Operatoren ───────────────────────────────────────────────────────────────
 
 /**

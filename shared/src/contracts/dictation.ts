@@ -95,12 +95,6 @@ export const DICTATION_FLAG_FIELDS = [
   'fromDate',
   'dueDate',
   'estimatedMinutes',
-  /**
-   * Nur noch für gespeicherte Ergebnisse und Geräte-Entwürfe von vor dem
-   * Wegfall der Priorität (24 Stunden bzw. 7 Tage): eine solche Marke muss
-   * lesbar bleiben. Neu setzt sie nichts mehr; Entfernen im Paket A1.
-   */
-  'priority',
   'tags',
   'allDay',
   'date',
@@ -586,11 +580,12 @@ export type DictationCommitDraft = z.infer<typeof dictationCommitDraftSchema>
 
 /**
  * Ein Entwurf, wie er **gespeichert** sein kann (Ergebnisse 24 Stunden,
- * Geräte-Entwürfe 7 Tage). Von vor dem Wegfall der Priorität kann er Marken
- * auf `priority` tragen («KI unsicher»): Sie zeigten eine gelbe Marke für ein
- * Feld, das es nicht mehr gibt und das sich nicht bearbeiten lässt. Sie fallen
- * hier weg; `priority` selbst streift das nicht strikte Schema ab.
- * Entfernen im Aufräumpaket A1, zusammen mit `storedModelEntrySchema`.
+ * Geräte-Entwürfe 7 Tage). Von vor dem Wegfall der Priorität (R1a, ausgeliefert
+ * am 15.12.2026) kann er Marken auf `priority` tragen («KI unsicher»). Das Feld
+ * kennt der Vertrag seit dem Aufräumen (A1) nicht mehr; die Marken fallen hier
+ * weg, damit ein Geräte-Entwurf aus jener Zeit lesbar bleibt (sonst ginge ein
+ * ungesendetes Diktat verloren). `priority` selbst streift das nicht strikte
+ * Schema ab. Der Filter kostet nichts und darf bleiben.
  */
 export const storedDictationDraftSchema = z.preprocess(withoutLegacyFlags, dictationDraftSchema)
 
@@ -634,6 +629,17 @@ export type DictationStatusDto = z.infer<typeof dictationStatusSchema>
 
 // ── Aufteilen ────────────────────────────────────────────────────────────────
 
+/**
+ * Der feste Eintrag einer Antwort im Durchgang (Paket V2). Nur Zeilen-UUIDs:
+ * Terminserien gehen nicht (eine Antwort gilt dort für die ganze Serie, eine
+ * Änderung per Diktat nur für ein Vorkommen).
+ */
+export const dictationAnswerTargetSchema = z.object({
+  entityType: z.enum(DICTATION_ENTITY_KINDS),
+  id: z.uuid(),
+})
+export type DictationAnswerTarget = z.infer<typeof dictationAnswerTargetSchema>
+
 export const dictationParseRequestSchema = z.object({
   /** Erzeugt das Gerät pro Aufteilen-Vorgang; dieselbe parseId holt dasselbe Ergebnis. */
   parseId: z.uuid(),
@@ -644,6 +650,13 @@ export const dictationParseRequestSchema = z.object({
     .max(DICTATION_MAX_TEXT_CHARS, 'Bitte in zwei Diktate aufteilen.'),
   /** Gerätezeit beim Absenden. Mehr als 5 min in der Zukunft oder 7 Tage zurück → Serverzeit. */
   dictatedAt: isoDateTime,
+  /**
+   * «Antwort sagen» im Durchgang Vervollständigen (Paket V2): Alles Gesagte
+   * betrifft genau diesen bestehenden Eintrag. Der Server sucht keinen
+   * Kandidaten, sondern baut höchstens **eine** Änderungskarte für ihn;
+   * Gesagtes zu anderen Einträgen verwirft er (`discarded`).
+   */
+  target: dictationAnswerTargetSchema.optional(),
 })
 export type DictationParseRequest = z.infer<typeof dictationParseRequestSchema>
 
@@ -655,6 +668,12 @@ export const dictationResultPayloadSchema = z.object({
   cards: z.array(dictationParsedCardSchema).max(DICTATION_MAX_ENTRIES),
   /** Die KI lieferte mehr als 30 Einträge; der Rest fiel weg. */
   truncated: z.boolean(),
+  /**
+   * Nur mit `target` (Paket V2): so viele erkannte Einträge betrafen nicht den
+   * festen Eintrag und fielen weg («Der Rest bitte über Diktat»). Fehlt bei
+   * älteren Ergebnissen: 0.
+   */
+  discarded: z.number().int().min(0).default(0),
 })
 export type DictationResultPayload = z.infer<typeof dictationResultPayloadSchema>
 

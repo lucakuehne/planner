@@ -65,6 +65,7 @@ export interface TaskRow {
   shop_id: string | null
   /** Nur bei nicht gelöschtem Laden gesetzt. */
   shop_name: string | null
+  shop_kind: 'STORE' | 'ONLINE' | null
   shop_alive: boolean
   shipment_count: string
   shop_open_item_count: string | null
@@ -155,6 +156,7 @@ export function toTaskDto(row: TaskRow, relations: TaskRelations, now: Date): Ta
     // damit Wiederherstellen den Gang wieder verbindet.
     shopId: row.shop_alive ? row.shop_id : null,
     shopName: row.shop_alive ? row.shop_name : null,
+    shopKind: row.shop_alive ? row.shop_kind : null,
     deadlineLocked: row.deadline_lock_direction !== null,
     deadlineLockLabel:
       row.deadline_lock_direction === null
@@ -241,6 +243,7 @@ export const TASK_SELECT = `
   -- nicht gelöscht) und was an diesem Gang noch hängt.
   rs.prototype->'planSlot' AS series_plan_slot,
   sh.name AS shop_name,
+  sh.kind AS shop_kind,
   (sh.id IS NOT NULL) AS shop_alive,
   (SELECT count(*) FROM shipments sp
     WHERE sp.task_id = t.id AND sp.deleted_at IS NULL AND sp.done_at IS NULL)

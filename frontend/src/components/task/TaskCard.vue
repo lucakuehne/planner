@@ -7,6 +7,7 @@ import { TAGS_ENABLED } from '@/lib/features'
 import type { BoardColumn } from '@/composables/useBoardColumns'
 import { formatDeadline } from '@/composables/useFormat'
 import { livePlacesFirst, placesSummary } from '@/lib/places'
+import { MOVE_COMMAND_LABELS, type MoveCommand } from '@/lib/task-order'
 
 /**
  * Eine Aufgabe als Karte im Board.
@@ -31,13 +32,29 @@ const props = defineProps<{
   movable?: boolean
   /** Wohin diese Karte überhaupt kann. Leer heisst: nirgendwohin. */
   targets?: BoardColumn[]
+  /**
+   * Umsortieren in der eigenen Spalte ohne Ziehen (Entwurf Orte, 7.3): die
+   * Befehle, die hier etwas bewirken. Dazu Alt + ↑/↓ auf dem Titel.
+   */
+  orderCommands?: MoveCommand[]
 }>()
 
 const emit = defineEmits<{
   open: []
   move: [columnKey: string]
+  reorder: [command: MoveCommand]
   grab: [PointerEvent]
 }>()
+
+const ORDER_PREFIX = 'order:'
+
+function onTitleKeydown(event: KeyboardEvent): void {
+  if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
+  const command: MoveCommand = event.key === 'ArrowUp' ? 'up' : 'down'
+  if (!props.orderCommands?.includes(command)) return
+  event.preventDefault()
+  emit('reorder', command)
+}
 
 const isBlocked = computed(() => props.task.blockedBy.some((b) => b.statusCategory !== 'DONE'))
 const blockerTitles = computed(() => props.task.blockedBy.map((b) => b.title).join(', '))
@@ -46,7 +63,11 @@ const firstPlace = computed(() => livePlacesFirst(props.task.places)[0])
 
 function onSelect(event: Event): void {
   const select = event.target as HTMLSelectElement
-  if (select.value) emit('move', select.value)
+  if (select.value.startsWith(ORDER_PREFIX)) {
+    emit('reorder', select.value.slice(ORDER_PREFIX.length) as MoveCommand)
+  } else if (select.value) {
+    emit('move', select.value)
+  }
   // Zurück auf den leeren Eintrag: das Feld ist ein Befehl, keine Anzeige.
   select.value = ''
 }
@@ -77,7 +98,12 @@ function onSelect(event: Event): void {
       </button>
 
       <div class="min-w-0 flex-1">
-        <button class="line-clamp-2 w-full text-left text-sm leading-snug" @click="emit('open')">
+        <button
+          class="line-clamp-2 w-full text-left text-sm leading-snug"
+          :aria-keyshortcuts="orderCommands?.length ? 'Alt+ArrowUp Alt+ArrowDown' : undefined"
+          @click="emit('open')"
+          @keydown="onTitleKeydown"
+        >
           {{ task.title }}
         </button>
 
@@ -120,16 +146,28 @@ function onSelect(event: Event): void {
 
     <!-- Der Weg ohne Maus. Ein Befehlsfeld, keine Zustandsanzeige: es steht
          immer auf dem leeren Eintrag und setzt sich danach zurück. -->
-    <div v-if="movable && targets?.length" class="border-t px-2 py-1">
+    <div v-if="movable && (targets?.length || orderCommands?.length)" class="border-t px-2 py-1">
       <select
         class="w-full bg-transparent text-xs text-muted-foreground"
-        :aria-label="`${task.title} verschieben nach`"
+        :aria-label="`${task.title} verschieben`"
+        data-testid="task-card-move"
         @change="onSelect"
       >
-        <option value="">Verschieben nach …</option>
-        <option v-for="target in targets" :key="target.key" :value="target.key">
-          {{ target.label }}
-        </option>
+        <option value="">Verschieben …</option>
+        <optgroup v-if="orderCommands?.length" label="In dieser Spalte">
+          <option
+            v-for="command in orderCommands"
+            :key="command"
+            :value="`${ORDER_PREFIX}${command}`"
+          >
+            {{ MOVE_COMMAND_LABELS[command] }}
+          </option>
+        </optgroup>
+        <optgroup v-if="targets?.length" label="In die Spalte">
+          <option v-for="target in targets" :key="target.key" :value="target.key">
+            {{ target.label }}
+          </option>
+        </optgroup>
       </select>
     </div>
   </article>

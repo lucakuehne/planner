@@ -5,6 +5,9 @@ import {
   type CompletenessEntityType,
   type CompletenessEntryDto,
   type CompletenessField,
+  type DictationEntityKind,
+  type DictationTargetSnapshot,
+  type TouchedField,
 } from '@planner/shared'
 
 /**
@@ -346,4 +349,119 @@ export function parseDurationInput(text: string): number | null {
   const minutes = match[2] && /^(h|std|stunde)/.test(match[2]) ? amount * 60 : amount
   const rounded = Math.round(minutes)
   return rounded > 0 && rounded <= MAX_ESTIMATED_DURATION_MINUTES ? rounded : null
+}
+
+// ── «Antwort sagen» (Paket V2) ──────────────────────────────────────────────
+
+/**
+ * Gibt es «Antwort sagen» bei dieser Frage? Nicht bei Terminserien und nicht
+ * bei der Frist einer Serienaufgabe: Dort gilt eine Antwort für die ganze
+ * Serie (E13), eine Änderung per Diktat aber nur für ein Vorkommen bzw. nur
+ * für die Frist dieses Vorkommens («x Tage nach Beginn» kennt das Diktat nicht).
+ */
+export function voiceAnswerOffered(
+  entry: Pick<CompletenessEntryDto, 'entityType' | 'seriesId'>,
+  field: CompletenessField,
+): boolean {
+  if (entry.entityType === 'EVENT' && entry.seriesId) return false
+  return !(field === 'DEADLINE' && entry.seriesId)
+}
+
+/** Die Art des Eintrags, wie das Diktat sie nennt. */
+export function dictationKindOf(type: CompletenessEntityType): DictationEntityKind {
+  return type === 'PROCUREMENT_ITEM' ? 'ITEM' : type
+}
+
+/**
+ * Welche fehlenden Angaben eine übernommene Antwort erledigt (für den
+ * Durchgang): nur, was die Änderung berührt **und** danach gesetzt ist. Die
+ * Frist einer Serienaufgabe zählt nicht (sie steht im Prototyp, 6.6).
+ */
+export function answeredFields(
+  entry: Pick<CompletenessEntryDto, 'seriesId'>,
+  applied: { after: DictationTargetSnapshot | null; touched: readonly TouchedField[] },
+): CompletenessField[] {
+  const { after, touched } = applied
+  if (!after) return []
+  const out: CompletenessField[] = []
+  switch (after.kind) {
+    case 'TASK':
+      if (touched.includes('estimatedMinutes') && after.estimatedMinutes !== null) {
+        out.push('DURATION')
+      }
+      if (touched.includes('dates') && after.dueDate !== null && !entry.seriesId) {
+        out.push('DEADLINE')
+      }
+      if (touched.includes('places') && after.places.length > 0) out.push('PLACE')
+      break
+    case 'EVENT':
+      if (touched.includes('location') && (after.location ?? '').trim() !== '') out.push('PLACE')
+      break
+    case 'ITEM':
+      if (touched.includes('shops') && after.shops.length > 0) out.push('PLACE')
+      break
+    case 'SHIPMENT':
+      break
+  }
+  return out
+}
+
+/** «Dauer, Ort» für die Leiste nach dem Übernehmen. */
+export function fieldList(fields: readonly CompletenessField[]): string {
+  return fields.map((field) => FIELD_LABELS[field]).join(', ')
+}
+
+/**
+ * Die Meldung, wenn «Antwort sagen» nicht klappt. Anders als beim Diktat
+ * wird nichts gespeichert oder nachgeschickt: Der Text bleibt im Feld stehen.
+ */
+export function voiceAnswerError(code: string | null): string {
+  switch (code) {
+    case null:
+      return 'Kein Empfang. Später nochmals versuchen.'
+    case 'TARGET_GONE':
+      return 'Den Eintrag gibt es nicht mehr.'
+    case 'DICTATION_DAILY_LIMIT':
+      return 'Das Tageslimit für Diktate ist erreicht. Bitte die Knöpfe nutzen.'
+    case 'DICTATION_DISABLED':
+    case 'DICTATION_MISCONFIGURED':
+      return 'Die Diktat-Erfassung ist nicht eingerichtet.'
+    case 'DICTATION_BUDGET_EXHAUSTED':
+      return 'Das KI-Guthaben ist aufgebraucht.'
+    case 'DICTATION_BUSY':
+      return 'Ein Diktat wird gerade aufgeteilt, bitte kurz warten.'
+    case 'DICTATION_TOO_LONG':
+      return 'Bitte kürzer sagen.'
+    default:
+      return 'Das hat nicht geklappt. Später nochmals versuchen.'
+  }
+}
+
+/**
+ * Darf «Antwort sagen» nach einem Fehler dieselbe `parseId` wiederverwenden?
+ * Ja ohne Antwort des Servers (Netz) oder bei einer Antwort ohne Code (etwa
+ * ein 504 des Proxys): Der Aufruf kann noch laufen, dieselbe `parseId` holt
+ * sein Ergebnis kostenlos ab. Ebenso bei `DICTATION_BUSY` (der Aufruf läuft
+ * noch). Jeder andere Code des Servers ist für diese `parseId` gespeichert und
+ * käme immer wieder: Dann gibt es beim nächsten Senden eine neue.
+ */
+export function keepsParseId(status: number | null, code: string | null): boolean {
+  if (status === null) return true
+  if (code === 'DICTATION_BUSY') return true
+  return code === null && status >= 500
+}
+
+/** Ein Beispiel im Antwortfeld, passend zur Frage. */
+export function voiceAnswerPlaceholder(
+  type: CompletenessEntityType,
+  field: CompletenessField,
+): string {
+  switch (field) {
+    case 'DURATION':
+      return 'z.B. «eine halbe Stunde»'
+    case 'DEADLINE':
+      return 'z.B. «bis Freitag»'
+    case 'PLACE':
+      return type === 'EVENT' ? 'z.B. «bei Anna in Wetzikon»' : 'z.B. «im Coop oder in der Migros»'
+  }
 }

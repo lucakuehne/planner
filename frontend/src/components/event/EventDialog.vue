@@ -261,6 +261,10 @@ function applyPrefill(prefill: EventPrefill): void {
   if (patch.assigneeUserId !== undefined) {
     templateExtras.value = { ...templateExtras.value, assigneeUserId: patch.assigneeUserId }
   }
+  // «Kein Ort» der Vorlage (Paket V1): geht beim Anlegen mit, wie von Hand.
+  if (patch.notNeeded !== undefined) {
+    templateExtras.value = { ...templateExtras.value, notNeeded: patch.notNeeded }
+  }
 }
 
 /** Werte der gewählten Vorlage ohne eigenes Feld — sie gehen beim Anlegen mit. */

@@ -9,6 +9,8 @@ import {
   useUpdateTemplate,
 } from '@/api/queries'
 import FormField from '@/components/FormField.vue'
+import PlaceCombo from '@/components/place/PlaceCombo.vue'
+import PlacePicker from '@/components/place/PlacePicker.vue'
 import TagPicker from '@/components/TagPicker.vue'
 import { TAGS_ENABLED } from '@/lib/features'
 import Alert from '@/components/ui/Alert.vue'
@@ -23,9 +25,13 @@ import {
   eventTemplateToForm,
   taskFormToPayload,
   taskTemplateToForm,
+  templatePlaces,
+  withTemplatePlaces,
   type EventTemplateEditorForm,
   type TaskTemplateFormPart,
+  type TemplatePlaces,
 } from '@/composables/useTemplates'
+import { FIELD_LABELS } from '@/lib/completeness'
 
 /**
  * Vorlagen verwalten.
@@ -61,11 +67,14 @@ interface Draft {
   name: string
   task: TaskTemplateFormPart
   event: EventTemplateEditorForm
+  /** Orte (Aufgabe: mögliche Orte, Termin: Ort aus der Liste) und «Nicht nötig». */
+  places: TemplatePlaces
   /** Der gespeicherte Stand — damit Werte ohne Editorfeld erhalten bleiben. */
   original: Record<string, unknown>
 }
 
 const draft = ref<Draft | null>(null)
+const TASK_MARKS = ['DURATION', 'DEADLINE', 'PLACE'] as const
 /** Der Editor: Fokus hinein beim Öffnen, Tab im Kreis, zurück beim Schliessen. */
 const editor = ref<HTMLElement | null>(null)
 useModalFocus(editor)
@@ -82,6 +91,7 @@ function open(entityType: 'TASK' | 'EVENT', template: TemplateDto | null = null)
     name: template?.name ?? '',
     task: taskTemplateToForm(payload),
     event: eventTemplateToForm(payload),
+    places: templatePlaces(payload),
     original: payload,
   }
 }
@@ -90,10 +100,13 @@ async function submit(): Promise<void> {
   const current = draft.value
   if (!current) return
   error.value = ''
-  const payload =
+  const payload = withTemplatePlaces(
     current.entityType === 'TASK'
       ? taskFormToPayload(current.task, current.original)
-      : eventFormToPayload(current.event, current.original)
+      : eventFormToPayload(current.event, current.original),
+    current.entityType,
+    current.places,
+  )
   const head = { name: current.name.trim(), payload }
 
   try {
@@ -237,6 +250,27 @@ async function remove(id: string): Promise<void> {
                 />
               </FormField>
             </div>
+            <FormField id="templatePlaces" label="Orte">
+              <PlacePicker id="templatePlaces" v-model="draft.places.placeIds" />
+            </FormField>
+            <fieldset class="space-y-1">
+              <legend class="text-sm font-medium">Nicht nötig (nicht nachfragen)</legend>
+              <div class="flex flex-wrap gap-x-4 gap-y-1">
+                <label
+                  v-for="mark in TASK_MARKS"
+                  :key="mark"
+                  class="flex min-h-11 items-center gap-2 text-sm sm:min-h-0"
+                >
+                  <input
+                    v-model="draft.places.notNeeded"
+                    type="checkbox"
+                    :value="mark"
+                    class="size-4"
+                  />
+                  {{ FIELD_LABELS[mark] }}
+                </label>
+              </div>
+            </fieldset>
             <FormField v-if="TAGS_ENABLED" id="templateTags" label="Tags">
               <TagPicker v-model="draft.task.tagIds" />
             </FormField>
@@ -256,8 +290,22 @@ async function remove(id: string): Promise<void> {
               <Input id="templateTitle" v-model="draft.event.title" />
             </FormField>
             <FormField id="templateLocation" label="Ort">
-              <Input id="templateLocation" v-model="draft.event.location" />
+              <PlaceCombo
+                id="templateLocation"
+                v-model:location="draft.event.location"
+                v-model:place-id="draft.places.placeId"
+                placeholder="z.B. Coiffeur Meier oder bei Anna"
+              />
             </FormField>
+            <label class="flex min-h-11 items-center gap-2 text-sm sm:min-h-0">
+              <input
+                v-model="draft.places.notNeeded"
+                type="checkbox"
+                value="PLACE"
+                class="size-4"
+              />
+              Ort nicht nötig (nicht nachfragen)
+            </label>
             <label class="flex items-center gap-2 text-sm">
               <input v-model="draft.event.isAllDay" type="checkbox" class="size-4" />
               Ganztägig

@@ -40,5 +40,21 @@ export const trashEntrySchema = z.object({
   purgeAt: z.string(),
   /** Zusatz für Unteraufgaben: sie kamen mit dem Elternteil mit. */
   parentTitle: z.string().nullable(),
+  /**
+   * Nur Orte: wo der Ort noch steht (offene Aufgaben als möglicher Ort oder
+   * Gang-Ort, künftige Termine, offene Besorgungen und Sendungen, laufende
+   * Serien von Terminen und Aufgaben über ihren Prototyp). Dort zählt
+   * er weiter als vorhanden und erscheint grau (Entwurf Orte, E12); sonst `null`.
+   */
+  placeUsage: z
+    .object({
+      tasks: z.number(),
+      events: z.number(),
+      items: z.number(),
+      shipments: z.number(),
+      series: z.number(),
+    })
+    .nullable(),
 })
 export type TrashEntryDto = z.infer<typeof trashEntrySchema>
+export type TrashPlaceUsage = NonNullable<TrashEntryDto['placeUsage']>

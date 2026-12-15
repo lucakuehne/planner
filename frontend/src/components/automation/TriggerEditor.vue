@@ -4,6 +4,7 @@ import {
   changeableFieldsFor,
   conditionFieldsFor,
   EVENT_STATUSES,
+  fieldLabel,
   isTimeTrigger,
   STATUS_CATEGORIES,
   TRIGGER_LABELS,
@@ -64,6 +65,16 @@ const changeableFields = computed(() =>
     (field) => field.key,
     props.modelValue.type === 'FIELD_CHANGED' ? props.modelValue.fields : [],
   ),
+)
+/**
+ * Felder der Regel, die es nicht mehr gibt (etwa die frühere Priorität in
+ * einer ausgeschalteten Regel): mit Beschriftung zeigen, damit man sie
+ * herausnehmen kann, statt dass sie unsichtbar mitlaufen.
+ */
+const retiredFields = computed(() =>
+  props.modelValue.type === 'FIELD_CHANGED'
+    ? props.modelValue.fields.filter((key) => !changeableFields.value.some((f) => f.key === key))
+    : [],
 )
 
 function defaults(type: AutomationTrigger): TriggerConfig {
@@ -247,6 +258,17 @@ const chip = (active: boolean) =>
         @click="toggleField(field.key)"
       >
         {{ field.label }}
+      </button>
+      <button
+        v-for="key in retiredFields"
+        :key="key"
+        type="button"
+        class="rounded-full border border-destructive/50 px-2 py-0.5 text-xs text-destructive line-through hover:bg-accent"
+        :title="`${fieldLabel(key, entityType)} herausnehmen`"
+        :aria-label="`${fieldLabel(key, entityType)} herausnehmen`"
+        @click="toggleField(key)"
+      >
+        {{ fieldLabel(key, entityType) }} <span aria-hidden="true">×</span>
       </button>
     </div>
 

@@ -327,7 +327,11 @@ async function send(extra: Record<string, unknown>): Promise<void> {
            wer im Laden steht, nicht in den Aufgabendialog. -->
       <RouterLink
         v-if="task.shopId"
-        :to="{ name: 'besorgen-laden', params: { shopId: task.shopId } }"
+        :to="
+          task.shopKind === 'ONLINE'
+            ? { name: 'besorgen' }
+            : { name: 'besorgen-laden', params: { shopId: task.shopId } }
+        "
         class="-my-1 -mr-1 flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
         aria-label="Einkaufsliste öffnen"
         :title="task.shopName ? `Einkaufsliste ${task.shopName}` : 'Einkaufsliste öffnen'"

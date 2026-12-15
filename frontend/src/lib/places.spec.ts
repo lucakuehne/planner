@@ -4,6 +4,7 @@ import {
   normalizeWebsite,
   orderPlaces,
   placeByName,
+  placeUsageText,
   placesInOrder,
   placesSummary,
   recentPlaceIds,
@@ -111,5 +112,21 @@ describe('Orte (Entwurf Orte, O1–O3)', () => {
     expect(placeByName(places, ' coop ')).toEqual({ name: 'Coop' })
     expect(placeByName(places, 'Coop Bahnhof')).toBeNull()
     expect(placeByName(places, '')).toBeNull()
+  })
+})
+
+describe('placeUsageText', () => {
+  it('nennt, wo ein Ort im Papierkorb noch steht', () => {
+    expect(placeUsageText({ tasks: 2, events: 1, items: 0, shipments: 0, series: 0 })).toBe(
+      'noch an 2 Aufgaben, 1 Termin',
+    )
+    expect(placeUsageText({ tasks: 0, events: 0, items: 1, shipments: 2, series: 0 })).toBe(
+      'noch an 1 Besorgung, 2 Sendungen',
+    )
+    expect(placeUsageText({ tasks: 0, events: 0, items: 0, shipments: 0, series: 0 })).toBeNull()
+    expect(placeUsageText({ tasks: 0, events: 0, items: 0, shipments: 0, series: 1 })).toBe(
+      'noch an 1 Serie',
+    )
+    expect(placeUsageText(null)).toBeNull()
   })
 })

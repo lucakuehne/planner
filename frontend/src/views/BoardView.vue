@@ -19,7 +19,14 @@ import { useCardDrag } from '@/composables/useCardDrag'
 import { completionFactsOf, useCompletionNotices } from '@/composables/useCompletionNotices'
 import { useTaskFilter } from '@/composables/useTaskFilter'
 import { gapInContainer, useTaskReorder } from '@/composables/useTaskReorder'
-import { dropRequest, type MoveRequest } from '@/lib/task-order'
+import {
+  availableCommands,
+  dropRequest,
+  moveRequest,
+  type MoveCommand,
+  type MoveRequest,
+  taskCountLabel,
+} from '@/lib/task-order'
 
 /**
  * Das Board — Aufgaben nach Status in Spalten.
@@ -249,6 +256,24 @@ function targetsFor(task: TaskDto): BoardColumn[] {
   return columns.value.filter((column) => canDrop(task, column.key))
 }
 
+/** Umsortieren in der eigenen Spalte ohne Ziehen: Menü und Alt + ↑/↓ (7.3). */
+function orderCommandsFor(columnKey: string, task: TaskDto): MoveCommand[] {
+  if (!movable.value) return []
+  return availableCommands(idsIn(columnKey), task.id)
+}
+
+function idsIn(columnKey: string): string[] {
+  return (tasksByColumn.value.get(columnKey) ?? []).map((entry) => entry.id)
+}
+
+async function reorderIn(columnKey: string, task: TaskDto, command: MoveCommand): Promise<void> {
+  const request = moveRequest(idsIn(columnKey), task.id, command)
+  if (!request) return
+  const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  await reorder.sendQuietly(task, request)
+  if (focused?.isConnected && document.activeElement !== focused) focused.focus()
+}
+
 async function moveTo(task: TaskDto, columnKey: string): Promise<void> {
   const column = columns.value.find((entry) => entry.key === columnKey)
   if (column) await move(task, column)
@@ -259,7 +284,7 @@ async function moveTo(task: TaskDto, columnKey: string): Promise<void> {
   <div class="px-4 py-6 sm:py-8">
     <TaskViewHeader :state="state" />
 
-    <TaskFilterBar :state="state" :count="`${tasks.data.value?.total ?? 0} Aufgaben`" />
+    <TaskFilterBar :state="state" :count="taskCountLabel(tasks.data.value?.total ?? 0)" />
 
     <!-- Was das Board systematisch weglässt, gehört dauerhaft dazu — nicht
          erst in den Leerzustand. -->
@@ -269,6 +294,9 @@ async function moveTo(task: TaskDto, columnKey: string): Promise<void> {
     </p>
 
     <Alert v-if="error" variant="destructive" class="mb-3">{{ error }}</Alert>
+    <Alert v-if="reorder.error.value" variant="destructive" class="mb-3">
+      {{ reorder.error.value }}
+    </Alert>
 
     <!-- Statussperre: dieselbe Rückfrage wie beim Abhaken in der Liste. -->
     <Alert v-if="question" variant="warning" class="mb-3">
@@ -355,8 +383,10 @@ async function moveTo(task: TaskDto, columnKey: string): Promise<void> {
               :dragging="drag.item.value?.id === task.id"
               :movable="movable"
               :targets="targetsFor(task)"
+              :order-commands="orderCommandsFor(column.key, task)"
               @open="openTask(task)"
               @move="moveTo(task, $event)"
+              @reorder="reorderIn(column.key, task, $event)"
               @grab="drag.start($event, task)"
             />
           </template>

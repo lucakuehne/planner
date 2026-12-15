@@ -8,6 +8,8 @@ import {
   eventTemplateToForm,
   taskFormToPayload,
   taskTemplateToForm,
+  templatePlaces,
+  withTemplatePlaces,
 } from './useTemplates'
 
 const leeresAufgabenFormular = {
@@ -58,20 +60,6 @@ describe('applyTaskTemplate', () => {
       },
     )
     expect(form.title).toBe('Schon getippt')
-  })
-
-  // Eine alte Vorlage mit Priorität: das Feld gibt es nicht mehr, und es
-  // geht auch nicht als «Wert ohne Feld» an den Server.
-  it('lässt eine frühere Priorität fallen', () => {
-    const { form, extras } = applyTaskTemplate(leeresAufgabenFormular, {
-      title: 'x',
-      priority: 'HIGH',
-    })
-    expect(form).not.toHaveProperty('priority')
-    expect(extras).toEqual({})
-    expect(
-      describeTemplate({ entityType: 'TASK', items: [{ payload: { priority: 'HIGH' } }] } as never),
-    ).not.toContain('Priorität')
   })
 
   it('reicht Werte ohne Formularfeld als extras weiter', () => {
@@ -220,5 +208,40 @@ describe('describeTemplate', () => {
 describe('addMinutesToTime', () => {
   it('rechnet über die volle Stunde', () => {
     expect(addMinutesToTime('09:45', 30)).toBe('10:15')
+  })
+})
+
+describe('Orte und «Nicht nötig» im Vorlagen-Editor', () => {
+  it('liest und schreibt mögliche Orte und Marken einer Aufgaben-Vorlage', () => {
+    const places = templatePlaces({ placeIds: ['a', 'b'], notNeeded: ['PLACE', 'X'] })
+    expect(places).toEqual({ placeIds: ['a', 'b'], placeId: null, notNeeded: ['PLACE'] })
+    expect(
+      withTemplatePlaces({ title: 'Auto waschen' }, 'TASK', {
+        placeIds: ['a'],
+        placeId: null,
+        notNeeded: ['PLACE', 'DURATION'],
+      }),
+    ).toEqual({ title: 'Auto waschen', placeIds: ['a'], notNeeded: ['DURATION', 'PLACE'] })
+    // Leer fällt weg, wie leere Felder.
+    expect(
+      withTemplatePlaces({ title: 'x', placeIds: ['a'], notNeeded: ['PLACE'] }, 'TASK', {
+        placeIds: [],
+        placeId: null,
+        notNeeded: [],
+      }),
+    ).toEqual({ title: 'x' })
+  })
+
+  it('Termin: der Ort aus der Liste nur mit Text; nur die Marke «Ort»', () => {
+    expect(
+      withTemplatePlaces({ location: 'Coiffeur Meier' }, 'EVENT', {
+        placeIds: [],
+        placeId: 'p1',
+        notNeeded: ['PLACE', 'DURATION'],
+      }),
+    ).toEqual({ location: 'Coiffeur Meier', placeId: 'p1', notNeeded: ['PLACE'] })
+    expect(withTemplatePlaces({}, 'EVENT', { placeIds: [], placeId: 'p1', notNeeded: [] })).toEqual(
+      {},
+    )
   })
 })

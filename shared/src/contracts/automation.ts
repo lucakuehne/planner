@@ -13,6 +13,7 @@ import {
 } from '../automation/triggers.js'
 import { wallClockOf } from '../time/wall-clock.js'
 import { APP_TIMEZONE } from '../time/timezone.js'
+import { placeNotNeededSchema } from './completeness.js'
 import { eventWritableFields } from './events.js'
 import { nameSchema } from './catalog.js'
 
@@ -359,6 +360,11 @@ export const eventPrefillSchema = z
      * der Vorlage, damit ein umbenannter Ort nicht als alter Text ankommt.
      */
     placeId: z.string().uuid().optional(),
+    /**
+     * «Kein Ort» aus der Termin-Vorlage (Paket V1): wie beim Anwenden der
+     * Vorlage von Hand geht die Marke beim Anlegen mit.
+     */
+    notNeeded: placeNotNeededSchema.optional(),
   })
 export type EventPrefill = z.infer<typeof eventPrefillSchema>
 
@@ -381,6 +387,8 @@ export interface EventFormPatch {
   assigneeUserId?: string | null
   /** Der verknüpfte Ort; der Dialog löst ihn nach Id auf (Name aus der Ortsliste). */
   placeId?: string
+  /** «Kein Ort» der Vorlage; kein Formularfeld, der Dialog schickt es beim Anlegen mit. */
+  notNeeded?: Array<'PLACE'>
   /** Nur ohne feste Zeiten: der Dialog rechnet das Ende ab seiner Beginnzeit. */
   durationMinutes?: number
 }
@@ -405,6 +413,7 @@ export function eventPrefillToForm(
   if (prefill.title !== undefined) form.title = prefill.title
   if (prefill.location) form.location = prefill.location
   if (prefill.placeId) form.placeId = prefill.placeId
+  if (prefill.notNeeded && prefill.notNeeded.length > 0) form.notNeeded = [...prefill.notNeeded]
   if (prefill.descriptionMd) form.descriptionMd = prefill.descriptionMd
   if (prefill.status !== undefined) form.status = prefill.status
   if (prefill.blocksCapacity !== undefined) form.blocksCapacity = prefill.blocksCapacity

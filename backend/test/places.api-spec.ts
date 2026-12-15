@@ -315,9 +315,9 @@ describe('Mögliche Orte einer Aufgabe (O2)', () => {
     expect(byPlace.body.items.map((t: { id: string }) => t.id).sort()).toEqual(
       [possible.id, gang.id].sort(),
     )
-    // Alter Name eine Freigabe lang.
+    // Der alte Name `shopId` ist seit dem Aufräumen (A1) weg: er filtert nicht mehr.
     const byShop = await luca.client.get(tasksWhere({ shopId: coop }))
-    expect(byShop.body.total).toBe(2)
+    expect(byShop.body.total).toBe(3)
 
     const search = await luca.client.get(tasksWhere({ query: 'pronto' }))
     expect(search.body.total).toBe(2)

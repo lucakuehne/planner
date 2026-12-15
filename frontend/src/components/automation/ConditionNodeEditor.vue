@@ -8,6 +8,7 @@ import type {
 } from '@planner/shared'
 import {
   conditionFieldsFor,
+  fieldLabel,
   findConditionField,
   OPERATOR_LABELS,
   operatorsFor,
@@ -59,6 +60,12 @@ const operators = computed(() => {
   return field ? operatorsFor(field.type) : []
 })
 const isRoot = computed(() => props.path.length === 0)
+/** Ein Feld, das es nicht mehr gibt (frühere Priorität): sichtbar statt einer leeren Auswahl. */
+const retiredField = computed(() =>
+  leaf.value && !fields.value.some((field) => field.key === leaf.value!.field)
+    ? leaf.value.field
+    : null,
+)
 
 function update(next: ConditionNode): void {
   emit('update:tree', replaceAt(props.tree, props.path, next))
@@ -175,6 +182,9 @@ function remove(): void {
       aria-label="Feld"
       @change="patchLeaf({ field: ($event.target as HTMLSelectElement).value })"
     >
+      <option v-if="retiredField" :value="retiredField" disabled>
+        {{ fieldLabel(retiredField, entityType) }}
+      </option>
       <option v-for="field in fields" :key="field.key" :value="field.key">{{ field.label }}</option>
     </select>
     <select

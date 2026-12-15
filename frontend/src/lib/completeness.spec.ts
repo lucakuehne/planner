@@ -2,6 +2,13 @@ import type { CompletenessEntryDto, CompletenessField } from '@planner/shared'
 import { describe, expect, it } from 'vitest'
 import {
   SKIP_TTL_MS,
+  answeredFields,
+  dictationKindOf,
+  fieldList,
+  keepsParseId,
+  voiceAnswerError,
+  voiceAnswerOffered,
+  voiceAnswerPlaceholder,
   countLabel,
   currentStep,
   emptyPass,
@@ -219,5 +226,108 @@ describe('Antworten', () => {
     expect(parseDurationInput('')).toBeNull()
     expect(parseDurationInput('bald')).toBeNull()
     expect(parseDurationInput('0')).toBeNull()
+  })
+})
+
+describe('Antwort sagen (Paket V2)', () => {
+  const task = (seriesId: string | null = null) => ({ entityType: 'TASK' as const, seriesId })
+
+  it('gibt es nicht bei Terminserien und nicht bei der Frist einer Serienaufgabe', () => {
+    expect(voiceAnswerOffered(task(), 'DEADLINE')).toBe(true)
+    expect(voiceAnswerOffered(task('s1'), 'DURATION')).toBe(true)
+    expect(voiceAnswerOffered(task('s1'), 'DEADLINE')).toBe(false)
+    expect(voiceAnswerOffered({ entityType: 'EVENT', seriesId: 's2' }, 'PLACE')).toBe(false)
+    expect(voiceAnswerOffered({ entityType: 'EVENT', seriesId: null }, 'PLACE')).toBe(true)
+    expect(dictationKindOf('PROCUREMENT_ITEM')).toBe('ITEM')
+  })
+
+  it('erledigt nur Angaben, die die Änderung berührt und danach gesetzt sind', () => {
+    const after = {
+      kind: 'TASK' as const,
+      title: 'Auto waschen',
+      fromDate: null,
+      dueDate: '2026-12-18',
+      estimatedMinutes: 30,
+      statusCategory: 'OPEN' as const,
+      places: [{ shopId: 's', name: 'Waschstrasse Hinwil' }],
+      errand: false,
+    }
+    expect(
+      answeredFields(task(), { after, touched: ['estimatedMinutes', 'dates', 'places'] }),
+    ).toEqual(['DURATION', 'DEADLINE', 'PLACE'])
+    // Die Frist einer Serie steht im Prototyp, nicht am Vorkommen.
+    expect(answeredFields(task('s1'), { after, touched: ['dates'] })).toEqual([])
+    // Ort entfernt: danach keiner mehr, also nicht erledigt.
+    expect(
+      answeredFields(task(), { after: { ...after, places: [] }, touched: ['places'] }),
+    ).toEqual([])
+    expect(answeredFields(task(), { after: null, touched: ['title'] })).toEqual([])
+    expect(fieldList(['DURATION', 'PLACE'])).toBe('Dauer, Ort')
+  })
+
+  it('Termin und Besorgung: der Ort', () => {
+    expect(
+      answeredFields(
+        { seriesId: null },
+        {
+          after: {
+            kind: 'EVENT',
+            title: 'Physio',
+            allDay: false,
+            date: '2026-12-03',
+            endDate: null,
+            startTime: '14:00',
+            endTime: '15:00',
+            location: 'Praxis',
+            placeId: null,
+            status: 'PLANNED',
+            seriesId: null,
+            deliveryWindow: false,
+          },
+          touched: ['location'],
+        },
+      ),
+    ).toEqual(['PLACE'])
+    expect(
+      answeredFields(
+        { seriesId: null },
+        {
+          after: {
+            kind: 'ITEM',
+            title: 'Milch',
+            quantity: null,
+            neededBy: null,
+            shops: [{ shopId: 'c', name: 'Coop' }],
+            acquired: false,
+          },
+          touched: ['shops'],
+        },
+      ),
+    ).toEqual(['PLACE'])
+  })
+
+  it('Meldungen: ohne Empfang, Eintrag weg, Tageslimit', () => {
+    expect(voiceAnswerError(null)).toBe('Kein Empfang. Später nochmals versuchen.')
+    expect(voiceAnswerError('TARGET_GONE')).toBe('Den Eintrag gibt es nicht mehr.')
+    expect(voiceAnswerError('DICTATION_DAILY_LIMIT')).toContain('Tageslimit')
+  })
+
+  it('dieselbe parseId nur, solange der Aufruf noch laufen kann', () => {
+    // Netz weg oder Proxy-Zeitüberschreitung ohne Code: Ergebnis evtl. schon gerechnet.
+    expect(keepsParseId(null, null)).toBe(true)
+    expect(keepsParseId(504, null)).toBe(true)
+    expect(keepsParseId(409, 'DICTATION_BUSY')).toBe(true)
+    // Vom Server gespeicherte Fehler kämen für dieselbe parseId immer wieder.
+    expect(keepsParseId(503, 'DICTATION_UNAVAILABLE')).toBe(false)
+    expect(keepsParseId(504, 'DICTATION_TIMEOUT')).toBe(false)
+    expect(keepsParseId(404, 'TARGET_GONE')).toBe(false)
+    expect(keepsParseId(400, null)).toBe(false)
+  })
+
+  it('das Beispiel im Antwortfeld passt zur Frage', () => {
+    expect(voiceAnswerPlaceholder('TASK', 'DURATION')).toContain('halbe Stunde')
+    expect(voiceAnswerPlaceholder('TASK', 'DEADLINE')).toContain('bis Freitag')
+    expect(voiceAnswerPlaceholder('EVENT', 'PLACE')).toContain('bei Anna')
+    expect(voiceAnswerPlaceholder('PROCUREMENT_ITEM', 'PLACE')).toContain('Coop')
   })
 })

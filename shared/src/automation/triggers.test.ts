@@ -246,6 +246,13 @@ describe('describeTrigger', () => {
       '2 Tage vor „Spätestens abschliessen", um 08:00',
     )
   })
+
+  // Ausgeschaltete Regeln von vor dem Wegfall der Priorität zeigen kein rohes «priority».
+  it('nennt Felder mit ihrer Beschriftung, auch die frühere Priorität', () => {
+    expect(describeTrigger({ type: 'FIELD_CHANGED', fields: ['title', 'priority'] })).toBe(
+      'Eines dieser Felder ändert sich: Titel, Priorität (gibt es nicht mehr)',
+    )
+  })
 })
 
 describe('validateTriggerConfig — Kategorien', () => {

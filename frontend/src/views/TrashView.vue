@@ -13,6 +13,7 @@ import Button from '@/components/ui/Button.vue'
 import Card from '@/components/ui/Card.vue'
 import { formatDate, formatRelative } from '@/composables/useFormat'
 import { TAGS_ENABLED } from '@/lib/features'
+import { placeUsageText } from '@/lib/places'
 
 /**
  * Papierkorb über Aufgaben, Termine, Artikel, Sendungen und Läden.
@@ -113,6 +114,13 @@ async function run(action: () => Promise<unknown>): Promise<void> {
             {{ entry.title }}
             <span v-if="entry.parentTitle" class="text-xs text-muted-foreground">
               — Unteraufgabe von {{ entry.parentTitle }}
+            </span>
+            <span
+              v-if="placeUsageText(entry.placeUsage)"
+              class="text-xs text-muted-foreground"
+              title="Dort steht der Ort weiter, grau. Wiederherstellen macht ihn wieder normal."
+            >
+              — {{ placeUsageText(entry.placeUsage) }}
             </span>
           </p>
           <p class="mt-0.5 text-xs text-muted-foreground">

@@ -137,3 +137,8 @@ export function orderedBy<T extends { id: string }>(
       (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER),
   )
 }
+
+/** «1 Aufgabe», «3 Aufgaben». */
+export function taskCountLabel(total: number): string {
+  return total === 1 ? '1 Aufgabe' : `${total} Aufgaben`
+}

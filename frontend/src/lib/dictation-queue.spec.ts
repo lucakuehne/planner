@@ -144,6 +144,7 @@ function response(
       },
     ],
     truncated: false,
+    discarded: 0,
     usedToday: 1,
     dailyLimit: 50,
     ...overrides,

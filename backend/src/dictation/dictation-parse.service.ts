@@ -1,14 +1,17 @@
 import { randomUUID } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
-import { HttpException, Inject, Injectable, Logger } from '@nestjs/common'
+import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common'
 import {
   buildParsedCards,
   dictationResultPayloadSchema,
   effectiveDictatedAt,
+  focusOnTarget,
   isOverDailyLimit,
   localDateOf,
   startOfLocalDay,
   probeOf,
+  withFixedTarget,
+  type DictationAnswerTarget,
   type DictationDraftContext,
   type DictationErrorCode,
   type DictationParseRequest,
@@ -27,7 +30,11 @@ import {
   type DictationContextNames,
 } from './dictation-context-names'
 import { DictationDuplicatesService } from './dictation-duplicates.service'
-import { DictationTargetsService, type TargetSearch } from './dictation-targets.service'
+import {
+  DictationTargetsService,
+  type LoadedTarget,
+  type TargetSearch,
+} from './dictation-targets.service'
 import { dictationDailyLimitMessage, dictationError } from './dictation-http-errors'
 import { DICTATION_MODEL_CLIENT, type DictationModelClient } from './dictation-model-client'
 import {
@@ -99,7 +106,7 @@ export class DictationParseService {
         throw dictationError('DICTATION_RESULT_EXPIRED')
       return running.promise
     }
-    const promise = this.run(scope, request)
+    const promise = this.run(ctx, scope, request)
     const entry: InflightParse = { workspaceId: scope.workspaceId, promise }
     this.inflight.set(request.parseId, entry)
     try {
@@ -111,13 +118,23 @@ export class DictationParseService {
 
   // ── Ablauf ────────────────────────────────────────────────────────────────
 
-  private async run(scope: Scope, request: DictationParseRequest): Promise<DictationParseResponse> {
+  private async run(
+    ctx: AuthContext,
+    scope: Scope,
+    request: DictationParseRequest,
+  ): Promise<DictationParseResponse> {
     const { parseId } = request
 
     const existing = await this.runs.find(parseId)
     if (existing) return this.answerExisting(scope, parseId, existing)
 
     if (!this.config.dictation.enabled) throw dictationError('DICTATION_DISABLED')
+
+    // «Antwort sagen» (Paket V2): der feste Eintrag, vor dem Aufruf geprüft
+    // (ein weggeräumter Eintrag kostet so nichts und zählt nicht).
+    const answerTarget = request.target
+      ? await this.loadAnswerTarget(ctx, scope, request.target)
+      : null
 
     const countBefore = await this.reserve(scope, parseId)
 
@@ -141,6 +158,15 @@ export class DictationParseService {
           shops: names.recentShops.map(contextPlaceName),
           tags: names.tags.map((tag) => tag.name),
           model: this.config.dictation.model,
+          // Nur Art und Titel des festen Eintrags, sonst nichts daraus.
+          ...(answerTarget
+            ? {
+                target: {
+                  kind: answerTarget.input.entityKind,
+                  title: answerTarget.input.snapshot.title,
+                },
+              }
+            : {}),
         }),
         this.clock,
       )
@@ -150,12 +176,10 @@ export class DictationParseService {
         throw dictationError(call.code)
       }
 
-      payload = await this.buildPayload(scope, call.output.entries, {
-        today,
-        dictatedAt,
-        shops: names.shops,
-        tags: names.tags,
-      })
+      const input = { today, dictatedAt, shops: names.shops, tags: names.tags }
+      payload = answerTarget
+        ? this.buildAnswerPayload(answerTarget, call.output.entries, input)
+        : await this.buildPayload(scope, call.output.entries, input)
       await this.dataSource.transaction(async (manager) => {
         await this.runs.finish(manager, parseId, {
           outcome: 'OK',
@@ -323,6 +347,98 @@ export class DictationParseService {
       today: input.today,
       cards: built.cards,
       truncated: built.truncated,
+    })
+    if (!payload.success) {
+      throw new Error(`Karten verletzen den Vertrag (${payload.error.issues.length} Abweichungen).`)
+    }
+    return payload.data
+  }
+
+  /**
+   * Der feste Eintrag einer Antwort (Paket V2): offen, im Mandanten, keine
+   * Terminserie. Sonst 404 `TARGET_GONE` bzw. 400 `TARGET_SERIES` — beides
+   * vor dem Aufruf, ohne Kosten und ohne Zählung.
+   */
+  private async loadAnswerTarget(
+    ctx: AuthContext,
+    scope: Scope,
+    target: DictationAnswerTarget,
+  ): Promise<LoadedTarget> {
+    const loaded = await this.targets.load(ctx, scope, target.entityType, target.id)
+    if (loaded === null) {
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.NOT_FOUND,
+          message: 'Der Eintrag ist nicht mehr da.',
+          code: 'TARGET_GONE',
+        },
+        HttpStatus.NOT_FOUND,
+      )
+    }
+    if (loaded.input.seriesId !== null) {
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.BAD_REQUEST,
+          message: 'Bei einer Terminserie bitte die Knöpfe nutzen.',
+          code: 'TARGET_SERIES',
+        },
+        HttpStatus.BAD_REQUEST,
+      )
+    }
+    return loaded
+  }
+
+  /**
+   * Antwort für einen festen Eintrag (Paket V2, Entwurf 10.3): höchstens eine
+   * Änderungskarte, Kandidat fest gewählt, keine Suche und keine
+   * Duplikatprüfung. Was andere Einträge betrifft, fällt weg (`discarded`).
+   */
+  private buildAnswerPayload(
+    target: LoadedTarget,
+    entries: Parameters<typeof buildParsedCards>[0],
+    input: {
+      today: DictationDraftContext['today']
+      dictatedAt: Date
+      shops: DictationDraftContext['shops']
+      tags: DictationDraftContext['tags']
+    },
+  ): DictationResultPayload {
+    const focused = focusOnTarget(entries, {
+      kind: target.input.entityKind,
+      title: target.input.snapshot.title,
+    })
+    const base: DictationDraftContext = {
+      today: input.today,
+      shops: input.shops,
+      tags: input.tags,
+      candidates: [],
+      acquiredItemNames: [],
+    }
+    const built = buildParsedCards(focused.entry ? [focused.entry] : [], base, randomUUID)
+    const candidate = {
+      entityKind: target.input.entityKind,
+      entityId: target.input.entityId,
+      label: target.input.label,
+      score: 1,
+      before: target.input.snapshot,
+    }
+    const cards = built.cards.map((card) =>
+      card.draft.kind === 'CHANGE'
+        ? {
+            ...card,
+            draft: withFixedTarget(card.draft, candidate, {
+              today: input.today,
+              shops: input.shops,
+            }),
+          }
+        : card,
+    )
+    const payload = dictationResultPayloadSchema.safeParse({
+      dictatedAt: input.dictatedAt.toISOString(),
+      today: input.today,
+      cards,
+      truncated: false,
+      discarded: focused.discarded,
     })
     if (!payload.success) {
       throw new Error(`Karten verletzen den Vertrag (${payload.error.issues.length} Abweichungen).`)

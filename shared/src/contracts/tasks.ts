@@ -135,6 +135,11 @@ export const taskSchema = z.object({
    */
   shopId: z.string().nullable(),
   shopName: z.string().nullable(),
+  /**
+   * Art des Gang-Orts: ein alter Gang zu einem inzwischen online gestellten
+   * Ort führt nicht in den Ladenmodus, sondern zu «Online bestellen».
+   */
+  shopKind: shopKindSchema.nullable(),
   /** Die Deadline folgt einer Sendungsfrist und ist im Dialog gesperrt. */
   deadlineLocked: z.boolean(),
   /** «aus Abholfrist» bzw. «aus Abgabefrist». */
@@ -291,16 +296,11 @@ export const taskFilterSchema = z.object({
   onlyUndated: z.boolean().optional(),
   /** Aufgaben an diesem Ort: als möglicher Ort oder als Gang-Ort. */
   placeId: z.string().optional(),
-  /** Alter Name von `placeId` (eine Freigabe lang). */
-  shopId: z.string().optional(),
   /**
-   * `manual` = eigene Reihenfolge (Standard). `priority` aus alten Adressen
-   * wird als `manual` gelesen — die Priorität gibt es nicht mehr.
+   * `manual` = eigene Reihenfolge (Standard). Alte Adressen mit «Nach
+   * Priorität» liest schon das Gerät als `manual` (`normalizeTaskSort`).
    */
-  sort: z
-    .enum([...TASK_SORTS, 'priority'])
-    .transform((value): TaskSort => (value === 'priority' ? 'manual' : value))
-    .optional(),
+  sort: z.enum(TASK_SORTS).optional(),
   direction: z.enum(['asc', 'desc']).optional(),
   limit: z.number().int().min(1).max(200).optional(),
   cursor: z.string().optional(),

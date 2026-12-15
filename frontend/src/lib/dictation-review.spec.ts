@@ -220,6 +220,7 @@ function parseResponse(overrides: Partial<DictationParseResponse> = {}): Dictati
     today: '2026-12-02',
     cards: [],
     truncated: false,
+    discarded: 0,
     usedToday: 1,
     dailyLimit: 50,
     ...overrides,

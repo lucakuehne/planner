@@ -581,25 +581,33 @@ describe('Filter und Suche', () => {
     ])
   })
 
-  // Alte Adressen mit «Nach Priorität» zeigen die eigene Reihenfolge; eine
-  // mitgeschickte Priorität (altes Gerät) wird still verworfen.
-  it('liest die alte Sortierung nach Priorität als eigene Reihenfolge', async () => {
+  // Seit dem Aufräumen (A1) gibt es die Spalte nicht mehr: Eine mitgeschickte
+  // Priorität (altes Gerät) fällt als unbekanntes Feld weg, ein alter
+  // Prioritätsfilter ebenso; die eigene Reihenfolge gilt.
+  it('streift eine alte Priorität ab und ordnet in eigener Reihenfolge', async () => {
     await newTask(luca, { title: 'Erste' })
-    await newTask(luca, { title: 'Zweite', priority: 'URGENT' })
+    const urgent = await newTask(luca, { title: 'Zweite', priority: 'URGENT' })
     await newTask(luca, { title: 'Dritte', priority: 'MEDIUM' })
+    // Das unbekannte Feld fällt weg: weder Antwort noch Spalte kennen es.
+    expect(urgent).not.toHaveProperty('priority')
+    const [column] = await harness.dataSource.query(
+      `SELECT 1 FROM information_schema.columns WHERE table_name = 'tasks' AND column_name = 'priority'`,
+    )
+    expect(column).toBeUndefined()
 
-    const filter = encodeURIComponent(JSON.stringify({ sort: 'priority', priorities: ['HIGH'] }))
+    const filter = encodeURIComponent(JSON.stringify({ sort: 'manual', priorities: ['HIGH'] }))
     const response = await luca.client.get(`/tasks?filter=${filter}`)
     expect(response.body.items.map((t: { title: string }) => t.title)).toEqual([
       'Erste',
       'Zweite',
       'Dritte',
     ])
-    const [row] = await harness.dataSource.query<Array<{ priority: string }>>(
-      'SELECT priority FROM tasks WHERE title = $1',
-      ['Zweite'],
-    )
-    expect(row!.priority).toBe('NONE')
+    // «Nach Priorität» gibt es nicht mehr: ein kaputter Filter gilt als leerer
+    // Filter (eigene Reihenfolge); alte Adressen liest das Gerät schon selbst um.
+    const old = encodeURIComponent(JSON.stringify({ sort: 'priority', query: 'Zweite' }))
+    const legacy = await luca.client.get(`/tasks?filter=${old}`)
+    expect(legacy.status).toBe(200)
+    expect(legacy.body.total).toBe(3)
   })
 
   it('markiert ueberfaellige Aufgaben und filtert danach', async () => {
@@ -808,12 +816,12 @@ describe('Laden', () => {
     expect(ohne).toMatchObject({ shopId: null, shopName: null, shopOpenItemCount: null })
 
     const filtered = await luca.client.get(
-      `/tasks?filter=${encodeURIComponent(JSON.stringify({ shopId: coop }))}`,
+      `/tasks?filter=${encodeURIComponent(JSON.stringify({ placeId: coop }))}`,
     )
     expect(filtered.body.items.map((t: { id: string }) => t.id)).toEqual([created.id])
     // Eine kaputte Id ist kein Fehler, nur kein Treffer.
     const kaputt = await luca.client.get(
-      `/tasks?filter=${encodeURIComponent(JSON.stringify({ shopId: 'x' }))}`,
+      `/tasks?filter=${encodeURIComponent(JSON.stringify({ placeId: 'x' }))}`,
     )
     expect(kaputt.status).toBe(200)
     expect(kaputt.body.items).toEqual([])
@@ -875,7 +883,7 @@ describe('Laden', () => {
       shopOpenItemCount: null,
     })
     const leer = await luca.client.get(
-      `/tasks?filter=${encodeURIComponent(JSON.stringify({ shopId: coop }))}`,
+      `/tasks?filter=${encodeURIComponent(JSON.stringify({ placeId: coop }))}`,
     )
     expect(leer.body.items).toEqual([])
 

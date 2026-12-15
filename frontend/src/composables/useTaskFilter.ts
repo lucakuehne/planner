@@ -26,6 +26,8 @@ import { useQueryState } from './useQueryState'
 export interface TaskFilterState {
   query: WritableComputedRef<string>
   tagId: WritableComputedRef<string>
+  /** Nur Aufgaben an diesem Ort (möglicher Ort oder Gang-Ort, `?ort=…`). */
+  placeId: WritableComputedRef<string>
   includeCompleted: WritableComputedRef<boolean>
   /** Standard ist die eigene Reihenfolge (`manual`); sie steht nicht in der Adresse. */
   sort: WritableComputedRef<TaskSort>
@@ -44,6 +46,7 @@ export function useTaskFilter(): TaskFilterState {
 
   const query = param('q', '')
   const tagId = param('tag', '')
+  const placeId = param('ort', '')
   const includeCompleted = flag('erledigt')
   // Eigene Reihenfolge ist Standard (`docs/entwurf-orte-reihenfolge-nachfragen.md`,
   // E7). «priority» aus alten Adressen und Unbekanntes lesen sich als sie.
@@ -69,11 +72,12 @@ export function useTaskFilter(): TaskFilterState {
   const filter = computed<TaskFilter>(() => ({
     ...(query.value.trim() ? { query: query.value.trim() } : {}),
     ...(tagId.value ? { tagIds: [tagId.value] } : {}),
+    ...(placeId.value ? { placeId: placeId.value } : {}),
     includeCompleted: includeCompleted.value,
     topLevelOnly: true,
     sort: sort.value,
     limit: 200,
   }))
 
-  return { query, tagId, includeCompleted, sort, groupByTag, filter, tags, activeTag }
+  return { query, tagId, placeId, includeCompleted, sort, groupByTag, filter, tags, activeTag }
 }

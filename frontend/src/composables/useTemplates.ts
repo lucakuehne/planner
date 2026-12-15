@@ -1,4 +1,4 @@
-import type { TemplateDto } from '@planner/shared'
+import { COMPLETENESS_FIELDS, type CompletenessField, type TemplateDto } from '@planner/shared'
 import { formatDuration } from '@/composables/useFormat'
 import { TAGS_ENABLED } from '@/lib/features'
 
@@ -28,19 +28,7 @@ export interface TaskTemplateFormPart {
   tagIds: string[]
 }
 
-/**
- * `priority` steht mit drin, obwohl es kein Feld mehr ist: eine Vorlage von
- * vor dem Wegfall der Priorität (die Migration räumt sie auf, ein Gerät kann
- * aber noch einen alten Stand haben) soll sie nicht als «Wert ohne Feld»
- * weiterreichen.
- */
-const TASK_FORM_KEYS = [
-  'title',
-  'descriptionMd',
-  'priority',
-  'estimatedDurationMinutes',
-  'tagIds',
-] as const
+const TASK_FORM_KEYS = ['title', 'descriptionMd', 'estimatedDurationMinutes', 'tagIds'] as const
 
 /**
  * Legt eine Aufgaben-Vorlage über das Formular.
@@ -258,4 +246,54 @@ export function addMinutesToTime(time: string, minutes: number): string {
   if (!match) return time
   const total = Math.min(Number(match[1]) * 60 + Number(match[2]) + minutes, 23 * 60 + 59)
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+}
+
+// ── Orte und «Nicht nötig» im Vorlagen-Editor ───────────────────────────────
+
+/** Was eine Vorlage an Orten und Ignoriert-Marken trägt (Entwurf Orte, 8). */
+export interface TemplatePlaces {
+  /** Aufgabe: mögliche Orte. */
+  placeIds: string[]
+  /** Termin: der Ort aus der Liste (mit `location` als Text). */
+  placeId: string | null
+  /** «Nicht nötig: Dauer · Frist · Ort» (Termine: nur Ort). */
+  notNeeded: CompletenessField[]
+}
+
+export function templatePlaces(payload: Payload): TemplatePlaces {
+  const strings = (value: unknown): string[] =>
+    Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []
+  return {
+    placeIds: strings(payload.placeIds),
+    placeId: typeof payload.placeId === 'string' ? payload.placeId : null,
+    notNeeded: strings(payload.notNeeded).filter((field): field is CompletenessField =>
+      (COMPLETENESS_FIELDS as readonly string[]).includes(field),
+    ),
+  }
+}
+
+/**
+ * Orte und Marken in die Nutzlast: leere fallen weg (wie leere Felder), bei
+ * Terminen nur der Ort und die Marke «Ort». Ein Ort ohne Text ist keiner.
+ */
+export function withTemplatePlaces(
+  payload: Payload,
+  entityType: 'TASK' | 'EVENT',
+  places: TemplatePlaces,
+): Payload {
+  const next: Payload = { ...payload }
+  delete next.placeIds
+  delete next.placeId
+  delete next.notNeeded
+  if (entityType === 'TASK') {
+    if (places.placeIds.length > 0) next.placeIds = [...places.placeIds]
+    const marks = COMPLETENESS_FIELDS.filter((field) => places.notNeeded.includes(field))
+    if (marks.length > 0) next.notNeeded = marks
+  } else {
+    if (places.placeId && typeof next.location === 'string' && next.location.trim()) {
+      next.placeId = places.placeId
+    }
+    if (places.notNeeded.includes('PLACE')) next.notNeeded = ['PLACE']
+  }
+  return next
 }

@@ -18,6 +18,7 @@ import {
   dropRequest,
   moveRequest,
   type MoveCommand,
+  taskCountLabel,
 } from '@/lib/task-order'
 
 /**
@@ -177,7 +178,7 @@ function openTask(task: TaskDto): void {
       :state="state"
       show-sort
       show-grouping
-      :count="`${tasks.data.value?.total ?? 0} Aufgaben`"
+      :count="taskCountLabel(tasks.data.value?.total ?? 0)"
     />
 
     <p

@@ -1,7 +1,12 @@
 import { z } from 'zod'
 import { EVENT_STATUSES, STATUS_CATEGORIES } from '../constants.js'
 import type { CascadeDenial } from './cascade.js'
-import { findConditionField, SIGNAL_FIELDS, type AutomationEntityType } from './fields.js'
+import {
+  fieldLabel,
+  findConditionField,
+  SIGNAL_FIELDS,
+  type AutomationEntityType,
+} from './fields.js'
 
 /**
  * Die Auslöser — wann eine Regel überhaupt geprüft wird.
@@ -249,7 +254,7 @@ export function describeTrigger(config: TriggerConfig): string {
     case 'ENTITY_CREATED':
       return 'Wird angelegt'
     case 'FIELD_CHANGED':
-      return `Eines dieser Felder ändert sich: ${config.fields.join(', ')}`
+      return `Eines dieser Felder ändert sich: ${config.fields.map((field) => fieldLabel(field)).join(', ')}`
     case 'DATE_REACHED': {
       const richtung =
         config.offsetDays === 0

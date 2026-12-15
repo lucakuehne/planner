@@ -271,7 +271,10 @@ export type DictationModelEntryInput = z.input<typeof dictationModelEntrySchema>
  * Vor den Orten im Diktat (Paket D1) hiess `places` noch `shop` (ein Text)
  * und `targetPlace` noch `targetShop`: Sie werden hier umbenannt
  * (`shop: 'Coop'` → `places: ['Coop']`), auch in `unsure`.
- * Entfernen im Aufräumpaket A1.
+ *
+ * Beim Aufräumen (A1) bewusst geblieben: Geräte-Entwürfe leben 7 Tage, und
+ * D1 ist jünger als jede Freigabe. Ohne diese Lesart ginge ein ungesendetes
+ * Diktat aus jener Zeit verloren; sie kostet nichts.
  */
 export const storedModelEntrySchema = z.preprocess(withoutLegacyFields, dictationModelEntrySchema)
 

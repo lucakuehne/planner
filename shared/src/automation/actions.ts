@@ -8,7 +8,7 @@ import {
   dateExpressionSchema,
   type ExpressionContext,
 } from './expressions.js'
-import type { AutomationEntityType } from './fields.js'
+import { fieldLabel, type AutomationEntityType } from './fields.js'
 import { conditionValueSchema } from './schemas.js'
 import { isTimeTrigger, type AutomationTrigger } from './triggers.js'
 
@@ -320,7 +320,9 @@ export function describeAction(config: ActionConfig): string {
     case 'UPDATE_FIELDS': {
       const felder = Object.keys(config.fields)
       const wo = config.target === 'PARENT_TASK' ? ' an der übergeordneten Aufgabe' : ''
-      return felder.length === 0 ? `Nichts ändern${wo}` : `${felder.join(', ')} ändern${wo}`
+      return felder.length === 0
+        ? `Nichts ändern${wo}`
+        : `${felder.map((feld) => fieldLabel(feld, 'TASK')).join(', ')} ändern${wo}`
     }
     case 'ADD_COMMENT':
       return config.target === 'PARENT_TASK'

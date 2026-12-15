@@ -19,9 +19,11 @@ import {
   useTask,
   useUpdateEvent,
   useUpdateProcurementItem,
+  useUndoDictation,
   useUpdateTask,
 } from '@/api/queries'
 import CompletenessPlaceAnswer from '@/components/completeness/CompletenessPlaceAnswer.vue'
+import CompletenessVoiceAnswer from '@/components/completeness/CompletenessVoiceAnswer.vue'
 import EventDialog from '@/components/event/EventDialog.vue'
 import TaskDialog from '@/components/task/TaskDialog.vue'
 import Button from '@/components/ui/Button.vue'
@@ -34,6 +36,7 @@ import {
   currentStep,
   dayToDeadlineIso,
   emptyPass,
+  fieldList,
   finishedText,
   freeLocationBody,
   ignoreBody,
@@ -75,10 +78,11 @@ import { rememberPlaces } from '@/lib/places'
  *   Vorleser).
  *
  * Eine Komponente für das Fenster am Computer und die Seite auf dem Handy
- * (`surface`). Ab V2 kommt in jede Frage das Feld «Antwort sagen»: Slot
- * `antwort` mit `entry`, `field`, `busy` und `done(fields)` (markiert die
- * beantworteten Angaben und schaltet weiter); Fenster und Seite reichen ihn
- * durch. Der feste Eintrag ist `entityType` + `id`.
+ * (`surface`). In jeder Frage steht «Antwort sagen» (Paket V2,
+ * `CompletenessVoiceAnswer`): eine Änderung per Diktat für genau diesen
+ * Eintrag; danach «Rückgängig» in derselben Leiste wie nach dem Ignorieren.
+ * Der Slot `antwort` (mit `entry`, `field`, `busy` und `done(fields)`)
+ * ersetzt das Feld bei Bedarf.
  */
 const props = defineProps<{ surface: 'dialog' | 'page' }>()
 const emit = defineEmits<{ close: [] }>()
@@ -123,6 +127,9 @@ const updateTask = useUpdateTask()
 const updateEvent = useUpdateEvent()
 const updateItem = useUpdateProcurementItem()
 const busy = ref(false)
+/** «Antwort sagen» rechnet oder übernimmt gerade: der Durchgang wartet mit. */
+const voiceBusy = ref(false)
+const locked = computed(() => busy.value || voiceBusy.value)
 const error = ref('')
 
 /** Was der Eintrag schon hat — damit die Frage nicht im luftleeren Raum steht. */
@@ -193,7 +200,7 @@ async function send(target: CompletenessEntryDto, body: Record<string, unknown>)
 async function answer(body: Record<string, unknown>, before?: () => void): Promise<boolean> {
   const current = entry.value
   const asked = field.value
-  if (!current || !asked || busy.value) return false
+  if (!current || !asked || locked.value) return false
   busy.value = true
   error.value = ''
   try {
@@ -281,12 +288,38 @@ function slotDone(fields: readonly CompletenessField[]): void {
   for (const done of fields) markField(current, done)
 }
 
-// ── Ignorieren mit «Rückgängig» ─────────────────────────────────────────────
+const undoDictation = useUndoDictation()
+
+/**
+ * «Antwort sagen» ist übernommen: Angaben markieren, «Rückgängig» anbieten
+ * (wie jede Änderung per Diktat, über `POST /capture/dictation/undo`).
+ */
+function voiceAnswered(fields: CompletenessField[], entryId: string): void {
+  const current = entry.value
+  if (!current) return
+  offerUndo({
+    target: current,
+    fields,
+    label: fields.length
+      ? `${ENTITY_LABELS[current.entityType]} «${current.title}»: ${fieldList(fields)} übernommen`
+      : `${ENTITY_LABELS[current.entityType]} «${current.title}»: geändert`,
+    revert: async () => {
+      const response = await undoDictation.mutateAsync({ entryIds: [entryId] })
+      const status = response.results[0]?.status
+      if (status !== 'UNDONE' && status !== 'ALREADY') throw new Error('Rückgängig')
+    },
+  })
+  slotDone(fields)
+}
+
+// ── «Rückgängig» nach Ignorieren und nach «Antwort sagen» ───────────────────
 
 interface Undo {
   target: CompletenessEntryDto
-  field: CompletenessField
+  /** Diese Fragen kommen nach dem Zurücknehmen im selben Durchgang wieder. */
+  fields: CompletenessField[]
   label: string
+  revert: () => Promise<void>
 }
 const UNDO_MS = 10_000
 const undo = ref<Undo | null>(null)
@@ -309,6 +342,11 @@ function resumeUndo(): void {
   if (undo.value) startUndoTimer()
 }
 
+function offerUndo(next: Undo): void {
+  undo.value = next
+  if (!undoPaused) startUndoTimer()
+}
+
 async function ignore(): Promise<void> {
   const current = entry.value
   const asked = field.value
@@ -319,29 +357,31 @@ async function ignore(): Promise<void> {
     localMarks.value = withMarks(localMarks.value, current.key, body.notNeeded)
   })
   if (!ok) return
-  undo.value = {
+  offerUndo({
     target: current,
-    field: asked,
+    fields: [asked],
     label: `${ENTITY_LABELS[current.entityType]} «${current.title}»: ${FIELD_LABELS[asked]} nicht nötig`,
-  }
-  if (!undoPaused) startUndoTimer()
+    revert: async () => {
+      // Nur diese eine Marke fällt weg; andere, seither gesetzte bleiben.
+      const back = unignoreBody(marksOf(current, localMarks.value), asked)
+      await send(current, back)
+      localMarks.value = withMarks(localMarks.value, current.key, back.notNeeded)
+    },
+  })
 }
 
-async function revertIgnore(): Promise<void> {
+async function revertUndo(): Promise<void> {
   const last = undo.value
-  if (!last || busy.value) return
+  if (!last || locked.value) return
   busy.value = true
   try {
-    // Nur diese eine Marke fällt weg; andere, seither gesetzte bleiben.
-    const body = unignoreBody(marksOf(last.target, localMarks.value), last.field)
-    await send(last.target, body)
-    localMarks.value = withMarks(localMarks.value, last.target.key, body.notNeeded)
+    await last.revert()
     undo.value = null
     if (undoTimer) clearTimeout(undoTimer)
     undoTimer = null
     undoPaused = false
     const fields = new Set(pass.value.fields)
-    fields.delete(skipKey(last.target.key, last.field))
+    for (const asked of last.fields) fields.delete(skipKey(last.target.key, asked))
     const entries = new Set(pass.value.entries)
     entries.delete(last.target.key)
     pass.value = { entries, fields }
@@ -420,7 +460,7 @@ watch(stepKey, (now, before) => {
   })
 })
 
-defineExpose({ busy: (): boolean => busy.value })
+defineExpose({ busy: (): boolean => locked.value })
 </script>
 
 <template>
@@ -488,7 +528,7 @@ defineExpose({ busy: (): boolean => busy.value })
         data-testid="completeness-undo"
       >
         <span class="min-w-0 truncate">{{ undo.label }}</span>
-        <Button variant="ghost" size="sm" :disabled="busy" @click="revertIgnore">
+        <Button variant="ghost" size="sm" :disabled="locked" @click="revertUndo">
           Rückgängig
         </Button>
       </div>
@@ -567,12 +607,12 @@ defineExpose({ busy: (): boolean => busy.value })
               v-for="minutes in DURATION_QUICK_MINUTES"
               :key="minutes"
               variant="outline"
-              :disabled="busy"
+              :disabled="locked"
               @click="answerDuration(minutes)"
             >
               {{ formatDuration(minutes) }}
             </Button>
-            <Button variant="ghost" :disabled="busy" @click="openOtherDuration">Andere …</Button>
+            <Button variant="ghost" :disabled="locked" @click="openOtherDuration">Andere …</Button>
           </div>
           <form
             v-if="otherDurationOpen"
@@ -587,7 +627,7 @@ defineExpose({ busy: (): boolean => busy.value })
               aria-label="Dauer"
               :invalid="Boolean(otherDurationError)"
             />
-            <Button type="submit" variant="outline" :disabled="busy">Übernehmen</Button>
+            <Button type="submit" variant="outline" :disabled="locked">Übernehmen</Button>
           </form>
           <p v-if="otherDurationError" class="text-sm text-destructive">{{ otherDurationError }}</p>
         </div>
@@ -598,7 +638,7 @@ defineExpose({ busy: (): boolean => busy.value })
             v-for="days in SERIES_DEADLINE_OFFSETS"
             :key="days"
             variant="outline"
-            :disabled="busy"
+            :disabled="locked"
             @click="answerSeriesDeadline(days)"
           >
             {{ seriesDeadlineLabel(days) }}
@@ -612,16 +652,16 @@ defineExpose({ busy: (): boolean => busy.value })
               v-for="quick in DEADLINE_QUICK_ANSWERS"
               :key="quick"
               variant="outline"
-              :disabled="busy"
+              :disabled="locked"
               @click="answerDeadline(quick)"
             >
               {{ DEADLINE_QUICK_LABELS[quick] }}
             </Button>
-            <Button variant="ghost" :disabled="busy" @click="openDay">Datum wählen …</Button>
+            <Button variant="ghost" :disabled="locked" @click="openDay">Datum wählen …</Button>
           </div>
           <form v-if="dayOpen" ref="dayForm" class="flex gap-2" @submit.prevent="submitDay">
             <Input v-model="pickedDay" type="date" class="max-w-48" aria-label="Frist" />
-            <Button type="submit" variant="outline" :disabled="busy || !pickedDay">
+            <Button type="submit" variant="outline" :disabled="locked || !pickedDay">
               Übernehmen
             </Button>
           </form>
@@ -631,20 +671,28 @@ defineExpose({ busy: (): boolean => busy.value })
         <CompletenessPlaceAnswer
           v-else-if="field === 'PLACE'"
           :type="entry.entityType"
-          :busy="busy"
+          :busy="locked"
           @places="answerPlaces"
           @free="answerFreeLocation"
         />
 
-        <!-- Ab V2: «Antwort sagen» für genau diesen Eintrag. -->
-        <slot name="antwort" :entry="entry" :field="field" :busy="busy" :done="slotDone" />
+        <!-- «Antwort sagen» (V2) für genau diesen Eintrag. -->
+        <slot name="antwort" :entry="entry" :field="field" :busy="busy" :done="slotDone">
+          <CompletenessVoiceAnswer
+            :entry="entry"
+            :field="field"
+            :busy="busy"
+            @busy="voiceBusy = $event"
+            @answered="voiceAnswered"
+          />
+        </slot>
 
         <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
 
         <div class="flex items-end justify-between gap-6 border-t pt-3">
           <Button
             variant="ghost"
-            :disabled="busy"
+            :disabled="locked"
             data-testid="completeness-skip"
             @click="skipQuestion"
           >
@@ -653,7 +701,7 @@ defineExpose({ busy: (): boolean => busy.value })
           <button
             type="button"
             class="flex min-h-11 flex-col items-end justify-center rounded-md px-3 py-1 text-right hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-            :disabled="busy"
+            :disabled="locked"
             data-testid="completeness-ignore"
             @click="ignore"
           >

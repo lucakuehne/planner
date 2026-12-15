@@ -5,6 +5,7 @@ import {
   type PlainDate,
   type TrashEntityType,
   type TrashEntryDto,
+  type TrashPlaceUsage as PlaceUsage,
 } from '@planner/shared'
 import { DataSource, type EntityManager } from 'typeorm'
 import { ActivityService } from '../activity/activity.service'
@@ -98,6 +99,10 @@ export class TrashService {
     )
 
     const retentionMs = this.config.trash.retentionDays * 86_400_000
+    const usage = await this.placeUsage(
+      scope.workspaceId,
+      rows.filter((row) => row.entity_type === 'SHOP').map((row) => row.entity_id),
+    )
     return rows.map((row) => ({
       entityType: row.entity_type,
       entityId: row.entity_id,
@@ -106,7 +111,65 @@ export class TrashService {
       deletedAt: row.deleted_at.toISOString(),
       purgeAt: new Date(row.deleted_at.getTime() + retentionMs).toISOString(),
       parentTitle: row.parent_title,
+      placeUsage: row.entity_type === 'SHOP' ? (usage.get(row.entity_id) ?? null) : null,
     }))
+  }
+
+  /**
+   * Wo Orte im Papierkorb noch stehen (Entwurf Orte, 5.2 und E12): offene
+   * Aufgaben (möglicher Ort oder Gang-Ort, nicht gelöscht), künftige Termine,
+   * offene Besorgungen, offene Sendungen (Händler oder Abholort) und laufende
+   * Serien: deren Prototyp nennt den Ort ohne Fremdschlüssel, gerechnete
+   * Vorkommen haben keine Zeile (endgültig gelöscht fiele er dort still weg).
+   */
+  private async placeUsage(
+    workspaceId: string,
+    shopIds: readonly string[],
+  ): Promise<Map<string, PlaceUsage>> {
+    const out = new Map<string, PlaceUsage>()
+    if (shopIds.length === 0) return out
+    const rows = await this.dataSource.query<Array<PlaceUsage & { id: string }>>(
+      `SELECT sh.id,
+              (SELECT count(DISTINCT t.id)::int
+                 FROM tasks t JOIN statuses st ON st.id = t.status_id
+                WHERE t.workspace_id = sh.workspace_id AND t.deleted_at IS NULL
+                  AND st.category NOT IN ('DONE', 'CANCELLED')
+                  AND (t.shop_id = sh.id
+                       OR EXISTS (SELECT 1 FROM task_places tp
+                                   WHERE tp.task_id = t.id AND tp.shop_id = sh.id))) AS tasks,
+              (SELECT count(*)::int FROM events e
+                WHERE e.workspace_id = sh.workspace_id AND e.place_id = sh.id
+                  AND e.deleted_at IS NULL AND e.ends_at > now()) AS events,
+              (SELECT count(DISTINCT pi.id)::int
+                 FROM procurement_item_shops pis
+                 JOIN procurement_items pi ON pi.id = pis.item_id
+                WHERE pis.shop_id = sh.id AND pi.deleted_at IS NULL
+                  AND pi.acquired_at IS NULL) AS items,
+              (SELECT count(*)::int FROM shipments sp
+                WHERE sp.workspace_id = sh.workspace_id AND sp.deleted_at IS NULL
+                  AND sp.done_at IS NULL
+                  AND (sp.shop_id = sh.id OR sp.pickup_shop_id = sh.id)) AS shipments,
+              (SELECT count(*)::int FROM recurrence_series rs
+                WHERE rs.workspace_id = sh.workspace_id
+                  AND (rs.ends_at IS NULL OR rs.ends_at > now())
+                  AND ((rs.entity_type = 'EVENT' AND rs.prototype->>'placeId' = sh.id::text)
+                       OR (rs.entity_type = 'TASK'
+                           AND (rs.prototype->'placeIds' ? sh.id::text
+                                OR rs.prototype->>'shopId' = sh.id::text)))) AS series
+         FROM shops sh
+        WHERE sh.workspace_id = $1 AND sh.id = ANY($2::uuid[])`,
+      [workspaceId, shopIds],
+    )
+    for (const row of rows) {
+      out.set(row.id, {
+        tasks: row.tasks,
+        events: row.events,
+        items: row.items,
+        shipments: row.shipments,
+        series: row.series,
+      })
+    }
+    return out
   }
 
   /**

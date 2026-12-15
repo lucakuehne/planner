@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { NEUTRAL_COLOR } from '@planner/shared'
+import { computed } from 'vue'
+import { useShops } from '@/api/queries'
 import Input from '@/components/ui/Input.vue'
 import type { TaskFilterState } from '@/composables/useTaskFilter'
 import { TAGS_ENABLED } from '@/lib/features'
@@ -26,8 +28,18 @@ const props = defineProps<{
 // Änderung an einem Prop — erlaubt ist sie hier, weil es schreibbare
 // berechnete Werte sind, aber sie liest sich wie ein Fehler und ESLint meldet
 // sie zu Recht als einen.
-const { query, tagId, includeCompleted, sort, groupByTag } = props.state
+const { query, tagId, placeId, includeCompleted, sort, groupByTag } = props.state
 const { tags, activeTag } = props.state
+
+// Nach Ort filtern (Entwurf Orte, 7.2): alle Orte nach Name, Online-Orte mit
+// Zusatz. Ein gewählter Ort, den es nicht mehr gibt, bleibt wählbar sichtbar.
+const shops = useShops()
+const places = computed(() =>
+  [...(shops.data.value ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'de-CH')),
+)
+const unknownPlace = computed(
+  () => placeId.value !== '' && !places.value.some((place) => place.id === placeId.value),
+)
 </script>
 
 <template>
@@ -51,6 +63,20 @@ const { tags, activeTag } = props.state
           <option v-for="tag in tags" :key="tag.id" :value="tag.id">{{ tag.name }}</option>
         </select>
       </div>
+
+      <select
+        v-if="places.length > 0 || placeId"
+        v-model="placeId"
+        class="h-9 max-w-48 rounded-md border border-input bg-background px-2 text-sm"
+        aria-label="Ort"
+        data-testid="task-filter-place"
+      >
+        <option value="">Alle Orte</option>
+        <option v-if="unknownPlace" :value="placeId">Ort nicht mehr vorhanden</option>
+        <option v-for="place in places" :key="place.id" :value="place.id">
+          {{ place.name }}{{ place.kind === 'ONLINE' ? ' (online)' : '' }}
+        </option>
+      </select>
 
       <select
         v-if="showSort"

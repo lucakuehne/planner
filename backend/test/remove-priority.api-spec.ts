@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { RemovePriority1788630000000 } from '../src/database/migrations/1788630000000-RemovePriority'
+import { DropPriority1788680000000 } from '../src/database/migrations/1788680000000-DropPriority'
 import { createFirstUser, statusesOf, type TestUser } from './fixtures'
 import { startApiHarness, type ApiHarness } from './harness'
 
@@ -8,6 +9,10 @@ import { startApiHarness, type ApiHarness } from './harness'
  * R1a; 5.5, 8, 11) im Testcontainer: zurück (`down`), Altbestand mit
  * Priorität anlegen, wieder vorwärts — und prüfen, was mit den Daten
  * geschieht. Am Ende steht die Datenbank wieder im migrierten Zustand.
+ *
+ * Seit dem Aufräumen (A1, `1788680000000-DropPriority`) gibt es die Spalte
+ * nicht mehr, die Sicherungen bleiben: `back()` nimmt zuerst A1 zurück,
+ * `again()` führt am Ende beides wieder vorwärts.
  */
 let harness: ApiHarness
 let luca: TestUser
@@ -26,7 +31,20 @@ beforeEach(async () => {
 })
 
 const migration = new RemovePriority1788630000000()
+const dropPriority = new DropPriority1788680000000()
 const PRIORITY_RULE_NOTICE = RemovePriority1788630000000.RULE_NOTICE
+
+/** Vor R1a: zuerst A1 zurück, dann «Priorität weg». */
+async function back(runner: Parameters<typeof migration.down>[0]) {
+  await dropPriority.down(runner)
+  await migration.down(runner)
+}
+
+/** Wieder im migrierten Zustand: «Priorität weg», dann A1. */
+async function again(runner: Parameters<typeof migration.up>[0]) {
+  await migration.up(runner)
+  await dropPriority.up(runner)
+}
 
 /** Vorwärts und die Zahlen des Laufs. */
 async function forward(runner: Parameters<typeof migration.up>[0]) {
@@ -98,7 +116,7 @@ async function actionsOf(id: string) {
 
 describe('Migration «Priorität weg»', () => {
   it('ordnet um, räumt Vorlagen, Prototypen und Regeln auf und sichert alles', async () => {
-    await withRunner((runner) => migration.down(runner))
+    await withRunner((runner) => back(runner))
 
     // ── Aufgaben: offene nach Priorität, dann Frist, dann Erstellung ──
     const status = await statusesOf(luca)
@@ -334,13 +352,51 @@ describe('Migration «Priorität weg»', () => {
     )
     expect(itemBack!.payload).toHaveProperty('priority', 'HIGH')
 
-    await withRunner((runner) => migration.up(runner))
+    await withRunner((runner) => again(runner))
   })
 
   it('läuft auf einem leeren Mandanten ohne Fehler und lässt Unteraufgaben in Ruhe', async () => {
-    await withRunner((runner) => migration.down(runner))
+    await withRunner((runner) => back(runner))
     const report = await withRunner((runner) => forward(runner))
     expect(report.actionsDeleted).toBe(0)
     expect(report.rulesWithoutActions).toBe(0)
+    await withRunner((runner) => dropPriority.up(runner))
+  })
+})
+
+describe('Aufräumen A1: Priorität ganz weg', () => {
+  const exists = async (sql: string) =>
+    (await harness.dataSource.query<Array<{ n: number }>>(sql))[0]!.n > 0
+
+  it('ohne Spalte, Sicherungen bleiben; Aufgaben gehen weiter, eine alte Priorität verfällt still', async () => {
+    expect(
+      await exists(
+        `SELECT count(*)::int AS n FROM information_schema.columns
+          WHERE table_name = 'tasks' AND column_name = 'priority'`,
+      ),
+    ).toBe(false)
+    for (const table of ['_backup_task_order', '_backup_priority_payloads']) {
+      expect(
+        await exists(`SELECT count(*)::int AS n FROM pg_tables WHERE tablename = '${table}'`),
+      ).toBe(true)
+    }
+    // Ein altes Gerät, das noch eine Priorität schickt, stört nicht.
+    const created = await task('Altes Gerät', { priority: 'HIGH' })
+    const patched = await luca.client.patch(`/tasks/${created.id}`, { priority: 'URGENT' })
+    expect(patched.status, JSON.stringify(patched.body)).toBe(200)
+    expect(patched.body).not.toHaveProperty('priority')
+  })
+
+  it('zurück und wieder vorwärts', async () => {
+    const created = await task('Bleibt')
+    await withRunner((runner) => dropPriority.down(runner))
+    const [row] = await harness.dataSource.query<Array<{ priority: string }>>(
+      `SELECT priority FROM tasks WHERE id = $1`,
+      [created.id],
+    )
+    expect(row!.priority).toBe('NONE')
+    await withRunner((runner) => dropPriority.up(runner))
+    const list = await luca.client.get('/tasks')
+    expect(list.status).toBe(200)
   })
 })

@@ -30,6 +30,13 @@ describe('eventPrefillToForm', () => {
     expect(eventPrefillToForm(parsed, ZONE)).toEqual({ location: 'Salon Meier', placeId })
   })
 
+  it('trägt «Kein Ort» der Vorlage mit (V1), sonst nichts', () => {
+    const parsed = eventPrefillSchema.parse({ title: 'Telefon', notNeeded: ['PLACE'] })
+    expect(eventPrefillToForm(parsed, ZONE)).toEqual({ title: 'Telefon', notNeeded: ['PLACE'] })
+    expect(eventPrefillSchema.safeParse({ notNeeded: ['DURATION'] }).success).toBe(false)
+    expect(eventPrefillToForm({ notNeeded: [] }, ZONE)).toEqual({})
+  })
+
   it('füllt mit Beginn und Ende den Tag und beide Uhrzeiten', () => {
     const form = eventPrefillToForm(
       {

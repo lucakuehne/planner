@@ -77,13 +77,6 @@ export class Task extends SoftDeletableEntity {
   @Column({ type: 'uuid' })
   statusId: string
 
-  /*
-   * Die Spalte `priority` (CHECK `ck_tasks_priority`, Vorgabe NONE) bleibt
-   * vorerst in der Datenbank, wird aber weder gelesen noch geschrieben: die
-   * eigene Reihenfolge ersetzt sie (`docs/entwurf-orte-reihenfolge-nachfragen.md`,
-   * E5). Entfernen im Aufräumpaket A1.
-   */
-
   @Column({ type: 'uuid', nullable: true })
   assigneeUserId: string | null
 

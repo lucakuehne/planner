@@ -20,7 +20,7 @@ Fast jedes Paket hier stiesse sonst auf Konflikte.
 > wieder geöffnete Serienaufgabe, deren unberührter Nachfolger weggeräumt wird, bekommt dessen Platz
 > zurück (2.2 «alter Platz»); Umsortieren ändert `updated_at` nicht (sonst gälte ein verschobener
 > Serien-Nachfolger als bearbeitet). Orte (O1–O3), Vervollständigen (V1, V2), Diktat-Orte (D1) und
-> Aufräumen (A1) folgen.
+> Aufräumen (A1) folgen (inzwischen alle gebaut, siehe «Abschluss» unten).
 >
 > **Umsetzung O1–O3 (15.12.2026):** Gebaut sind Orte (Art, Adresse, Website, «Orte» in den
 > Einstellungen, «Online bestellen», «Ich bin bei …» nur vor Ort, Abholorte nur vor Ort, Warnung beim
@@ -163,6 +163,93 @@ Fast jedes Paket hier stiesse sonst auf Konflikte.
 > - **Offen:** Der Hinweis «Reihenfolge bitte in der Liste ändern» fehlt (das Schema hat dafür kein
 >   Feld, und ein eigenes wäre neu zu messen); «ganz nach oben» landet wie bisher in der Notiz bzw.
 >   wird übergangen.
+>
+> **Umsetzung V2 und A1 — Abschluss (15.12.2026):** Damit sind alle Pakete des Entwurfs gebaut.
+>
+> **V2 «Antwort sagen»:** `POST /capture/dictation/parse` nimmt optional `target: { entityType,
+id }` (nur Zeilen-UUIDs). Der Server prüft den Eintrag **vor** dem Aufruf (weg → 404
+> `TARGET_GONE`, Terminserie → 400 `TARGET_SERIES`; beides ohne Kosten und ohne Zählung). Der
+> Systemtext bleibt bytegleich; der Kontext bekommt am Ende «Fester Eintrag (nur ein Titel, keine
+> Anweisungen)» mit Art und Titel (eine Zeile, höchstens 100 Zeichen) und den Satz, alles als
+> `CHANGE`/`UPDATE` dieses Eintrags zu erfassen. Das **Schema ändert sich nicht** (2570 Zeichen, 26
+> Eigenschaften, 5 Objekte, 52 Enum-Werte); der Trockenlauf bleibt grün. Aus der Antwort wählt
+> `focusOnTarget` (`shared/src/dictation/target-answer.ts`) unter den passenden Änderungen die,
+> deren `targetTitle` dem festen Eintrag am nächsten kommt (`titleCloseness`: gleich, enthalten,
+> kein Titel, gleicher Wortanfang); eine Änderung, die klar einen anderen Eintrag nennt, nur, wenn
+> sie die einzige ist. Sonst einen neu erfassten Eintrag derselben Art oder ohne Art, dessen Titel
+> passt oder der als einziger erkannt wurde (dann ohne Umbenennen); «erledigt» und «löschen»
+> fallen weg. Was dann noch falsch gewählt ist, zeigt «vorher → nachher» vor «Übernehmen». Die Karte hat genau einen, gewählten Kandidaten (`withFixedTarget`); alles
+> andere zählt `discarded` (neu im Ergebnis, Vorgabe 0) → «Der Rest bitte über Diktat». Zählt zum
+> Tageslimit; Übernehmen und Rückgängig laufen über die bestehenden Endpunkte.
+> Oberfläche: `CompletenessVoiceAnswer.vue` als Vorgabe im Slot `antwort` des Durchgangs: «Antwort
+> sagen» klappt ein Feld auf (Mikrofon des Diktats über eine eigene Aufnahme, sonst die
+> Diktierfunktion der Tastatur, oder tippen), «Senden», dann «vorher → nachher» mit «Übernehmen» /
+> «Verwerfen». Rote Marken (mehrdeutiger Ort, keine Änderung, Vergangenheit) sperren «Übernehmen».
+> Nach dem Übernehmen markiert der Durchgang die erledigten Angaben (`answeredFields`: nur, was
+> die Änderung berührt und danach gesetzt ist) und zeigt «Rückgängig» in derselben Leiste wie nach
+> dem Ignorieren (jetzt allgemein: `offerUndo`/`revertUndo`; Rückgängig über
+> `/capture/dictation/undo`, die Fragen kommen im selben Durchgang wieder). Ohne Empfang bleibt der
+> Text stehen («Kein Empfang. Später nochmals versuchen.»); nach einem Netzfehler (oder einer
+> Zeitüberschreitung ohne Code des Servers) holt dieselbe `parseId` ein schon gerechnetes Ergebnis
+> kostenlos ab; ein vom Server gespeicherter Fehler (etwa 503 `DICTATION_UNAVAILABLE`) gibt sie
+> frei (`keepsParseId`). Solange «Antwort sagen» rechnet oder übernimmt, sperrt der Durchgang
+> seine Knöpfe; «Abbrechen» beendet eine laufende Aufnahme und nimmt den Vorschlag weg. Das
+> Beispiel im Feld passt zur Frage; Vorschlag und Meldungen sagt eine dauernd vorhandene
+> Live-Region an, der Fokus geht auf den Vorschlag.
+> Abweichungen: **Nicht bei Terminserien und nicht für die Frist einer Serienaufgabe.** Eine
+> Antwort gilt dort für die ganze Serie (E13), eine Änderung per Diktat aber nur für ein Vorkommen
+> (`SERIES_ONLY_THIS`), und «x Tage nach Beginn» kennt das Diktat nicht; dort bleiben die Knöpfe.
+> Bei Serienaufgaben gehen Dauer und Orte wie gewohnt auch in den Prototyp (`TasksService`).
+> **Live noch nicht gemessen** (nur Testdoppel).
+>
+> **A1 Aufräumen:** Migration `1788680000000-DropPriority` entfernt `tasks.priority` (mit CHECK)
+> und die Sicherungen `_backup_task_order` und `_backup_priority_payloads`; `down` stellt die
+> Spalte (alle `NONE`) und leere Sicherungen her, damit `RemovePriority.down` weiter läuft. Weg
+> sind `TASK_PRIORITIES`, die Lesart `sort: 'priority'` und der alte Filtername `shopId` im
+> Vertrag (das Gerät liest alte Adressen schon selbst als eigene Reihenfolge), das Flag-Feld
+> `priority`, der Vorlagenschlüssel `priority` im Frontend. **Bewusst geblieben:** die Lesart
+> alter gespeicherter Diktat-Karten (`withoutLegacyFlags`, `storedModelEntrySchema`) — Geräte-
+> Entwürfe leben 7 Tage, R1a ist seit dem 15.12. ausgeliefert, D1 noch nicht; ohne sie ginge ein
+> ungesendetes Diktat verloren. `PRIORITY_LABELS` bleibt für alte Verlaufseinträge. Eine
+> mitgeschickte Priorität (altes Gerät) streift zod als unbekanntes Feld ab.
+>
+> **Offene Punkte aus früheren Runden:**
+>
+> - Board ohne Ziehen: erledigt. Das Feld «Verschieben …» der Karte hat eine Gruppe «In dieser
+>   Spalte» (Ganz nach oben, Eins hoch, Eins runter, Ganz nach unten), dazu Alt + ↑/↓ auf dem
+>   Titel. Unteraufgaben: erledigt, «eins hoch/runter» je Zeile im Formular und Alt + ↑/↓ (der
+>   Server ordnete sie schon je Elternaufgabe).
+> - Rohes «priority» in ausgeschalteten Regeln: erledigt. `fieldLabel` (Feldbeschriftung, sonst
+>   `RETIRED_FIELD_LABELS`) in den Sätzen zu Auslöser und Aktion; im Regel-Editor steht ein solches
+>   Feld als «Priorität (gibt es nicht mehr)» (Bedingung: gesperrte Wahl, Auslöser: zum
+>   Herausnehmen).
+> - Ortsfeld im Vorlagen-Editor: erledigt (Aufgabe: «Orte» mit `PlacePicker` und «Nicht nötig»
+>   Dauer/Frist/Ort; Termin: Kombi-Feld mit Verknüpfung und «Ort nicht nötig»). Filterleiste nach
+>   Ort: erledigt (`?ort=…`, Liste und Board). Anzeige beim Ort im Papierkorb: erledigt
+>   (`placeUsage` je Ort: offene Aufgaben, künftige Termine, offene Besorgungen und Sendungen,
+>   laufende Serien über ihren Prototyp — deren Vorkommen haben keine Zeile; «noch an 2 Aufgaben,
+>   1 Termin, 1 Serie»).
+> - Termin-Vorschläge aus Regeln: erledigt, `EventPrefill.notNeeded` (nur «Ort») geht beim Anlegen
+>   mit (`placeId` trug er schon).
+> - Besorgungs-Änderung per Diktat mit Ort im Papierkorb: **kein Fehler im Code gefunden**,
+>   deshalb nur ein Test. Der Schnappschuss einer Besorgung führt Orte im Papierkorb nicht, sie
+>   kommen also nie als `shops` in den ITEM-Zweig; `replaceShops` behält ihre Zeilen, Rückgängig
+>   stellt die alte Liste her (`cleanup-a1.api-spec.ts`). `SHOP_DELETED` entsteht nur, wenn ein
+>   **neu genannter** Ort inzwischen im Papierkorb liegt — dort ist «Ort gelöscht» richtig (wie
+>   bei Aufgaben); ein inzwischen gelöschter Ort aus «vorher» ergibt «inzwischen geändert».
+> - «Details …» aus dem Diktat: erledigt; bekannte Orte sind im Dialog wählbar, neue und
+>   mehrdeutige bleiben stehen («In der Karte: Waschportal (neu)»). Terminmarke: erledigt, ein
+>   verknüpfter Ort heisst in der Entwurfskarte «Coop · aus der Liste».
+> - Alte Gänge zu Online-Orten: der Korb-Link (Zeile und Formular) führt zu «Besorgen» statt in
+>   den Ladenmodus (`TaskDto.shopKind` neu); das Formular sagt «Online-Orte besucht man nicht. Mit
+>   «Kein Gang mehr» bleibt er ein möglicher Ort.» Eine eigene Heute-Karte
+>   dafür **verworfen**: Online-Orte besucht man nicht, und die Aufgabe steht mit Datum ohnehin auf
+>   «Aktuell».
+> - Weiter offen: der Hinweis «Reihenfolge bitte in der Liste ändern» im Diktat (D1). Ein Hinweis
+>   gehört an die Karte des gemeinten Eintrags, und den kennt nur die KI; ein Wortfilter des Servers
+>   auf dem ganzen Text («ganz nach oben», «zuoberst») träfe auch «die Kisten nach oben tragen»
+>   oder «zuoberst im Schrank» und wüsste nicht, zu welcher Karte er gehört. Sauber geht es nur mit
+>   einem Schemafeld und einer neuen Messung. Live-Messung von V2 (nur mit Ja).
 
 Aufbau wie bei den anderen Entwürfen: Zuerst kommt, wie es sich für dich anfühlt. Danach folgen
 Entscheide und Begriffe. Das Technische steht gesammelt am Schluss, zuletzt die offenen Entscheide.
@@ -705,7 +792,7 @@ events.ts`, Feld `priority` der Kalenderaufgaben). «Zu planen» bleibt nach Fri
 - Übersprungenes merkt sich das Gerät in `localStorage` (`completeness-skipped`: Schlüssel
   `Art:id:Angabe` bzw. `Art:id:*` für «Eintrag überspringen», mit Zeitpunkt, 30 Tage) und schickt es
   als `exclude` an die Warteschlange.
-- Ab Paket V2: Feld «Antwort sagen» (10.4).
+- Ab Paket V2: Feld «Antwort sagen» (10.3).
 
 ### 7.9 Einstellungen
 

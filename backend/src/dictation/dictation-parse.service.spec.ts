@@ -479,6 +479,7 @@ describe('DictationParseService.parse', () => {
       today: '2026-12-02',
       cards: [card('Milch')],
       truncated: false,
+      discarded: 0,
     }
 
     it('OK → gespeichertes Ergebnis, aktuelle Zählung, kein Aufruf, keine neue Zeile', async () => {

@@ -69,8 +69,6 @@ const FIELD_WORDS: Record<DictationFlagField, string> = {
   fromDate: 'ab',
   dueDate: 'bis',
   estimatedMinutes: 'Dauer',
-  // Nur noch in gespeicherten Karten von vor dem Wegfall der Priorität.
-  priority: 'Priorität',
   tags: 'Tags',
   allDay: 'ganztägig',
   date: 'Datum',
@@ -112,6 +110,14 @@ interface Chip {
 }
 
 const day = (date: PlainDate) => formatDictationDay(date, props.today)
+
+/** Ort eines Termins: verknüpft «· aus der Liste», ein Online-Ort «· online». */
+function eventPlaceLabel(location: string, placeId: string | null): string {
+  if (!placeId) return location
+  const shop = props.shops.find((entry) => entry.id === placeId)
+  if (!shop) return location
+  return shop.kind === 'ONLINE' ? `${location} · online` : `${location} · aus der Liste`
+}
 
 function shopLabel(ref: DictationShopRef): { label: string; tone?: 'new' } {
   switch (ref.kind) {
@@ -203,8 +209,14 @@ function valueChips(): Chip[] {
           })
         }
       }
+      // Ein Ort aus der Ortsliste ist verknüpft (Paket D1): «· aus der Liste»; sonst frei.
       if (d.location)
-        push({ key: 'location', prefix: 'Ort', label: d.location, fields: ['location'] })
+        push({
+          key: 'location',
+          prefix: 'Ort',
+          label: eventPlaceLabel(d.location, d.placeId),
+          fields: ['location'],
+        })
       if (!d.busy) push({ key: 'busy', label: 'belegt keine Zeit', fields: ['busy'] })
       tagNames(d.tagIds).forEach((name, index) =>
         push({

@@ -24,6 +24,7 @@ import {
   shipmentFormToDraft,
   shipmentVisibleFields,
   shopRefToSelectValue,
+  draftOtherPlaces,
   taskDraftToForm,
   taskFormToDraft,
   type DraftFormResult,
@@ -191,6 +192,7 @@ describe('Aufgabe', () => {
       latestEndAt: '2026-12-04',
       estimatedDurationMinutes: '45',
       tagIds: ['tag-arbeit'],
+      placeIds: [],
     })
     expect(unwrap(taskFormToDraft(form, task))).toEqual(task)
   })
@@ -202,6 +204,30 @@ describe('Aufgabe', () => {
     ]
     const withPlaces = { ...task, places }
     expect(unwrap(taskFormToDraft(taskDraftToForm(withPlaces), withPlaces)).places).toEqual(places)
+  })
+
+  // «Details …» zeigt die bekannten Orte als Auswahl; neue und mehrdeutige bleiben (Karte).
+  it('«Details …»: bekannte Orte wählbar, neue bleiben stehen', () => {
+    const places: DictationTaskDraft['places'] = [
+      { kind: 'MATCH', shopId: 'shop-uster' },
+      { kind: 'NEW', newShop: 'Waschportal', online: true },
+      { kind: 'AMBIGUOUS', query: 'Migros', shopIds: ['m1', 'm2'] },
+    ]
+    const withPlaces = { ...task, places }
+    const form = taskDraftToForm(withPlaces)
+    expect(form.placeIds).toEqual(['shop-uster'])
+    expect(draftOtherPlaces(withPlaces)).toEqual([
+      { label: 'Waschportal (online)', ambiguous: false },
+      { label: 'Migros', ambiguous: true },
+    ])
+    const changed = unwrap(
+      taskFormToDraft({ ...form, placeIds: ['shop-wetzikon', 'shop-wetzikon'] }, withPlaces),
+    )
+    expect(changed.places).toEqual([
+      { kind: 'MATCH', shopId: 'shop-wetzikon' },
+      { kind: 'NEW', newShop: 'Waschportal', online: true },
+      { kind: 'AMBIGUOUS', query: 'Migros', shopIds: ['m1', 'm2'] },
+    ])
   })
 
   it('leere Felder werden null; Satzteil, Marken, Hinweise und Duplikat bleiben', () => {

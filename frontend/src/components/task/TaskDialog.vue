@@ -42,7 +42,7 @@ import { deadlineToIso, isoToDayInput } from '@/composables/useFormat'
 import { useModalFocus } from '@/composables/useModalFocus'
 import { useViewportFit } from '@/composables/useViewportFit'
 import { openShipment } from '@/composables/useProcurementDialogs'
-import { taskDraftToForm, taskFormToDraft } from '@/lib/dictation-forms'
+import { draftOtherPlaces, taskDraftToForm, taskFormToDraft } from '@/lib/dictation-forms'
 import { rememberPlaces } from '@/lib/places'
 
 /**
@@ -260,6 +260,10 @@ function applyTemplate(template: TemplateDto): void {
 const statusSet = useStatusSet()
 /** Entwurfsmodus: nie zugleich mit einer bestehenden Aufgabe. */
 const draftMode = computed(() => Boolean(props.dictationDraft) && !props.task)
+/** Neue und mehrdeutige Orte des Entwurfs: sie bleiben, bearbeitet werden sie in der Karte. */
+const draftPlacesElsewhere = computed(() =>
+  props.dictationDraft ? draftOtherPlaces(props.dictationDraft) : [],
+)
 const isEdit = computed(() => Boolean(props.task))
 
 /**
@@ -301,7 +305,6 @@ watch(
         statusId: '',
         latestStartAt: '',
         reminderOffsets: [],
-        placeIds: [],
         ...taskDraftToForm(draft),
       }
       tripEnded.value = false
@@ -522,7 +525,11 @@ async function submit(): Promise<void> {
             id="taskTrip"
             label="Ort"
             class="sm:col-span-2"
-            hint="Pakete zum Abholen hängen sich an diesen Gang."
+            :hint="
+              task.shopKind === 'ONLINE'
+                ? 'Online-Orte besucht man nicht. Mit «Kein Gang mehr» bleibt er ein möglicher Ort.'
+                : 'Pakete zum Abholen hängen sich an diesen Gang.'
+            "
           >
             <div class="flex flex-wrap items-center gap-2" data-testid="task-trip">
               <span class="inline-flex items-center gap-1.5 text-sm">
@@ -530,7 +537,11 @@ async function submit(): Promise<void> {
                 Gang zu {{ task.shopName }}
               </span>
               <RouterLink
-                :to="{ name: 'besorgen-laden', params: { shopId: task.shopId } }"
+                :to="
+                  task.shopKind === 'ONLINE'
+                    ? { name: 'besorgen' }
+                    : { name: 'besorgen-laden', params: { shopId: task.shopId } }
+                "
                 class="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm hover:bg-accent max-md:h-11"
                 @click="emit('close')"
               >
@@ -581,6 +592,31 @@ async function submit(): Promise<void> {
             </select>
           </FormField>
         </div>
+
+        <!-- «Details …» aus dem Diktat: bekannte Orte wählbar, neue und
+             mehrdeutige bleiben stehen (sie bearbeitet die Karte, Paket D1). -->
+        <FormField
+          v-else
+          id="taskDraftPlaces"
+          label="Orte"
+          hint="Wo sich das erledigen lässt; mehrere möglich. Ein Ort macht keinen Termin."
+        >
+          <PlacePicker id="taskDraftPlaces" v-model="form.placeIds" />
+          <p
+            v-if="draftPlacesElsewhere.length > 0"
+            class="mt-1 text-xs text-muted-foreground"
+            data-testid="task-draft-other-places"
+          >
+            In der Karte:
+            {{
+              draftPlacesElsewhere
+                .map((place) =>
+                  place.ambiguous ? `${place.label} (Ort wählen)` : `${place.label} (neu)`,
+                )
+                .join(', ')
+            }}
+          </p>
+        </FormField>
 
         <!--
           Die vier Datumsfelder. ClickUp kennt nur zwei davon — hier steht die

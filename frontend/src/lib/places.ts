@@ -1,4 +1,4 @@
-import type { ShopDto, ShopKind, TaskPlaceDto } from '@planner/shared'
+import type { ShopDto, ShopKind, TaskPlaceDto, TrashPlaceUsage } from '@planner/shared'
 import { DEVICE_PLATFORM, type DictationPlatform } from '@/lib/dictation-platform'
 
 /**
@@ -165,4 +165,22 @@ export function placeByName<T extends Pick<ShopDto, 'name'>>(
 
 function fold(text: string): string {
   return text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+}
+
+/**
+ * Wo ein Ort im Papierkorb noch steht: «noch an 2 Aufgaben, 1 Termin»
+ * (Entwurf Orte, E12); `null`, wenn nirgends.
+ */
+export function placeUsageText(usage: TrashPlaceUsage | null): string | null {
+  if (!usage) return null
+  const parts: string[] = []
+  const count = (n: number, one: string, many: string) => {
+    if (n > 0) parts.push(`${n} ${n === 1 ? one : many}`)
+  }
+  count(usage.tasks, 'Aufgabe', 'Aufgaben')
+  count(usage.events, 'Termin', 'Terminen')
+  count(usage.items, 'Besorgung', 'Besorgungen')
+  count(usage.shipments, 'Sendung', 'Sendungen')
+  count(usage.series, 'Serie', 'Serien')
+  return parts.length > 0 ? `noch an ${parts.join(', ')}` : null
 }

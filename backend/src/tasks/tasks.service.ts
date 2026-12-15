@@ -1541,7 +1541,7 @@ export class TasksService {
       clauses.push(`t.latest_end_at <= now() AND t.completed_at IS NULL`)
     }
     if (filter.topLevelOnly) clauses.push(`t.parent_task_id IS NULL`)
-    const placeId = filter.placeId ?? filter.shopId
+    const placeId = filter.placeId
     if (placeId !== undefined) {
       // Möglicher Ort oder Gang-Ort. Der Gang-Ort über den Join: ein Ort im
       // Papierkorb hat keine Gänge mehr (wie im DTO, wo `shopId` dann `null`

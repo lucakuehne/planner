@@ -1,5 +1,15 @@
 # Spezifikation: Diktat-Erfassung, Stufe 1
 
+> **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, V2):** `POST
+/capture/dictation/parse` nimmt optional `target: { entityType, id }` («Antwort sagen» im Durchgang
+> Vervollständigen). Dann sucht der Server keinen Kandidaten: Der Kontext an die KI bekommt eine
+> Zeile «Fester Eintrag» (nur Art und Titel), aus der Antwort entsteht **höchstens eine**
+> Änderungskarte (`UPDATE`) genau dieses Eintrags, alles andere fällt weg und wird in `discarded`
+> gezählt («Der Rest bitte über Diktat»). Ein weggeräumter Eintrag ergibt 404 `TARGET_GONE`, eine
+> Terminserie 400 `TARGET_SERIES`, beides vor dem Aufruf und ohne Zählung. Systemtext und Schema
+> bleiben unverändert (2570 Zeichen). Zählt zum Tageslimit; übernommen und zurückgenommen wird wie
+> jede Änderung per Diktat.
+
 > **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, D1):** «Laden» heisst im
 > Diktat jetzt **Ort**. Das Schema an die KI trägt statt `shop` die Textliste `places` (Aufgabe:
 > mögliche Orte, auch mehrere; Besorgung: Orte, der erste ist der Hauptort), statt `targetShop`
