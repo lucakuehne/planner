@@ -226,7 +226,7 @@ describe('Besorgen', () => {
   it('mehrdeutiger Laden wird abgelehnt', () => {
     expect(
       issues(item({ shops: [{ kind: 'AMBIGUOUS', query: 'Co', shopIds: ['a', 'b'] }] })),
-    ).toEqual([{ path: 'shops', message: 'Laden wählen' }])
+    ).toEqual([{ path: 'shops', message: 'Ort wählen' }])
   })
 
   it('zu langer Name wird abgelehnt', () => {
@@ -311,7 +311,7 @@ describe('Sendung', () => {
     ])
     expect(
       issues(shipment({ pickupPlace: { kind: 'AMBIGUOUS', query: 'Co', shopIds: ['a', 'b'] } })),
-    ).toEqual([{ path: 'pickupPlace', message: 'Laden wählen' }])
+    ).toEqual([{ path: 'pickupPlace', message: 'Ort wählen' }])
   })
 })
 

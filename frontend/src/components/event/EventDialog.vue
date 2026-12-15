@@ -11,7 +11,7 @@ import { eventPrefillToForm, localDateOf } from '@planner/shared'
 import { Package, Sparkles, X } from 'lucide-vue-next'
 import { computed, ref, useId, watch } from 'vue'
 import { ApiError } from '@/api/client'
-import { useCreateEvent, useDeleteEvent, useUpdateEvent } from '@/api/queries'
+import { useCreateEvent, useDeleteEvent, useShops, useUpdateEvent } from '@/api/queries'
 import ChainingPanel from '@/components/automation/ChainingPanel.vue'
 import CommentsPanel from '@/components/CommentsPanel.vue'
 import RecurrenceEditor from '@/components/event/RecurrenceEditor.vue'
@@ -19,6 +19,7 @@ import SeriesScopeDialog from '@/components/event/SeriesScopeDialog.vue'
 import SaveAsTemplate from '@/components/template/SaveAsTemplate.vue'
 import TemplatePicker from '@/components/template/TemplatePicker.vue'
 import FormField from '@/components/FormField.vue'
+import PlaceCombo from '@/components/place/PlaceCombo.vue'
 import ReminderPicker from '@/components/notifications/ReminderPicker.vue'
 import TagPicker from '@/components/TagPicker.vue'
 import { TAGS_ENABLED } from '@/lib/features'
@@ -37,6 +38,7 @@ import { useViewportFit } from '@/composables/useViewportFit'
 import { openShipment } from '@/composables/useProcurementDialogs'
 import { addMinutesToTime, applyEventTemplate } from '@/composables/useTemplates'
 import { eventDraftToForm, eventFormToDraft, eventNextDayHint } from '@/lib/dictation-forms'
+import { placeByName } from '@/lib/places'
 
 /**
  * Termine anlegen und ändern.
@@ -121,6 +123,11 @@ const form = ref({
   endTime: '10:00',
   endDay: '',
   location: '',
+  /**
+   * Der Ort aus der Ortsliste (Entwurf Orte, 7.7); `null` = freier Ort bzw.
+   * keiner. `location` trägt immer den angezeigten Text.
+   */
+  placeId: null as string | null,
   travelBeforeMinutes: '',
   travelAfterMinutes: '',
   status: 'PLANNED',
@@ -181,7 +188,23 @@ function applyPrefill(prefill: EventPrefill): void {
   const patch = eventPrefillToForm(prefill)
   const next = { ...form.value }
   if (patch.title !== undefined) next.title = patch.title
-  if (patch.location !== undefined) next.location = patch.location
+  if (patch.location !== undefined || patch.placeId !== undefined) {
+    // Der Ort der Vorlage nach Id (sein heutiger Name); sonst der Text, und
+    // steht der so in der Ortsliste, verknüpfen. Lädt die Liste noch, geht
+    // die Id mit — einen Ort im Papierkorb lehnt dann der Server ab.
+    const loaded = shops.data.value
+    const byId = patch.placeId ? loaded?.find((shop) => shop.id === patch.placeId) : undefined
+    if (byId) {
+      next.placeId = byId.id
+      next.location = byId.name
+    } else if (patch.placeId && !loaded && patch.location !== undefined) {
+      next.placeId = patch.placeId
+      next.location = patch.location
+    } else if (patch.location !== undefined) {
+      next.location = patch.location
+      next.placeId = placeByName(loaded ?? [], patch.location)?.id ?? null
+    }
+  }
   if (patch.descriptionMd !== undefined) next.descriptionMd = patch.descriptionMd
   if (patch.status !== undefined) next.status = patch.status
   if (patch.blocksCapacity !== undefined) next.blocksCapacity = patch.blocksCapacity
@@ -210,15 +233,35 @@ function applyPrefill(prefill: EventPrefill): void {
 /** Werte der gewählten Vorlage ohne eigenes Feld — sie gehen beim Anlegen mit. */
 const templateExtras = ref<Record<string, unknown>>({})
 
+const shops = useShops()
+
 /**
  * Legt eine Vorlage über das Formular. Die Länge der Vorlage rechnet ab der
  * Beginnzeit, die gerade im Formular steht — Tag und Uhrzeit setzt, wer den
  * Termin anlegt.
  */
 function applyTemplate(template: TemplateDto): void {
-  const applied = applyEventTemplate(form.value, template.items[0]?.payload ?? {})
+  const payload = template.items[0]?.payload ?? {}
+  const applied = applyEventTemplate(form.value, payload)
   form.value = applied.form
   templateExtras.value = applied.extras
+  // Der Ort der Vorlage, soweit es ihn (ausserhalb des Papierkorbs) noch gibt;
+  // sonst bleibt ihr Text ein freier Ort. Solange die Ortsliste lädt, geht die
+  // Id mit — einen Ort im Papierkorb lehnt dann der Server ab.
+  if (typeof payload.placeId === 'string' && !shops.data.value) {
+    form.value.placeId = payload.placeId
+    return
+  }
+  const place =
+    typeof payload.placeId === 'string'
+      ? (shops.data.value ?? []).find((shop) => shop.id === payload.placeId)
+      : undefined
+  if (place) {
+    form.value.placeId = place.id
+    form.value.location = place.name
+  } else if (typeof payload.location === 'string') {
+    form.value.placeId = placeByName(shops.data.value ?? [], payload.location)?.id ?? null
+  }
 }
 
 /**
@@ -252,6 +295,7 @@ watch(
         status: 'PLANNED',
         blocksCapacity: false,
         reminderOffsets: [],
+        placeId: null,
         ...eventDraftToForm(draft),
       }
       recurrence.value = null
@@ -273,6 +317,7 @@ watch(
       endTime: isoToTimeInput(event?.endsAt ?? null) || '10:00',
       endDay: event?.endDate ?? '',
       location: event?.location ?? '',
+      placeId: event?.placeId ?? null,
       travelBeforeMinutes: event?.travelBeforeMinutes ? String(event.travelBeforeMinutes) : '',
       travelAfterMinutes: event?.travelAfterMinutes ? String(event.travelAfterMinutes) : '',
       status: event?.status ?? 'PLANNED',
@@ -386,6 +431,11 @@ async function save(scope: SeriesEditScope): Promise<void> {
     title: form.value.title.trim(),
     descriptionMd: form.value.descriptionMd.trim() || null,
     location: form.value.location.trim() || null,
+    // Mit Ort setzt der Server `location` auf dessen Namen; `null` = freier Ort.
+    // Ein genau getippter Ortsname ohne Wahl verknüpft den Ort (wie Vorlagen).
+    placeId: form.value.location.trim()
+      ? (form.value.placeId ?? placeByName(shops.data.value ?? [], form.value.location)?.id ?? null)
+      : null,
     status: form.value.status,
     blocksCapacity: form.value.blocksCapacity,
     // Eine Abwesenheit belegt den ganzen Tag ohnehin; der Schalter ist dann
@@ -605,7 +655,21 @@ async function save(scope: SeriesEditScope): Promise<void> {
         />
 
         <FormField id="location" label="Ort" :error="fieldErrors.location">
-          <Input id="location" v-model="form.location" placeholder="z.B. Coiffeur Meier, Bern" />
+          <Input
+            v-if="draftMode"
+            id="location"
+            v-model="form.location"
+            placeholder="z.B. Coiffeur Meier, Bern"
+          />
+          <!-- Liste und freier Text in einem Feld (Entwurf Orte, 7.7). -->
+          <PlaceCombo
+            v-else
+            id="location"
+            v-model:location="form.location"
+            v-model:place-id="form.placeId"
+            :place-deleted="event?.placeDeleted"
+            placeholder="z.B. Coiffeur Meier, Bern oder bei Anna"
+          />
         </FormField>
 
         <!-- Reisezeit blockiert im Kalender mit und zählt in die Auslastung. -->

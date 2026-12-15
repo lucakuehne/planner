@@ -1140,9 +1140,9 @@ const EVENT_STATUS_TEXT: Record<EventSnapshot['status'], string> = {
 const shopsText = (shops: ReadonlyArray<{ shopId: string; name: string }>) =>
   shops.length === 0
     ? '–'
-    : shops.map((s) => (s.shopId === '' ? `${s.name} (neuer Laden)` : s.name)).join(', ')
+    : shops.map((s) => (s.shopId === '' ? `${s.name} (neuer Ort)` : s.name)).join(', ')
 const shopText = (shop: { shopId: string; name: string } | null) =>
-  shop === null ? '–' : shop.shopId === '' ? `${shop.name} (neuer Laden)` : shop.name
+  shop === null ? '–' : shop.shopId === '' ? `${shop.name} (neuer Ort)` : shop.name
 const text = (value: string | null) => (value === null || value === '' ? '–' : value)
 
 /** Löschen eines Serienvorkommens: kein Papierkorb (siehe `changeSummary`). */
@@ -1236,7 +1236,7 @@ export function changeSummary(
       })
     }
     if (has('shops'))
-      lines.push({ label: 'Laden', from: shopsText(before.shops), to: shopsText(a.shops) })
+      lines.push({ label: 'Orte', from: shopsText(before.shops), to: shopsText(a.shops) })
   }
   if (before.kind === 'SHIPMENT' && a.kind === 'SHIPMENT') {
     if (has('ready')) lines.push({ label: 'Status', from: 'erwartet', to: 'liegt bereit' })

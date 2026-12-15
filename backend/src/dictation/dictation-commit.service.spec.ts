@@ -77,9 +77,9 @@ describe('commitErrorOf', () => {
   })
 
   it('NotFoundException → NOT_FOUND, Pfad null', () => {
-    expect(commitErrorOf(new NotFoundException('Diesen Laden gibt es nicht.'))).toEqual({
+    expect(commitErrorOf(new NotFoundException('Diesen Ort gibt es nicht.'))).toEqual({
       code: 'NOT_FOUND',
-      message: 'Diesen Laden gibt es nicht.',
+      message: 'Diesen Ort gibt es nicht.',
       path: null,
     })
   })
@@ -122,8 +122,8 @@ describe('commitErrorOf', () => {
 
   it('eigenes Scheitern des Dienstes behält Code, Meldung und Pfad', () => {
     expect(
-      commitErrorOf(new DictationCommitFailure('SHOP_DELETED', 'Laden gelöscht', 'merchant')),
-    ).toEqual({ code: 'SHOP_DELETED', message: 'Laden gelöscht', path: 'merchant' })
+      commitErrorOf(new DictationCommitFailure('SHOP_DELETED', 'Ort gelöscht', 'merchant')),
+    ).toEqual({ code: 'SHOP_DELETED', message: 'Ort gelöscht', path: 'merchant' })
   })
 })
 
@@ -586,7 +586,7 @@ describe('DictationCommitService.commit', () => {
     const response = await service.commit(ctx, body({ entryId: ENTRY_A, draft: taskDraft }))
     expect(response.results[0]!.error).toEqual({
       code: 'SHOP_DELETED',
-      message: 'Laden gelöscht',
+      message: 'Ort gelöscht',
       path: 'merchant',
     })
     expect(db.entries.has(ENTRY_A)).toBe(false)

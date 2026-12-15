@@ -68,6 +68,7 @@ async function submit(): Promise<void> {
         <ShopSelect
           id="errand-place"
           v-model="placeId"
+          store-only
           :shops="shops.data.value ?? []"
           :invalid="Boolean(error) && !placeId"
         />

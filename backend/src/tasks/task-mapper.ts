@@ -7,6 +7,7 @@ import {
   type ShipmentDirection,
   type StatusCategory,
   type TaskDto,
+  type TaskPlaceDto,
   type TaskRefDto,
   type CalendarUnit,
 } from '@planner/shared'
@@ -71,6 +72,8 @@ export interface TaskRow {
 
 export interface TaskRelations {
   tagIds: Map<string, string[]>
+  /** Mögliche Orte je Aufgabe (`loadTaskPlaces`). */
+  places: Map<string, TaskPlaceDto[]>
   blockedBy: Map<string, TaskRefDto[]>
   blocks: Map<string, TaskRefDto[]>
 }
@@ -139,6 +142,7 @@ export function toTaskDto(row: TaskRow, relations: TaskRelations, now: Date): Ta
     seriesId: row.series_id,
     planSlot,
 
+    places: relations.places.get(row.id) ?? [],
     // Ein gelöschter Laden verschwindet aus dem DTO; die Spalte bleibt stehen,
     // damit Wiederherstellen den Gang wieder verbindet.
     shopId: row.shop_alive ? row.shop_id : null,

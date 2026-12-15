@@ -3,6 +3,8 @@ import type { ProcurementItemDto, ShopDto } from '@planner/shared'
 import {
   CalendarPlus,
   ChevronDown,
+  ExternalLink,
+  Globe,
   ListChecks,
   MapPin,
   RotateCcw,
@@ -27,10 +29,12 @@ import ShopsDialog from './ShopsDialog.vue'
 import { groupByMainShop } from './procurementFormat'
 
 /**
- * Die Einkaufsliste: erfassen, nach Laden gruppiert abhaken, bestellen.
+ * Die Einkaufsliste: erfassen, nach Ort gruppiert abhaken, bestellen.
  *
- * Gruppiert wird nach dem Hauptladen; je Gruppe lässt sich ein Einkauf
- * einplanen oder der Ladenmodus öffnen («Ich bin hier»). Was besorgt ist,
+ * Gruppiert wird nach dem Hauptort. Vor-Ort-Gruppen haben «Einkauf
+ * einplanen» und den Ladenmodus («Ich bin hier»); Online-Orte stehen danach
+ * in der Gruppe «Online bestellen», je Ort mit «Website» und «Bestellt bei …»
+ * (`docs/entwurf-orte-reihenfolge-nachfragen.md`, 2.1 und 7.6). Was besorgt ist,
  * wandert in den zugeklappten Abschnitt «Besorgt» — von dort kommt es mit
  * einem Tipp zurück.
  *
@@ -71,13 +75,36 @@ function byDueThenName(a: ProcurementItemDto, b: ProcurementItemDto): number {
   return a.name.localeCompare(b.name, 'de-CH')
 }
 
-const groups = computed(() =>
+const shopById = computed(() => new Map((shops.data.value ?? []).map((s) => [s.id, s])))
+const allGroups = computed(() =>
   groupByMainShop(active.value).map((group) => ({
     ...group,
     items: [...group.items].sort(byDueThenName),
   })),
 )
-const shopById = computed(() => new Map((shops.data.value ?? []).map((s) => [s.id, s])))
+/** Vor Ort und «Ohne Ort» — in der gewohnten Reihenfolge. */
+const groups = computed(() => allGroups.value.filter((group) => group.kind !== 'ONLINE'))
+/** Die Untergruppen von «Online bestellen». */
+const onlineGroups = computed(() => allGroups.value.filter((group) => group.kind === 'ONLINE'))
+
+/**
+ * Der Knopf «Website» einer Online-Gruppe: der Link eines Artikels an diesem
+ * Ort, sonst die Website des Orts.
+ */
+function websiteOf(group: { shopId: string | null; items: ProcurementItemDto[] }): string | null {
+  if (!group.shopId) return null
+  for (const item of group.items) {
+    const url = item.shops.find((entry) => entry.shopId === group.shopId)?.url
+    if (url) return url
+  }
+  return shopById.value.get(group.shopId)?.websiteUrl ?? null
+}
+
+/** «Bestellt bei …» für eine ganze Online-Gruppe: die offenen Artikel des Orts. */
+const orderItems = ref<ProcurementItemDto[] | null>(null)
+function orderGroup(items: ProcurementItemDto[]): void {
+  orderItems.value = items.filter((item) => item.acquiredAt === null)
+}
 
 const showAcquired = ref(false)
 const selecting = ref(false)
@@ -132,7 +159,7 @@ function showMore(): void {
         </Button>
         <Button variant="outline" size="sm" @click="shopsOpen = true">
           <Store class="size-4" aria-hidden="true" />
-          Läden
+          Orte
         </Button>
         <Button
           v-if="active.length > 0"
@@ -224,6 +251,61 @@ function showMore(): void {
       </Card>
     </section>
 
+    <section
+      v-if="onlineGroups.length > 0"
+      class="space-y-3"
+      data-testid="online-groups"
+      aria-labelledby="online-order-title"
+    >
+      <h2 id="online-order-title" class="flex items-center gap-2 text-sm font-semibold">
+        <Globe class="size-4 text-muted-foreground" aria-hidden="true" />
+        Online bestellen
+      </h2>
+      <section
+        v-for="group in onlineGroups"
+        :key="group.shopId ?? 'ohne'"
+        class="space-y-1.5"
+        :data-testid="`shop-group-${group.shopId}`"
+      >
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h3 class="min-w-0 flex-1 truncate text-sm font-medium">
+            {{ group.name }}
+            <span class="font-normal text-muted-foreground">· {{ group.items.length }}</span>
+          </h3>
+          <template v-if="!selecting">
+            <a
+              v-if="websiteOf(group)"
+              :href="websiteOf(group)!"
+              target="_blank"
+              rel="noopener"
+              class="inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-primary hover:bg-accent max-md:h-11"
+            >
+              <ExternalLink class="size-4" aria-hidden="true" />
+              Website
+            </a>
+            <Button variant="ghost" size="sm" @click="orderGroup(group.items)">
+              <Truck class="size-4" aria-hidden="true" />
+              <span class="max-[380px]:sr-only">Bestellt bei …</span>
+            </Button>
+          </template>
+        </div>
+        <Card class="overflow-hidden">
+          <ItemRow
+            v-for="item in group.items"
+            :key="item.id"
+            :item="item"
+            :selectable="selecting"
+            :selected="selected.has(item.id)"
+            :disabled="selecting && item.acquiredAt !== null"
+            :waiting="waiting.has(item.id)"
+            @toggle="(value) => tick(item, value)"
+            @select="toggleSelect(item)"
+            @open="openItem(item.id)"
+          />
+        </Card>
+      </section>
+    </section>
+
     <section v-if="acquired.length > 0 && !selecting" class="space-y-1.5">
       <button
         type="button"
@@ -283,6 +365,12 @@ function showMore(): void {
     <ShopsDialog v-if="shopsOpen" @close="shopsOpen = false" />
     <ShopPicker v-if="pickerOpen" @close="pickerOpen = false" />
     <PlanTripDialog v-if="planShop" :shop="planShop" @close="planShop = null" />
+    <OrderDialog
+      v-if="orderItems && orderItems.length > 0"
+      :items="orderItems"
+      @close="orderItems = null"
+      @ordered="orderItems = null"
+    />
     <OrderDialog
       v-if="orderOpen"
       :items="selectedItems"

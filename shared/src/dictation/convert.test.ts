@@ -175,7 +175,7 @@ describe('convertDraft: Besorgen', () => {
       title: 'Milch',
       dueDate: '2026-12-03',
       fromDate: null,
-      description: 'Menge: 2 l\nLaden: Coop\nlaktosefrei',
+      description: 'Menge: 2 l\nOrt: Coop\nlaktosefrei',
     })
   })
 
@@ -183,7 +183,7 @@ describe('convertDraft: Besorgen', () => {
     const d = convert(MILCH, 'EVENT')
     expect(d).toMatchObject({
       date: '2026-12-03',
-      description: 'Menge: 2 l\nLaden: Coop\nlaktosefrei',
+      description: 'Menge: 2 l\nOrt: Coop\nlaktosefrei',
     })
     expect(marks(d)).toEqual(['startTime INVALID START_MISSING', 'endTime INVALID END_MISSING'])
   })

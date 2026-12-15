@@ -698,6 +698,17 @@ export class AutomationDispatcher {
     })
     if (!parsed.success) throw invalidRequest('Die neue Aufgabe', parsed.error.issues)
 
+    // Mögliche Orte aus der Vorlage: ein Ort im Papierkorb oder ein endgültig
+    // gelöschter fällt weg, statt die ganze Regel scheitern zu lassen.
+    if (parsed.data.placeIds?.length) {
+      const alive = await run.manager.query<Array<{ id: string }>>(
+        `SELECT id FROM shops
+          WHERE id::text = ANY($1::text[]) AND workspace_id = $2 AND deleted_at IS NULL`,
+        [parsed.data.placeIds, run.row.workspaceId],
+      )
+      parsed.data.placeIds = alive.map((row) => row.id)
+    }
+
     const task = await this.tasks.createWithin(run.runCtx, wc, parsed.data)
     await this.recordChange(run, position, {
       op: 'CREATE',

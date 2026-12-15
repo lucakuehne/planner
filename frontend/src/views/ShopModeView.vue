@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import type { ProcurementItemDto, ShipmentDto } from '@planner/shared'
+import type { ProcurementItemDto, ShipmentDto, TaskDto } from '@planner/shared'
 import { useOnline } from '@vueuse/core'
 import { ArrowLeft, CloudOff, MapPin, PackageCheck, ShoppingBasket } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, reactive, ref, useId, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useCompleteTask, useReopenTask, useSetShipmentDone, useShopMode } from '@/api/queries'
 import ItemRow from '@/components/procurement/ItemRow.vue'
+import TaskDialog from '@/components/task/TaskDialog.vue'
+import TaskRow from '@/components/task/TaskRow.vue'
 import Button from '@/components/ui/Button.vue'
 import Card from '@/components/ui/Card.vue'
 import { overlayPendingTicks, useItemTicks } from '@/composables/useItemTicks'
@@ -18,7 +20,10 @@ import { formatPlainDateRelative } from '@/components/procurement/procurementFor
 /**
  * Der Ladenmodus: «Ich bin hier».
  *
- * Oben die Pakete, die hier abzuholen oder abzugeben sind, darunter die
+ * Zuoberst «Aufgaben hier»: was sich an diesem Ort erledigen lässt («Auto
+ * waschen» an der Waschstrasse; `docs/entwurf-orte-reihenfolge-nachfragen.md`,
+ * 7.6), mit Haken wie in der Liste. Darunter die Pakete, die hier abzuholen
+ * oder abzugeben sind, dann die
  * Artikel in der gelernten Gangreihenfolge. Grosse Zeilen (mindestens
  * 56 px), weil man mit einer Hand tippt. Artikel-Haken funktionieren auch
  * ohne Empfang — sie warten und werden später nachgesendet; Pakete und
@@ -98,6 +103,11 @@ function untickItem(item: ProcurementItemDto): void {
   restored.set(item.id, open)
   void tick(item, false)
 }
+
+// ── Aufgaben hier ────────────────────────────────────────────────────────────
+
+const placeTasks = computed(() => mode.data.value?.tasks ?? [])
+const editing = ref<TaskDto | null>(null)
 
 // ── Pakete ───────────────────────────────────────────────────────────────────
 
@@ -241,7 +251,7 @@ async function complete(taskId: string): Promise<void> {
       </RouterLink>
       <div class="min-w-0 flex-1">
         <h1 class="truncate text-2xl font-semibold tracking-tight">
-          {{ mode.data.value?.shop.name ?? 'Laden' }}
+          {{ mode.data.value?.shop.name ?? 'Ort' }}
         </h1>
         <p
           v-if="!online || waitingCount > 0"
@@ -258,12 +268,32 @@ async function complete(taskId: string): Promise<void> {
     </div>
 
     <p v-if="mode.isError.value" class="text-sm text-destructive">
-      Diesen Laden gibt es nicht (mehr).
+      Diesen Ort gibt es nicht (mehr).
       <RouterLink :to="{ name: 'besorgen' }" class="underline">Zur Liste</RouterLink>
     </p>
     <p v-else-if="!mode.data.value" class="text-sm text-muted-foreground">Lädt …</p>
 
     <template v-else>
+      <!-- Ohne Empfang gesperrt wie die Pakete: Abhaken hat Folgen (Serien,
+           Sendungen), die man nicht blind auf später verschiebt. -->
+      <section v-if="placeTasks.length > 0" class="space-y-1.5" data-testid="shop-mode-tasks">
+        <h2 class="text-sm font-semibold">
+          Aufgaben hier
+          <span class="font-normal text-muted-foreground">· {{ placeTasks.length }}</span>
+        </h2>
+        <Card class="overflow-hidden" :class="online ? '' : 'opacity-60'" :inert="!online">
+          <TaskRow
+            v-for="task in placeTasks"
+            :key="task.id"
+            :task="task"
+            @edit="editing = $event"
+          />
+        </Card>
+        <p v-if="!online" class="text-xs text-muted-foreground">
+          Aufgaben abhaken braucht Empfang.
+        </p>
+      </section>
+
       <section v-if="pickups.length > 0 || dropoffs.length > 0" class="space-y-3">
         <div
           v-for="group in [
@@ -329,7 +359,11 @@ async function complete(taskId: string): Promise<void> {
         <p v-if="!online" class="text-xs text-muted-foreground">Pakete abhaken braucht Empfang.</p>
       </section>
 
-      <section class="space-y-1.5">
+      <!-- An einem Ort mit nur Aufgaben (Waschstrasse) keine leere Einkaufsliste. -->
+      <section
+        v-if="placeTasks.length === 0 || openItems.length > 0 || basketItems.length > 0"
+        class="space-y-1.5"
+      >
         <h2 class="text-sm font-semibold">
           Einkaufsliste
           <span class="font-normal text-muted-foreground">· {{ openItems.length }}</span>
@@ -379,6 +413,8 @@ async function complete(taskId: string): Promise<void> {
         Gang: {{ mode.data.value.task.title }}
       </p>
     </template>
+
+    <TaskDialog :open="Boolean(editing)" :task="editing" @close="editing = null" />
 
     <!-- Unten fest, damit der Abschluss mit dem Daumen erreichbar bleibt. -->
     <div

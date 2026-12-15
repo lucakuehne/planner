@@ -1,13 +1,23 @@
 <script setup lang="ts">
 import type { EventDto, ShipmentDto, TaskDto } from '@planner/shared'
 import { refDebounced } from '@vueuse/core'
-import { CalendarDays, CircleCheck, Package, Search, ShoppingBasket } from 'lucide-vue-next'
+import {
+  CalendarDays,
+  CircleCheck,
+  Globe,
+  MapPin,
+  Package,
+  Search,
+  ShoppingBasket,
+} from 'lucide-vue-next'
 import { computed, onMounted, ref } from 'vue'
-import { useEvents, useProcurementItems, useShipments, useTasks } from '@/api/queries'
+import { RouterLink } from 'vue-router'
+import { useEvents, useProcurementItems, useShipments, useShops, useTasks } from '@/api/queries'
 import EventDialog from '@/components/event/EventDialog.vue'
 import TaskDialog from '@/components/task/TaskDialog.vue'
 import TaskTags from '@/components/task/TaskTags.vue'
 import { TAGS_ENABLED } from '@/lib/features'
+import { orderPlaces } from '@/lib/places'
 import Card from '@/components/ui/Card.vue'
 import {
   formatDate,
@@ -63,6 +73,17 @@ const shipments = computed<ShipmentDto[]>(() => [
   ...(openShipments.data.value?.items ?? []),
   ...(doneShipments.data.value?.items ?? []),
 ])
+/**
+ * Orte als eigener kleiner Abschnitt (Entwurf Orte, 9): sonst fände man einen
+ * Ort ohne offenen Artikel nirgends. Vor Ort führt in den Ladenmodus, online
+ * zur Einkaufsliste («Online bestellen»). Gesucht wird in der geladenen
+ * Ortsliste, ohne eigene Abfrage.
+ */
+const shops = useShops()
+const places = computed(() =>
+  active.value ? orderPlaces(shops.data.value ?? [], [], query.value).slice(0, 10) : [],
+)
+
 const shipmentsLoaded = computed(
   () => openShipments.isSuccess.value && doneShipments.isSuccess.value,
 )
@@ -211,6 +232,34 @@ onMounted(() => input.value?.focus())
         <p v-else-if="items.isSuccess.value" class="text-sm text-muted-foreground">
           Keine Treffer.
         </p>
+      </section>
+
+      <section v-if="places.length" class="space-y-2" data-testid="search-places">
+        <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Orte</h2>
+        <Card>
+          <RouterLink
+            v-for="place in places"
+            :key="place.id"
+            :to="
+              place.kind === 'ONLINE'
+                ? { name: 'besorgen' }
+                : { name: 'besorgen-laden', params: { shopId: place.id } }
+            "
+            class="flex min-h-12 w-full items-center gap-3 border-b px-4 py-2 text-left last:border-b-0 hover:bg-accent/50"
+          >
+            <component
+              :is="place.kind === 'ONLINE' ? Globe : MapPin"
+              class="size-4 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <span class="min-w-0 flex-1">
+              <span class="block truncate text-sm">{{ place.name }}</span>
+              <span class="block truncate text-xs text-muted-foreground">
+                {{ place.kind === 'ONLINE' ? 'Online bestellen' : 'Ich bin hier' }}
+              </span>
+            </span>
+          </RouterLink>
+        </Card>
       </section>
 
       <section class="space-y-2">

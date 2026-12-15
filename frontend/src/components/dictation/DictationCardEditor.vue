@@ -96,28 +96,37 @@ function refFromValue(value: string, current: DictationShopRef | null): Dictatio
   return current
 }
 
-/** Die Wahl für ein Ladenfeld: mehrdeutige Treffer zuerst, ein neuer Laden mit Zusatz. */
-function shopOptions(ref: DictationShopRef | null): Array<{
+/**
+ * Die Wahl für ein Ortsfeld: mehrdeutige Treffer zuerst, ein neuer Ort mit
+ * Zusatz. `storeOnly` (Abhol- und Abgabeort): nur Vor-Ort-Orte, ein schon
+ * gewählter Online-Ort bleibt sichtbar (Entwurf Orte, E11).
+ */
+function shopOptions(
+  ref: DictationShopRef | null,
+  storeOnly = false,
+): Array<{
   value: string
   label: string
   disabled?: boolean
 }> {
   const options: Array<{ value: string; label: string; disabled?: boolean }> = [
-    { value: '', label: 'ohne Laden' },
+    { value: '', label: 'ohne Ort' },
   ]
-  if (ref?.kind === 'NEW') options.push({ value: 'new', label: `${ref.newShop} · neuer Laden` })
+  if (ref?.kind === 'NEW') options.push({ value: 'new', label: `${ref.newShop} · neuer Ort` })
   if (ref?.kind === 'AMBIGUOUS') {
-    options.push({ value: 'ambiguous', label: `«${ref.query}»: Laden wählen`, disabled: true })
+    options.push({ value: 'ambiguous', label: `«${ref.query}»: Ort wählen`, disabled: true })
     for (const shopId of ref.shopIds) {
       const name = shopName(shopId)
       if (name) options.push({ value: `id:${shopId}`, label: name })
     }
   }
   if (ref?.kind === 'MATCH' && !shopName(ref.shopId)) {
-    options.push({ value: `id:${ref.shopId}`, label: 'Laden gelöscht', disabled: true })
+    options.push({ value: `id:${ref.shopId}`, label: 'Ort gelöscht', disabled: true })
   }
   const listed = new Set(options.map((option) => option.value))
+  const current = ref?.kind === 'MATCH' ? ref.shopId : null
   for (const shop of props.shops) {
+    if (storeOnly && shop.kind === 'ONLINE' && shop.id !== current) continue
     if (!listed.has(`id:${shop.id}`)) options.push({ value: `id:${shop.id}`, label: shop.name })
   }
   return options
@@ -303,7 +312,7 @@ const shipmentDateField = computed(() => {
         </div>
       </div>
       <div class="min-w-0 space-y-1">
-        <label :for="fieldId('shop')" class="text-xs text-muted-foreground">Laden</label>
+        <label :for="fieldId('shop')" class="text-xs text-muted-foreground">Ort</label>
         <select
           :id="fieldId('shop')"
           :value="shopValue(draft.shops[0] ?? null)"
@@ -320,7 +329,7 @@ const shipmentDateField = computed(() => {
           </option>
         </select>
         <p v-if="draft.shops.length > 1" class="text-xs text-muted-foreground">
-          Weitere Läden in den Details.
+          Weitere Orte in den Details.
         </p>
       </div>
     </template>
@@ -371,7 +380,7 @@ const shipmentDateField = computed(() => {
             @change="editShipmentShop('pickupPlace', $event)"
           >
             <option
-              v-for="option in shopOptions(draft.pickupPlace)"
+              v-for="option in shopOptions(draft.pickupPlace, true)"
               :key="option.value"
               :value="option.value"
               :disabled="option.disabled"

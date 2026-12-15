@@ -50,8 +50,17 @@ export class Event extends SoftDeletableEntity {
   @Column({ type: 'text', nullable: true })
   descriptionMd: string | null
 
+  /** Immer der angezeigte Text: mit `placeId` der Name des Orts, sonst ein freier Ort. */
   @Column({ type: 'text', nullable: true })
   location: string | null
+
+  /**
+   * Der Ort aus der Ortsliste (Entwurf Orte, 5.3). Der mandantensichere
+   * Fremdschlüssel mit `SET NULL (place_id)` steht nur in der Migration
+   * `1788660000000-EventPlace` (TypeORM kann die Spaltenliste nicht).
+   */
+  @Column({ type: 'uuid', nullable: true })
+  placeId: string | null
 
   @Column({ type: 'timestamptz' })
   startsAt: Date

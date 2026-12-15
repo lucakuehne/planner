@@ -61,7 +61,7 @@ export class ErrandTaskService {
         `SELECT name FROM shops WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL`,
         [p.placeShopId, shipment.workspace_id],
       )
-      if (!shops[0]) throw new NotFoundException('Diesen Laden gibt es nicht.')
+      if (!shops[0]) throw new NotFoundException('Diesen Ort gibt es nicht.')
       placeName = shops[0].name
     }
 

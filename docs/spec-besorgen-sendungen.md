@@ -1,5 +1,14 @@
 # Spezifikation: Besorgen & Sendungen (Stufe A + B zusammen)
 
+> **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, O1–O3):** «Laden» heisst
+> jetzt **«Ort»**; Tabelle und API-Pfade bleiben `shops`. Ein Ort ist **vor Ort** (Adresse mit «In
+> Karten öffnen») oder **online** (Website); PrepMyMeal ist online. Online-Orte stehen auf der
+> Einkaufsliste in der Gruppe **«Online bestellen»** (Website, «Bestellt bei …»), nie bei «Ich bin bei
+> …» und nie als Abhol- oder Abgabeort. Aufgaben haben **mögliche Orte** (`task_places`); der
+> **Gang-Ort** (`tasks.shop_id`) bleibt nur für Einkaufsgänge, an die sich Pakete hängen. «Ich bin
+> bei …» zählt auch Aufgaben, der Ladenmodus hat den Abschnitt «Aufgaben hier». «Läden verwalten»
+> heisst «Orte verwalten» und steht auch in den Einstellungen.
+
 > **Hinweis (14.12.2026):** Die Kurzschrift («Milch 2l @coop bis fr») ist entfallen, im Erfassen wie
 > auf der Besorgen-Seite (`docs/spec-diktat-aendern.md`, Paket K). Erfasst wird über das volle
 > Formular oder per Diktat.

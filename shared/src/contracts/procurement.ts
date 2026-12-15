@@ -73,33 +73,69 @@ export const itemStateSchema = z.enum(ITEM_STATES)
 export const shipmentTabSchema = z.enum(SHIPMENT_TABS)
 export const shipmentDoneViaSchema = z.enum(SHIPMENT_DONE_VIA)
 
-// ── Läden ────────────────────────────────────────────────────────────────────
+// ── Orte (bisher Läden) ──────────────────────────────────────────────────────
+//
+// Pfade und Datenbank heissen weiter `shops` (Entwurf Orte, E1); `placeSchema`
+// und die Typen `Place…` sind dieselben Verträge unter dem neuen Namen.
+
+/** Ein Link zu einer Website: `http(s)://`, höchstens 2000 Zeichen. */
+export const webUrlSchema = z
+  .string()
+  .trim()
+  .max(2000, 'Der Link darf höchstens 2000 Zeichen haben.')
+  .regex(/^https?:\/\//i, 'Der Link muss mit http:// oder https:// beginnen.')
 
 export const shopSchema = z.object({
   id: z.string(),
   name: z.string(),
+  /** `STORE` = vor Ort, `ONLINE` = online. */
   kind: shopKindSchema,
+  /** Adresse (vor Ort) für «In Karten öffnen». */
+  address: z.string().nullable(),
+  /** Website (online; freiwillig auch vor Ort). */
+  websiteUrl: z.string().nullable(),
   /** Übliche Dauer eines Einkaufs in Minuten; `null` = Vorgabe (60). */
   defaultMinutes: z.number().nullable(),
-  /** Offene Artikel, die diesen Laden an irgendeiner Stelle führen. */
+  /** Offene Artikel, die diesen Ort an irgendeiner Stelle führen. */
   openItemCount: z.number(),
-  /** Abholbereite Pakete und offene Abgaben mit diesem Laden als Ort. */
+  /** Abholbereite Pakete und offene Abgaben mit diesem Ort. */
   pickupCount: z.number(),
+  /**
+   * Alle offenen Sendungen mit diesem Ort als Abhol- oder Abgabeort, auch
+   * noch nicht bereite — für die Warnung beim Wechsel auf online.
+   */
+  pickupShipmentCount: z.number(),
+  /** Offene Aufgaben mit diesem Ort als möglichem Ort oder Gang-Ort. */
+  openTaskCount: z.number(),
   createdAt: z.string(),
   updatedAt: z.string(),
 })
 export type ShopDto = z.infer<typeof shopSchema>
+export const placeSchema = shopSchema
+export type PlaceDto = ShopDto
 
 export const createShopSchema = z.object({
   name: nameSchema.max(100, 'Der Name darf höchstens 100 Zeichen haben.'),
   /** Vorgabe `STORE`. */
   kind: shopKindSchema.optional(),
+  /** Leer = keine Adresse. */
+  address: z
+    .string()
+    .trim()
+    .max(300, 'Die Adresse darf höchstens 300 Zeichen haben.')
+    .nullable()
+    .optional(),
+  websiteUrl: webUrlSchema.nullable().optional(),
   defaultMinutes: minutesSchema.nullable().optional(),
 })
 export type CreateShopRequest = z.infer<typeof createShopSchema>
+export const createPlaceSchema = createShopSchema
+export type CreatePlaceRequest = CreateShopRequest
 
 export const updateShopSchema = createShopSchema.partial()
 export type UpdateShopRequest = z.infer<typeof updateShopSchema>
+export const updatePlaceSchema = updateShopSchema
+export type UpdatePlaceRequest = UpdateShopRequest
 
 /** Die Wochentag-Einrastung eines wiederkehrenden Einkaufs (siehe `PlanSlot`). */
 export const planSlotSchema = z.object({
@@ -523,9 +559,13 @@ export const shipmentActionResultSchema = z.object({
 })
 export type ShipmentActionResultDto = z.infer<typeof shipmentActionResultSchema>
 
-export const shopModeSchema = z.object({
+/**
+ * Der Ladenmodus ohne Aufgaben — vollständig als `shopModeSchema` in
+ * `tasks.ts` (mit «Aufgaben hier»; der Ringbezug verbietet es hier).
+ */
+export const shopModeBaseSchema = z.object({
   shop: shopSchema,
-  /** OPEN mit diesem Laden an beliebiger Stelle, nach `walkRank` (leer zuletzt), dann Name. */
+  /** OPEN mit diesem Ort an beliebiger Stelle, nach `walkRank` (leer zuletzt), dann Name. */
   items: z.array(procurementItemSchema),
   /** IN READY mit diesem Laden als Abholort. */
   pickups: z.array(shipmentSchema),
@@ -534,7 +574,6 @@ export const shopModeSchema = z.object({
   /** Der früheste offene Gang mit Tag bis heute, sonst `null`. */
   task: shipmentTaskRefSchema.nullable(),
 })
-export type ShopModeDto = z.infer<typeof shopModeSchema>
 
 // ── Kalender, Heute, Briefing ────────────────────────────────────────────────
 
@@ -588,8 +627,26 @@ export const procurementSummarySchema = z.object({
 })
 export type ProcurementSummaryDto = z.infer<typeof procurementSummarySchema>
 
+/**
+ * Ein Online-Ort mit Artikeln, die bald gebraucht werden (Entwurf Orte, 6.1):
+ * «Online bestellen» statt «Kein Einkauf geplant».
+ */
+export const onlineCardSchema = z.object({
+  shopId: z.string(),
+  shopName: z.string(),
+  websiteUrl: z.string().nullable(),
+  /** Offene Artikel mit diesem Ort als Hauptort. */
+  openItems: z.number(),
+  /** Davon bald gebraucht (`neededBy` bis in drei Tagen oder vorbei). */
+  dueItems: z.number(),
+})
+export type OnlineCardDto = z.infer<typeof onlineCardSchema>
+
 export const todayProcurementSchema = z.object({
+  /** Nur Vor-Ort-Orte. */
   shopCards: z.array(shopCardSchema),
+  /** Online-Orte mit bald gebrauchten Artikeln. */
+  onlineCards: z.array(onlineCardSchema),
   hints: z.array(procurementHintSchema),
   summary: procurementSummarySchema,
 })
@@ -603,6 +660,7 @@ export type TodayProcurementDto = z.infer<typeof todayProcurementSchema>
  */
 export const EMPTY_TODAY_PROCUREMENT: TodayProcurementDto = Object.freeze({
   shopCards: Object.freeze([]),
+  onlineCards: Object.freeze([]),
   hints: Object.freeze([]),
   summary: Object.freeze({
     dueItems: 0,

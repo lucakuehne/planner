@@ -14,6 +14,7 @@ import {
 } from '@planner/shared'
 import { IsNull, type EntityManager } from 'typeorm'
 import { placeTask } from '../common/sort-order'
+import { existingPlaceIds, replaceTaskPlaces } from '../tasks/task-places'
 import { Task } from '../tasks/task.entity'
 import { TimeBlock } from '../time-blocks/time-block.entity'
 import { RecurrenceSeries } from './recurrence-series.entity'
@@ -41,7 +42,17 @@ export class TaskSeriesService {
     input: AfterCompletionInputDto,
     /** Wochentag-Einrastung und Zeitblock eines wiederkehrenden Einkaufs. */
     planSlot?: PlanSlot | null,
+    /** Die möglichen Orte der Aufgabe; fehlt die Angabe, werden sie gelesen. */
+    placeIds?: readonly string[],
   ): Promise<RecurrenceSeries> {
+    const places =
+      placeIds ??
+      (
+        await manager.query<Array<{ shop_id: string }>>(
+          `SELECT shop_id FROM task_places WHERE task_id = $1 ORDER BY shop_id`,
+          [task.id],
+        )
+      ).map((row) => row.shop_id)
     const repo = manager.getRepository(RecurrenceSeries)
     const prototype: TaskPrototype = {
       title: task.title,
@@ -54,6 +65,8 @@ export class TaskSeriesService {
       // Der Nachfolger entsteht aus dem Prototyp — ohne den Laden ginge der
       // nächste Wocheneinkauf nirgendwohin.
       shopId: task.shopId ?? null,
+      // Ebenso die möglichen Orte (Entwurf Orte, 5.2).
+      placeIds: [...places],
       planSlot: planSlot ? normalizePlanSlot(planSlot) : null,
     }
 
@@ -208,6 +221,12 @@ export class TaskSeriesService {
         seriesOccurrenceStart: occurrenceStart,
       }),
     )
+
+    // Die möglichen Orte aus dem Prototyp, soweit es sie noch gibt.
+    const placeIds = await existingPlaceIds(manager, series.workspaceId, proto.placeIds ?? [])
+    if (placeIds.length > 0) {
+      await replaceTaskPlaces(manager, series.workspaceId, successor.id, placeIds)
+    }
 
     /*
      * Mit Uhrzeit bekommt der Nachfolger seinen Zeitblock gleich mit — in

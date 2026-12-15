@@ -101,7 +101,7 @@ function timeLine(draft: DictationEventDraft): string | null {
 function shopsLine(
   refs: readonly DictationShopRef[],
   ctx: DraftContextLite,
-  labels: readonly [string, string] = ['Laden', 'Läden'],
+  labels: readonly [string, string] = ['Ort', 'Orte'],
 ): string | null {
   const names = refs.map((ref) => shopName(ref, ctx)).filter((name) => name !== null)
   if (names.length === 0) return null
@@ -378,7 +378,7 @@ function toShipment(draft: Committable, ctx: DraftContextLite): DictationShipmen
       map.shops = ['merchant']
       lines = [
         line('Menge', draft.quantity),
-        shopsLine(draft.shops.slice(1), ctx, ['Weiterer Laden', 'Weitere Läden']),
+        shopsLine(draft.shops.slice(1), ctx, ['Weiterer Ort', 'Weitere Orte']),
         draft.note,
       ]
       break

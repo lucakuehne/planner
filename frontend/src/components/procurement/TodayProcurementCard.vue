@@ -1,6 +1,11 @@
 <script setup lang="ts">
-import type { ProcurementHintDto, ShopCardDto, TodayProcurementDto } from '@planner/shared'
-import { ChevronRight, Package, ShoppingBasket } from 'lucide-vue-next'
+import type {
+  OnlineCardDto,
+  ProcurementHintDto,
+  ShopCardDto,
+  TodayProcurementDto,
+} from '@planner/shared'
+import { ChevronRight, ExternalLink, Globe, Package, ShoppingBasket } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import Card from '@/components/ui/Card.vue'
@@ -10,8 +15,9 @@ import { openItem, openShipment } from '@/composables/useProcurementDialogs'
 /**
  * «Besorgen» auf Heute: wo man heute vorbeigeht und was ansteht.
  *
- * Oben die Läden — mit einem Einkauf bis heute oder Paketen am Ort —, ein
- * Tipp öffnet den Ladenmodus. Darunter die Hinweise: Pakete, die kommen,
+ * Oben die Orte vor Ort — mit einem Einkauf bis heute oder Paketen am Ort —,
+ * ein Tipp öffnet den Ladenmodus. Danach Online-Orte mit bald gebrauchten
+ * Artikeln («Online bestellen», mit Link zur Website). Darunter die Hinweise: Pakete, die kommen,
  * überfällig sind oder abgeholt bzw. aufgegeben werden müssen, und Artikel,
  * die bald gebraucht werden, ohne dass ein Einkauf geplant ist.
  *
@@ -21,8 +27,16 @@ import { openItem, openShipment } from '@/composables/useProcurementDialogs'
 const props = defineProps<{ procurement: TodayProcurementDto }>()
 
 const visible = computed(
-  () => props.procurement.shopCards.length > 0 || props.procurement.hints.length > 0,
+  () =>
+    props.procurement.shopCards.length > 0 ||
+    props.procurement.onlineCards.length > 0 ||
+    props.procurement.hints.length > 0,
 )
+
+/** «PrepMyMeal · 2 Artikel bald gebraucht» */
+function onlineLine(card: OnlineCardDto): string {
+  return `${card.shopName} · ${plural(card.dueItems, 'Artikel', 'Artikel')} bald gebraucht`
+}
 
 function plural(count: number, one: string, many: string): string {
   return count === 1 ? `1 ${one}` : `${count} ${many}`
@@ -92,6 +106,29 @@ function openHint(hint: ProcurementHintDto): void {
         </span>
         <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </RouterLink>
+
+      <div
+        v-for="card in procurement.onlineCards"
+        :key="card.shopId"
+        class="flex min-h-12 items-center gap-3 border-b px-4 py-2.5 last:border-b-0"
+        data-testid="today-online-card"
+      >
+        <Globe class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <RouterLink :to="{ name: 'besorgen' }" class="min-w-0 flex-1 hover:underline">
+          <span class="block truncate text-sm">{{ onlineLine(card) }}</span>
+          <span class="block truncate text-xs text-muted-foreground">Online bestellen</span>
+        </RouterLink>
+        <a
+          v-if="card.websiteUrl"
+          :href="card.websiteUrl"
+          target="_blank"
+          rel="noopener"
+          class="-my-1 flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+          :aria-label="`Website von ${card.shopName}`"
+        >
+          <ExternalLink class="size-4" aria-hidden="true" />
+        </a>
+      </div>
 
       <button
         v-for="hint in procurement.hints"

@@ -445,8 +445,8 @@ describe('Besorgen', () => {
       ),
     )
     expect(errors).toEqual({
-      'shops.2.shopId': 'Dieser Laden steht schon in der Liste.',
-      'shops.3.shopId': 'Dieser Laden steht schon in der Liste.',
+      'shops.2.shopId': 'Dieser Ort steht schon in der Liste.',
+      'shops.3.shopId': 'Dieser Ort steht schon in der Liste.',
     })
   })
 

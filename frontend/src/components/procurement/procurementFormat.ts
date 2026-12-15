@@ -12,6 +12,7 @@ import {
   type ShipmentDto,
   type ShipmentEntryKind,
   type ShipmentState,
+  type ShopKind,
 } from '@planner/shared'
 import { formatDayMonth, formatWeekday } from '@/composables/useFormat'
 
@@ -157,14 +158,16 @@ export function shipmentDateLine(shipment: ShipmentDto): string | null {
 // ── Gruppen der Einkaufsliste ────────────────────────────────────────────────
 
 export interface ShopGroup {
-  /** `null` = «Ohne Laden». */
+  /** `null` = «Ohne Ort». */
   shopId: string | null
   name: string
+  /** Art des Hauptorts; `null` bei «Ohne Ort». Online-Gruppen stehen unter «Online bestellen». */
+  kind: ShopKind | null
   items: ProcurementItemDto[]
 }
 
 /**
- * Gruppen nach Hauptladen, alphabetisch; «Ohne Laden» zuletzt.
+ * Gruppen nach Hauptort, alphabetisch; «Ohne Ort» zuletzt.
  *
  * Ein Artikel steht nur unter seinem Hauptladen — sonst stünde die Milch,
  * die es bei Coop und Migros gibt, zweimal auf der Liste und würde doppelt
@@ -179,7 +182,8 @@ export function groupByMainShop(items: readonly ProcurementItemDto[]): ShopGroup
     if (!group) {
       group = {
         shopId: key,
-        name: key === null ? 'Ohne Laden' : (main?.shopName ?? 'Laden'),
+        name: key === null ? 'Ohne Ort' : (main?.shopName ?? 'Ort'),
+        kind: key === null ? null : (main?.shopKind ?? 'STORE'),
         items: [],
       }
       groups.set(key, group)

@@ -311,7 +311,7 @@ describe('Lens 1, Nr. 9 und Lens 3, Nr. 5: Art-Wechsel ohne stillen Verlust', ()
     const shipment = convertDraft(item, 'SHIPMENT', { modelEntry: modelEntry({}) }, ctx)
     expect(shipment).toMatchObject({
       merchant: { kind: 'MATCH', shopId: 'shop-galaxus' },
-      note: 'Weiterer Laden: Interdiscount',
+      note: 'Weiterer Ort: Interdiscount',
     })
   })
 

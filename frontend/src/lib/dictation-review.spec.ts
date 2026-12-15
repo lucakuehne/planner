@@ -384,14 +384,14 @@ describe('Prüfliste: nach dem Übernehmen', () => {
         createdShopIds: [],
         noop: false,
         undoable: false,
-        error: { code: 'SHOP_DELETED', message: 'Laden gelöscht', path: 'shops' },
+        error: { code: 'SHOP_DELETED', message: 'Ort gelöscht', path: 'shops' },
       },
     ])
     expect(result.created).toBe(1)
     expect(result.relisted).toBe(1)
     expect(result.failed).toBe(1)
     expect(result.record.cards.map((c) => c.entryId)).toEqual([failed.entryId, untouched.entryId])
-    expect(result.record.cards[0]!.lastError).toEqual({ message: 'Laden gelöscht', path: 'shops' })
+    expect(result.record.cards[0]!.lastError).toEqual({ message: 'Ort gelöscht', path: 'shops' })
     expect(result.record.committed).toEqual({
       [saved.entryId]: { kind: 'TASK', id: 'task-1' },
       [relisted.entryId]: { kind: 'ITEM', id: 'item-1' },

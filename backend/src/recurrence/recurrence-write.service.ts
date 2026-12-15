@@ -145,6 +145,8 @@ export class RecurrenceWriteService {
         title: proto.title,
         descriptionMd: proto.descriptionMd,
         location: proto.location,
+        // Ein endgültig gelöschter Ort steht noch im Prototyp: dann frei.
+        placeId: await livePlaceId(manager, series.workspaceId, proto.placeId ?? null),
         startsAt: values.startsAt,
         endsAt: values.endsAt,
         isAllDay: proto.isAllDay,
@@ -428,4 +430,21 @@ export function toSeriesLike(series: RecurrenceSeries): RecurrenceSeriesLike {
     paddingBeforeMinutes: proto.travelBeforeMinutes ?? 0,
     paddingAfterMinutes: proto.travelAfterMinutes ?? 0,
   }
+}
+
+/**
+ * Der Ort aus einem Prototyp, wenn es ihn noch gibt (auch im Papierkorb, E12).
+ * Ein endgültig gelöschter Ort liesse das Einfügen am Fremdschlüssel scheitern.
+ */
+async function livePlaceId(
+  manager: EntityManager,
+  workspaceId: string,
+  placeId: string | null,
+): Promise<string | null> {
+  if (!placeId) return null
+  const rows = await manager.query<Array<{ id: string }>>(
+    `SELECT id FROM shops WHERE id::text = $1 AND workspace_id = $2`,
+    [placeId, workspaceId],
+  )
+  return rows[0]?.id ?? null
 }

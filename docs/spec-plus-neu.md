@@ -1,5 +1,8 @@
 # Spezifikation: «+ Neu» – ein Fenster für alles Neue
 
+> **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, O2/O3):** Aufgabe mit
+> «Orte» statt «Laden», Termin mit Ort aus der Liste oder frei (siehe `docs/spec-erfassen.md`).
+
 > **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, R1a):** Aufgaben haben
 > keine Priorität mehr; die eigene Reihenfolge der Aufgabenliste sagt, was wichtiger ist.
 > Das Formular «Aufgabe» hat kein Feld «Priorität» mehr; neue Aufgaben kommen unten in die Liste.

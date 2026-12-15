@@ -354,6 +354,9 @@ export function applyToPrototype(
     descriptionMd:
       request.descriptionMd !== undefined ? request.descriptionMd : proto.descriptionMd,
     location: request.location !== undefined ? request.location : proto.location,
+    // Kommt aufgelöst aus dem `EventsService` (`resolvePlace`): mit Ort trägt
+    // `location` dessen Namen, ein freier Ort löst die Verknüpfung.
+    placeId: request.placeId !== undefined ? request.placeId : (proto.placeId ?? null),
     travelBeforeMinutes: request.travelBeforeMinutes ?? proto.travelBeforeMinutes,
     travelAfterMinutes: request.travelAfterMinutes ?? proto.travelAfterMinutes,
     eventStatus: request.status ?? proto.eventStatus,

@@ -67,7 +67,12 @@ export const eventSchema = z.object({
   color: z.string().nullable(),
   title: z.string(),
   descriptionMd: z.string().nullable(),
+  /** Der angezeigte Ort: Name des verknüpften Orts oder freier Text. */
   location: z.string().nullable(),
+  /** Der Ort aus der Ortsliste; `null` bei freiem Ort oder ohne Ort. */
+  placeId: z.string().nullable(),
+  /** Der verknüpfte Ort liegt im Papierkorb (grau; zählt weiter als Ort). */
+  placeDeleted: z.boolean(),
 
   startsAt: z.string(),
   endsAt: z.string(),
@@ -141,11 +146,20 @@ export const eventWritableFields = {
  * (`validateEventTiming`): entweder Kalenderdaten oder Zeitstempel, nie beides.
  */
 /**
- * `busy` steht bewusst **nicht** in `eventWritableFields`: sonst tauchte es
- * still in Regel-Aktionen und Vorlagen auf.
+ * `busy` und `placeId` stehen bewusst **nicht** in `eventWritableFields`:
+ * sonst tauchten sie still in Regel-Aktionen auf (Vorlagen bekommen
+ * `placeId` gezielt, siehe `templates.ts`).
  */
 const busyField = {
   busy: z.boolean().optional(),
+  /**
+   * Der Ort aus der Ortsliste (Entwurf Orte, 6.3). Mit einer Id setzt der
+   * Server `location` auf den Namen des Orts (ein mitgeschicktes `location`
+   * wird überschrieben); `null` löst die Verknüpfung. Ohne die Angabe heisst
+   * ein geändertes `location` «freier Ort» und löst sie ebenfalls. Wie `busy`
+   * nicht in den Regelfeldern.
+   */
+  placeId: z.string().nullable().optional(),
 }
 
 export const createEventSchema = z.object({

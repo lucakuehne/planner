@@ -482,18 +482,18 @@ export class ItemsService {
     if (shops.length === 0) return
     const ids = shops.map((shop) => shop.shopId)
     if (new Set(ids).size !== ids.length) {
-      throw new BadRequestException('Ein Laden steht doppelt in der Liste.')
+      throw new BadRequestException('Ein Ort steht doppelt in der Liste.')
     }
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
     if (!ids.every((id) => uuid.test(id))) {
-      throw new NotFoundException('Diesen Laden gibt es nicht.')
+      throw new NotFoundException('Diesen Ort gibt es nicht.')
     }
     const rows = await db.query<Array<{ id: string }>>(
       `SELECT id FROM shops
         WHERE workspace_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL`,
       [workspaceId, ids],
     )
-    if (rows.length !== ids.length) throw new NotFoundException('Diesen Laden gibt es nicht.')
+    if (rows.length !== ids.length) throw new NotFoundException('Diesen Ort gibt es nicht.')
   }
 
   /**

@@ -22,6 +22,7 @@ import {
   type StatusCategory,
   type TaskDto,
   type TaskFilter,
+  MAX_TASK_PLACES,
   type TaskPageDto,
   type TriggerChange,
   type UpdateTaskRequest,
@@ -51,6 +52,12 @@ import { TagsService } from '../tags/tags.service'
 import { RecurrenceSeries } from '../recurrence/recurrence-series.entity'
 import { TaskSeriesService } from '../recurrence/task-series.service'
 import { TASK_JOINS, TASK_SELECT, toTaskDto, type TaskRelations, type TaskRow } from './task-mapper'
+import {
+  loadTaskPlaces,
+  replaceTaskPlaces,
+  taskAtPlaceCondition,
+  taskPlaceIds,
+} from './task-places'
 import { Task, TaskDependency } from './task.entity'
 
 /** Felder, deren Änderung im Verlauf protokolliert wird. */
@@ -160,6 +167,25 @@ export class TasksService {
     return { items: await this.decorate(rows), total: Number(total[0]?.count ?? 0) }
   }
 
+  /**
+   * «Aufgaben hier» im Ladenmodus (Entwurf Orte, 6.1): offene Aufgaben mit
+   * diesem Ort (`taskAtPlaceCondition`), oberste Ebene und Unteraufgaben, in
+   * eigener Reihenfolge — eine Unteraufgabe steht beim Platz ihrer
+   * Elternaufgabe. Gelesen wird ohne Rechteprüfung: der Aufrufer hat den Ort
+   * schon im Mandanten gefunden.
+   */
+  async atPlace(workspaceId: string, shopId: string): Promise<TaskDto[]> {
+    const rows = await this.dataSource.query<TaskRow[]>(
+      `SELECT ${TASK_SELECT} ${TASK_JOINS}
+         LEFT JOIN tasks pt ON pt.id = t.parent_task_id
+        WHERE t.workspace_id = $1 AND ${taskAtPlaceCondition('t', '$2::uuid')}
+        ORDER BY COALESCE(pt.sort_order, t.sort_order), COALESCE(pt.id, t.id),
+                 (t.parent_task_id IS NOT NULL), t.sort_order, t.id`,
+      [workspaceId, shopId],
+    )
+    return this.decorate(rows)
+  }
+
   /** Unteraufgaben einer Aufgabe, in Sortierreihenfolge. */
   async subtasks(ctx: AuthContext, taskId: string): Promise<TaskDto[]> {
     await this.get(ctx, taskId)
@@ -205,6 +231,8 @@ export class TasksService {
     }
     await assertAssignable(db, workspaceId, request.assigneeUserId)
     if (request.shopId) await this.assertShopUsable(workspaceId, request.shopId, db)
+    const placeIds = await this.usablePlaceIds(workspaceId, request.placeIds ?? [], [], db)
+    if (request.shopId && placeIds.length > 0) throw tripHasOnePlace()
 
     // Ohne Angabe: der erste offene Status aus dem Status-Set des Mandanten.
     const statusId = request.statusId
@@ -247,6 +275,7 @@ export class TasksService {
           tagIds: request.tagIds,
         })
       }
+      if (placeIds.length > 0) await replaceTaskPlaces(manager, workspaceId, task.id, placeIds)
       // „X nach Erledigung": die Serie entsteht mit der Aufgabe, in derselben
       // Transaktion. Eine Aufgabe, die sich wiederholen soll und deren Serie
       // fehlt, waere eine stille Kette, die nie beginnt.
@@ -256,6 +285,7 @@ export class TasksService {
           task,
           request.afterCompletion,
           options?.planSlot ?? null,
+          placeIds,
         )
       }
       await this.recordCreated(ctx, wc, task)
@@ -304,6 +334,29 @@ export class TasksService {
       patch.shopId = request.shopId
     }
 
+    /*
+     * Mögliche Orte (Entwurf Orte, 5.2): `placeIds` ersetzt die Liste ganz.
+     * Ein Gang hat genau einen Ort; «Kein Gang mehr» schickt `shopId: null`
+     * und den bisherigen Gang-Ort in `placeIds`.
+     */
+    const placesBefore = await taskPlaceIds(db, taskId)
+    let placesAfter: string[] | null = null
+    if (request.placeIds !== undefined) {
+      const next = await this.usablePlaceIds(task.workspaceId, request.placeIds, placesBefore, db)
+      if (!sameIds(next, placesBefore)) placesAfter = next
+    }
+    const shopAfter = patch.shopId !== undefined ? patch.shopId : task.shopId
+    if (shopAfter && (placesAfter ?? placesBefore).length > 0) {
+      // Ein Gang zu einem Ort im Papierkorb ist im DTO keiner mehr (`shopId`
+      // ist dort `null`); wer ihm Orte gibt, löst ihn — statt eines 400, das
+      // im Formular niemand verstünde.
+      if (patch.shopId === undefined && placesAfter && !(await this.shopAlive(shopAfter, db))) {
+        patch.shopId = null
+      } else {
+        throw tripHasOnePlace()
+      }
+    }
+
     if (request.parentTaskId !== undefined && request.parentTaskId !== task.parentTaskId) {
       if (request.parentTaskId !== null) {
         await this.assertParentUsable(scope, request.parentTaskId, taskId, db)
@@ -345,6 +398,13 @@ export class TasksService {
       db,
       ActivityService.diff(task, patch, [...LOGGED_FIELDS]),
     )
+    // Im Verlauf als Liste von Namen («Orte: + Waschstrasse Wetzikon»).
+    if (placesAfter) {
+      const names = await this.placeNames(db, [...placesBefore, ...placesAfter])
+      const named = (ids: string[]) =>
+        ids.map((id) => names.get(id) ?? '?').sort((a, b) => a.localeCompare(b, 'de-CH'))
+      changes.push({ field: 'places', from: named(placesBefore), to: named(placesAfter) })
+    }
 
     {
       const manager = wc.manager
@@ -370,6 +430,19 @@ export class TasksService {
           entityId: taskId,
           tagIds: request.tagIds,
         })
+      }
+      if (placesAfter) {
+        await replaceTaskPlaces(manager, task.workspaceId, taskId, placesAfter)
+        // Antworten gelten für die Serie (E13): der Nachfolger übernimmt die Orte.
+        if (task.seriesId) {
+          await manager.query(
+            `UPDATE recurrence_series
+                SET prototype = prototype || jsonb_build_object('placeIds', $2::jsonb),
+                    updated_at = now()
+              WHERE id = $1`,
+            [task.seriesId, JSON.stringify(placesAfter)],
+          )
+        }
       }
       if (patch.shopId !== undefined) {
         /*
@@ -418,7 +491,10 @@ export class TasksService {
        */
       // Ohne Laden: `shopId` ist kein Feld der Regeln (nicht in
       // `taskWritableFields`), also sehen sie seine Änderung auch nicht.
-      const signalChanges: TriggerChange[] = changes.filter((change) => change.field !== 'shopId')
+      // Dasselbe gilt für die möglichen Orte.
+      const signalChanges: TriggerChange[] = changes.filter(
+        (change) => change.field !== 'shopId' && change.field !== 'places',
+      )
       const fromCategory = await this.categoryOf(manager, task.statusId)
       const toCategory = patch.statusId
         ? await this.categoryOf(manager, patch.statusId)
@@ -935,7 +1011,7 @@ export class TasksService {
           [shopId, workspaceId],
         )
       : []
-    if (rows.length === 0) throw new NotFoundException('Diesen Laden gibt es nicht.')
+    if (rows.length === 0) throw new NotFoundException('Diesen Ort gibt es nicht.')
   }
 
   /**
@@ -968,6 +1044,56 @@ export class TasksService {
       })
     }
     delete dates.latestEndAt
+  }
+
+  /**
+   * Die möglichen Orte einer Anfrage, ohne Doppel. Neu verknüpfte Orte müssen
+   * im Mandanten liegen und dürfen nicht im Papierkorb sein; schon verknüpfte
+   * (`kept`) bleiben auch aus dem Papierkorb erlaubt — das Formular schickt sie
+   * beim Speichern einfach mit (E12).
+   */
+  private async usablePlaceIds(
+    workspaceId: string,
+    requested: readonly string[],
+    kept: readonly string[],
+    db: Db,
+  ): Promise<string[]> {
+    const ids = [...new Set(requested)]
+    if (ids.length > MAX_TASK_PLACES) {
+      throw new BadRequestException(`Höchstens ${MAX_TASK_PLACES} Orte je Aufgabe.`)
+    }
+    const fresh = ids.filter((id) => !kept.includes(id))
+    if (fresh.some((id) => !UUID_PATTERN.test(id))) {
+      throw new NotFoundException('Diesen Ort gibt es nicht.')
+    }
+    if (fresh.length > 0) {
+      const rows = await db.query<Array<{ id: string }>>(
+        `SELECT id FROM shops
+          WHERE id = ANY($1::uuid[]) AND workspace_id = $2 AND deleted_at IS NULL`,
+        [fresh, workspaceId],
+      )
+      if (rows.length !== fresh.length) throw new NotFoundException('Diesen Ort gibt es nicht.')
+    }
+    return ids.sort()
+  }
+
+  /** Liegt der Ort ausserhalb des Papierkorbs? */
+  private async shopAlive(shopId: string, db: Db): Promise<boolean> {
+    const rows = await db.query<Array<{ id: string }>>(
+      `SELECT id FROM shops WHERE id = $1 AND deleted_at IS NULL`,
+      [shopId],
+    )
+    return rows.length > 0
+  }
+
+  /** Namen von Orten, auch aus dem Papierkorb. */
+  private async placeNames(db: Db, ids: string[]): Promise<Map<string, string>> {
+    if (ids.length === 0) return new Map()
+    const rows = await db.query<Array<{ id: string; name: string }>>(
+      `SELECT id, name FROM shops WHERE id = ANY($1::uuid[])`,
+      [[...new Set(ids)]],
+    )
+    return new Map(rows.map((row) => [row.id, row.name]))
   }
 
   /**
@@ -1153,8 +1279,9 @@ export class TasksService {
     const ids = rows.map((row) => row.id)
     const now = new Date()
 
-    const [tagIds, edges] = await Promise.all([
+    const [tagIds, places, edges] = await Promise.all([
       this.tags.tagIdsFor('TASK', ids),
+      loadTaskPlaces(this.dataSource, ids),
       this.dataSource.query<
         Array<{
           task_id: string
@@ -1180,6 +1307,7 @@ export class TasksService {
 
     const relations: TaskRelations = {
       tagIds,
+      places,
       blockedBy: new Map(),
       blocks: new Map(),
     }
@@ -1329,10 +1457,20 @@ export class TasksService {
       clauses.push(`t.latest_end_at <= now() AND t.completed_at IS NULL`)
     }
     if (filter.topLevelOnly) clauses.push(`t.parent_task_id IS NULL`)
-    if (filter.shopId !== undefined) {
-      // Über den Join: ein Laden im Papierkorb hat keine Einkäufe mehr (wie im
-      // DTO, wo `shopId` dann `null` ist). Keine UUID: schlicht kein Treffer.
-      clauses.push(UUID_PATTERN.test(filter.shopId) ? `sh.id = ${add(filter.shopId)}` : 'false')
+    const placeId = filter.placeId ?? filter.shopId
+    if (placeId !== undefined) {
+      // Möglicher Ort oder Gang-Ort. Der Gang-Ort über den Join: ein Ort im
+      // Papierkorb hat keine Gänge mehr (wie im DTO, wo `shopId` dann `null`
+      // ist). Keine UUID: schlicht kein Treffer.
+      if (UUID_PATTERN.test(placeId)) {
+        const id = add(placeId)
+        clauses.push(
+          `(sh.id = ${id} OR EXISTS (SELECT 1 FROM task_places fp
+                                     WHERE fp.task_id = t.id AND fp.shop_id = ${id}))`,
+        )
+      } else {
+        clauses.push('false')
+      }
     }
     if (filter.onlyUndated) {
       // Ohne jedes Datum, das sie in einen Kalender einordnen könnte. Die
@@ -1359,6 +1497,9 @@ export class TasksService {
       clauses.push(
         `(t.search_tsv @@ websearch_to_tsquery('german_unaccent', ${q})
           OR lower(t.title) LIKE ${like}
+          OR lower(sh.name) LIKE ${like}
+          OR EXISTS (SELECT 1 FROM task_places qp JOIN shops qs ON qs.id = qp.shop_id
+                      WHERE qp.task_id = t.id AND lower(qs.name) LIKE ${like})
           OR EXISTS (SELECT 1 FROM comments cm
                       WHERE cm.entity_type = 'TASK' AND cm.entity_id = t.id
                         AND cm.deleted_at IS NULL
@@ -1385,6 +1526,20 @@ export class TasksService {
         return `ORDER BY t.sort_order ${direction}, t.id ${direction}`
     }
   }
+}
+
+/** 400: ein Gang hat genau einen Ort (Entwurf Orte, E3). */
+function tripHasOnePlace(): BadRequestException {
+  return new BadRequestException(
+    'Ein Einkaufsgang hat genau einen Ort. «Kein Gang mehr» löst ihn, dann sind mehrere möglich.',
+  )
+}
+
+/** Dieselben Ids, Reihenfolge egal. */
+function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false
+  const set = new Set(a)
+  return b.every((id) => set.has(id))
 }
 
 function push<T>(map: Map<string, T[]>, key: string, value: T): void {

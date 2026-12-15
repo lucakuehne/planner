@@ -81,7 +81,7 @@ const FIELD_WORDS: Record<DictationFlagField, string> = {
   busy: 'belegt',
   quantity: 'Menge',
   neededBy: 'bis',
-  shops: 'Laden',
+  shops: 'Ort',
   shipmentType: 'Sendungsart',
   merchant: 'Händler',
   pickupPlace: 'Abholort',
@@ -116,10 +116,10 @@ function shopLabel(ref: DictationShopRef): { label: string; tone?: 'new' } {
   switch (ref.kind) {
     case 'MATCH':
       return {
-        label: props.shops.find((shop) => shop.id === ref.shopId)?.name ?? 'Laden gelöscht',
+        label: props.shops.find((shop) => shop.id === ref.shopId)?.name ?? 'Ort gelöscht',
       }
     case 'NEW':
-      return { label: `${ref.newShop} · neuer Laden`, tone: 'new' }
+      return { label: `${ref.newShop} · neuer Ort`, tone: 'new' }
     case 'AMBIGUOUS':
       return { label: ref.query }
   }
@@ -207,7 +207,7 @@ function valueChips(): Chip[] {
       d.shops.forEach((shop, index) =>
         push({
           key: `shop-${index}`,
-          prefix: index === 0 ? 'Laden' : 'auch',
+          prefix: index === 0 ? 'Ort' : 'auch',
           ...shopLabel(shop),
           fields: index === 0 ? ['shops'] : [],
         }),

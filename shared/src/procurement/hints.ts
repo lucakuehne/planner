@@ -154,3 +154,12 @@ export function summarizeProcurement(
     overdue: input.shipments.filter((s) => s.state === 'OVERDUE').length,
   }
 }
+
+/**
+ * Wird ein Artikel bald gebraucht? `neededBy` bis in `NEEDED_LOOKAHEAD_DAYS`
+ * Tagen oder schon vorbei — dieselbe Grenze wie «Kein Einkauf geplant»; für
+ * Online-Orte die Karte «Online bestellen» (Entwurf Orte, 6.1).
+ */
+export function isNeededSoon(neededBy: PlainDate | null, today: PlainDate): boolean {
+  return neededBy !== null && neededBy <= addPlainDays(today, NEEDED_LOOKAHEAD_DAYS)
+}

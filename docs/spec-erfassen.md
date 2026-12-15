@@ -1,5 +1,10 @@
 # Spezifikation: Erfassen – ein Ort für Diktat und «+ Neu»
 
+> **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, O2/O3):** Das Formular
+> «Aufgabe» hat an Stelle des Felds «Laden» das Feld **«Orte»** (mögliche Orte, mehrere, mit «+ Ort»
+> und «+ Neuer Ort»); ein Einkaufsgang zeigt «Gang zu …» mit «Kein Gang mehr». Das Formular «Termin»
+> hat beim Ort Vorschläge aus der Ortsliste; freier Text bleibt möglich, darunter «Als Ort speichern».
+
 > **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, R1a):** Aufgaben haben
 > keine Priorität mehr; die eigene Reihenfolge der Aufgabenliste sagt, was wichtiger ist.
 > Das Formular «Aufgabe» hat kein Feld «Priorität» mehr; neue Aufgaben kommen unten in die Liste.

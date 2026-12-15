@@ -19,6 +19,11 @@ export interface EventPrototype {
   title: string
   descriptionMd: string | null
   location: string | null
+  /**
+   * Der Ort aus der Ortsliste (Entwurf Orte, 5.3); `location` trägt dann
+   * seinen Namen. Fehlend oder `null` heisst: freier Ort bzw. keiner.
+   */
+  placeId?: string | null
   isAllDay: boolean
   /** Nur bei ganztägig: über wie viele Kalendertage eine Instanz geht. */
   allDayDays: number
@@ -54,6 +59,11 @@ export interface TaskPrototype {
    * dem Prototyp und soll zum selben Laden gehen. Fehlend heisst `null`.
    */
   shopId?: string | null
+  /**
+   * Die möglichen Orte (Entwurf Orte, 5.2): der Nachfolger übernimmt sie.
+   * Fehlend heisst keine.
+   */
+  placeIds?: string[]
   /** Wochentag-Einrastung und Zeitblock des Nachfolgers. Fehlend heisst `null`. */
   planSlot?: PlanSlot | null
 }

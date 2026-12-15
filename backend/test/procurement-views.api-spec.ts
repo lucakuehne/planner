@@ -405,6 +405,7 @@ describe('Heute: Besorgen', () => {
     const response = await luca.client.get(`/calendar/today?date=${HEUTE}`)
     expect(response.body.procurement).toEqual({
       shopCards: [],
+      onlineCards: [],
       hints: [],
       summary: { dueItems: 0, arrivingToday: [], pickups: [], sendsDue: [], overdue: 0 },
     })

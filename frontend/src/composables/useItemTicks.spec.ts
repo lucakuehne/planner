@@ -223,6 +223,7 @@ describe('Abhaken in der Liste', () => {
       pickups: [],
       dropoffs: [],
       task: null,
+      tasks: [],
     })
     const running = t.tickItem(item('milch'), true, null)
     const mode = t.queryClient.getQueryData<ShopModeDto>(qk.procurement.shopMode('coop'))!

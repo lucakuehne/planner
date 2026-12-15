@@ -39,7 +39,7 @@ export class ShopPlanService {
       const manager = wc.manager
       const scope = await this.scopes.forUser(ctx, manager)
       const shop = await manager.getRepository(Shop).findOne({ where: { id: shopId } })
-      if (!shop) throw new NotFoundException('Diesen Laden gibt es nicht.')
+      if (!shop) throw new NotFoundException('Diesen Ort gibt es nicht.')
       scope.assertCanWrite(shop.workspaceId)
 
       const repeat = request.repeat ?? null

@@ -5,15 +5,19 @@ import { useCreateShop } from '@/api/queries'
 import Button from '@/components/ui/Button.vue'
 import Input from '@/components/ui/Input.vue'
 import { ambiguousShopOf, draftShopValueForName, newShopNameOf } from '@/lib/dictation-forms'
+import { PLACE_KIND_LABELS } from '@/lib/places'
 
 /**
- * Auswahl eines Ladens — mit «+ Neuer Laden …» an Ort und Stelle.
+ * Auswahl eines Orts (bisher «Laden») — mit «+ Neuer Ort …» an Ort und Stelle.
  *
- * Wer beim Erfassen merkt, dass der Laden fehlt, soll nicht den Dialog
- * verlassen müssen, um ihn in den Läden anzulegen; die halb ausgefüllte
+ * Wer beim Erfassen merkt, dass der Ort fehlt, soll nicht den Dialog
+ * verlassen müssen, um ihn in den Orten anzulegen; die halb ausgefüllte
  * Sendung wäre sonst weg.
  *
- * Im Entwurfsmodus (`draftMode`, Diktat-Prüfliste) legt «+ Neuer Laden …»
+ * Abhol- und Abgabeorte (`storeOnly`) zeigen nur Vor-Ort-Orte: abholen heisst
+ * hingehen (Entwurf Orte, E11). Ein schon gewählter Online-Ort bleibt sichtbar.
+ *
+ * Im Entwurfsmodus (`draftMode`, Diktat-Prüfliste) legt «+ Neuer Ort …»
  * nichts an: der Wert heisst dann `new:<Name>`, angelegt wird erst beim
  * Übernehmen. Ein mehrdeutiger Laden aus dem Diktat steht als
  * `ambiguous:{…}` da, bis man einen wählt.
@@ -23,23 +27,29 @@ const props = defineProps<{
   shops: readonly ShopDto[]
   /** Text der leeren Wahl; fehlt er, ist ein Laden Pflicht. */
   noneLabel?: string
-  /** Art eines hier neu angelegten Ladens (Händler meist online). */
+  /** Vorgewählte Art eines hier neu angelegten Orts (Händler meist online). */
   newKind?: ShopKind
   invalid?: boolean
   disabled?: boolean
   /** Diktat-Prüfliste: keine API-Aufrufe, neue Läden als `new:<Name>`. */
   draftMode?: boolean
+  /** Nur Vor-Ort-Orte (Abhol- und Abgabeort). */
+  storeOnly?: boolean
 }>()
 const model = defineModel<string | null>({ required: true })
 
 const NEW = '__neu__'
 const creating = ref(false)
 const newName = ref('')
+/** Art des neuen Orts — wählbar, ausser bei Abhol- und Abgabeorten. */
+const newPlaceKind = ref<ShopKind>('STORE')
 const error = ref('')
 const createShop = useCreateShop()
 
 const sorted = computed(() =>
-  [...props.shops].sort((a, b) => a.name.localeCompare(b.name, 'de-CH')),
+  [...props.shops]
+    .filter((shop) => !props.storeOnly || shop.kind === 'STORE' || shop.id === model.value)
+    .sort((a, b) => a.name.localeCompare(b.name, 'de-CH')),
 )
 
 /**
@@ -51,12 +61,12 @@ const draftOption = computed<{ label: string; selectable: boolean } | null>(() =
   const value = model.value
   if (!props.draftMode || !value) return null
   const name = newShopNameOf(value)
-  if (name !== null) return { label: `${name} · neuer Laden`, selectable: true }
+  if (name !== null) return { label: `${name} · neuer Ort`, selectable: true }
   const ambiguous = ambiguousShopOf(value)
-  if (ambiguous) return { label: `«${ambiguous.query}»: Laden wählen`, selectable: false }
+  if (ambiguous) return { label: `«${ambiguous.query}»: Ort wählen`, selectable: false }
   // Noch ohne Ladenliste (sie lädt) wäre jeder Laden «gelöscht».
   if (props.shops.length > 0 && !props.shops.some((shop) => shop.id === value)) {
-    return { label: 'Laden gelöscht', selectable: false }
+    return { label: 'Ort gelöscht', selectable: false }
   }
   return null
 })
@@ -77,6 +87,7 @@ function onChange(event: Event): void {
   if (value === NEW) {
     creating.value = true
     error.value = ''
+    newPlaceKind.value = props.storeOnly ? 'STORE' : (props.newKind ?? 'STORE')
     newName.value = newShopNameOf(model.value) ?? ambiguousShopOf(model.value)?.query ?? ''
     // Die Auswahl springt zurück, bis der neue Laden wirklich existiert.
     ;(event.target as HTMLSelectElement).value = model.value ?? ''
@@ -100,12 +111,13 @@ async function create(): Promise<void> {
     return
   }
   try {
-    const shop = await createShop.mutateAsync({ name, kind: props.newKind ?? 'STORE' })
+    const kind = props.storeOnly ? 'STORE' : newPlaceKind.value
+    const shop = await createShop.mutateAsync({ name, kind })
     model.value = shop.id
     creating.value = false
     newName.value = ''
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : 'Der Laden liess sich nicht anlegen.'
+    error.value = cause instanceof Error ? cause.message : 'Der Ort liess sich nicht anlegen.'
   }
 }
 
@@ -128,7 +140,7 @@ function cancel(): void {
       @change="onChange"
     >
       <option v-if="noneLabel !== undefined" value="">{{ noneLabel }}</option>
-      <option v-else value="" disabled>Laden wählen …</option>
+      <option v-else value="" disabled>Ort wählen …</option>
       <option v-if="draftOption" :value="model ?? ''" :disabled="!draftOption.selectable">
         {{ draftOption.label }}
       </option>
@@ -138,17 +150,26 @@ function cancel(): void {
       <option v-for="shop in others" :key="shop.id" :value="shop.id">
         {{ shop.name }}{{ shop.kind === 'ONLINE' ? ' (online)' : '' }}
       </option>
-      <option :value="NEW">+ Neuer Laden …</option>
+      <option :value="NEW">+ Neuer Ort …</option>
     </select>
     <div v-if="creating" class="flex flex-wrap items-start gap-2">
       <Input
         :id="`${id}-neu`"
         v-model="newName"
         class="min-w-0 flex-1"
-        placeholder="Name des Ladens"
+        placeholder="Name des Orts"
         :invalid="Boolean(error)"
         @keydown.enter.prevent="create"
       />
+      <select
+        v-if="!storeOnly && !draftMode"
+        v-model="newPlaceKind"
+        class="h-10 rounded-md border border-input bg-background px-2 text-sm max-md:h-11 max-md:text-base"
+        aria-label="Art des Orts"
+      >
+        <option value="STORE">{{ PLACE_KIND_LABELS.STORE }}</option>
+        <option value="ONLINE">{{ PLACE_KIND_LABELS.ONLINE }}</option>
+      </select>
       <Button size="sm" :loading="!draftMode && createShop.isPending.value" @click="create">
         {{ draftMode ? 'Übernehmen' : 'Anlegen' }}
       </Button>

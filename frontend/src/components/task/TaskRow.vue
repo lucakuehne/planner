@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import type { TaskDto } from '@planner/shared'
-import { CalendarClock, Ellipsis, GripVertical, ShoppingBasket } from 'lucide-vue-next'
+import {
+  CalendarClock,
+  Ellipsis,
+  Globe,
+  GripVertical,
+  MapPin,
+  ShoppingBasket,
+} from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { ApiError } from '@/api/client'
@@ -12,6 +19,7 @@ import Button from '@/components/ui/Button.vue'
 import { suggestedActualMinutes } from '@/composables/useCompletion'
 import { completionFactsOf, useCompletionNotices } from '@/composables/useCompletionNotices'
 import { formatDeadline, formatDuration } from '@/composables/useFormat'
+import { livePlacesFirst, placesSummary } from '@/lib/places'
 import { MOVE_COMMAND_LABELS, type MoveCommand } from '@/lib/task-order'
 
 /**
@@ -127,6 +135,17 @@ const isDone = computed(
   () => props.task.statusCategory === 'DONE' || props.task.statusCategory === 'CANCELLED',
 )
 const isBlocked = computed(() => props.task.blockedBy.some((b) => b.statusCategory !== 'DONE'))
+
+/** «Waschstrasse Hinwil +1» (Entwurf Orte, 7.2); Online nur mit Weltkugel. */
+const placeLine = computed(() => placesSummary(props.task.places))
+const firstPlace = computed(() => livePlacesFirst(props.task.places)[0])
+const firstPlaceOnline = computed(() => firstPlace.value?.kind === 'ONLINE')
+/** Ein Online-Ort mit Website (nicht im Papierkorb): ein Tipp auf die Weltkugel öffnet sie. */
+const website = computed(
+  () =>
+    props.task.places.find((place) => place.kind === 'ONLINE' && place.websiteUrl && !place.deleted)
+      ?.websiteUrl,
+)
 
 async function toggle(): Promise<void> {
   if (isDone.value) {
@@ -252,6 +271,26 @@ async function send(extra: Record<string, unknown>): Promise<void> {
             {{ formatDuration(task.estimatedDurationMinutes) }}
           </span>
 
+          <!-- Mögliche Orte: auf dem Handy nur das Symbol. -->
+          <span
+            v-if="placeLine"
+            class="flex min-w-0 items-center gap-1"
+            :class="firstPlace?.deleted ? 'line-through opacity-70' : ''"
+            :title="
+              task.places
+                .map((place) => (place.deleted ? `${place.name} (Papierkorb)` : place.name))
+                .join(', ')
+            "
+            data-testid="task-places"
+          >
+            <component
+              :is="firstPlaceOnline ? Globe : MapPin"
+              class="size-3 shrink-0"
+              aria-hidden="true"
+            />
+            <span class="truncate max-sm:sr-only">{{ placeLine }}</span>
+          </span>
+
           <!-- Nach dem Abhaken zählt, was es gekostet hat; davor, was schon
                im Kalender steht. Beides nebeneinander wäre eine Zahlenreihe,
                die niemand mehr liest. -->
@@ -290,6 +329,18 @@ async function send(extra: Record<string, unknown>): Promise<void> {
       >
         <ShoppingBasket class="size-4" aria-hidden="true" />
       </RouterLink>
+
+      <a
+        v-if="website"
+        :href="website"
+        target="_blank"
+        rel="noopener"
+        class="-my-1 -mr-1 flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+        :aria-label="`Website von ${task.places.find((p) => p.websiteUrl === website)?.name ?? 'Ort'}`"
+        @pointerdown.stop
+      >
+        <Globe class="size-4" aria-hidden="true" />
+      </a>
 
       <!-- Menü ⋯: der sichere Weg auf dem Handy und ohne Maus. Ein natives
            Auswahlfeld über dem Symbol — auf dem iPhone die gewohnte Auswahl,

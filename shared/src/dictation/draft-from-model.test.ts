@@ -541,7 +541,7 @@ describe('Sendungen', () => {
 })
 
 describe('Läden und Tags', () => {
-  it('mehrdeutiger Laden: rot «Laden wählen»', () => {
+  it('mehrdeutiger Laden: rot «Ort wählen»', () => {
     const d = item(one(ENTWURF.mehrdeutigerLaden))
     expect(d.shops).toEqual([
       {

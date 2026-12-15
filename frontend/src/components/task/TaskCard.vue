@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { TaskDto } from '@planner/shared'
-import { GripVertical } from 'lucide-vue-next'
+import { Globe, GripVertical, MapPin } from 'lucide-vue-next'
 import { computed } from 'vue'
 import TaskTags from '@/components/task/TaskTags.vue'
 import { TAGS_ENABLED } from '@/lib/features'
 import type { BoardColumn } from '@/composables/useBoardColumns'
 import { formatDeadline } from '@/composables/useFormat'
+import { livePlacesFirst, placesSummary } from '@/lib/places'
 
 /**
  * Eine Aufgabe als Karte im Board.
@@ -40,6 +41,8 @@ const emit = defineEmits<{
 
 const isBlocked = computed(() => props.task.blockedBy.some((b) => b.statusCategory !== 'DONE'))
 const blockerTitles = computed(() => props.task.blockedBy.map((b) => b.title).join(', '))
+const placeLine = computed(() => placesSummary(props.task.places))
+const firstPlace = computed(() => livePlacesFirst(props.task.places)[0])
 
 function onSelect(event: Event): void {
   const select = event.target as HTMLSelectElement
@@ -90,6 +93,19 @@ function onSelect(event: Event): void {
           </span>
 
           <TaskTags v-if="TAGS_ENABLED" :color="task.color" :tag-ids="task.tagIds" compact />
+
+          <span
+            v-if="placeLine"
+            class="flex min-w-0 items-center gap-1"
+            :class="firstPlace?.deleted ? 'line-through opacity-70' : ''"
+          >
+            <component
+              :is="firstPlace?.kind === 'ONLINE' ? Globe : MapPin"
+              class="size-3 shrink-0"
+              aria-hidden="true"
+            />
+            <span class="truncate">{{ placeLine }}</span>
+          </span>
 
           <span v-if="task.subtaskCount > 0">
             {{ task.subtaskCount - task.openSubtaskCount }}/{{ task.subtaskCount }}

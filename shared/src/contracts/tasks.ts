@@ -4,7 +4,7 @@ import { afterCompletionInputSchema, calendarOffsetSchema } from './recurrence.j
 import { STATUS_CATEGORIES } from '../constants.js'
 import { MAX_ESTIMATED_DURATION_MINUTES } from '../tasks/dates.js'
 import { nameSchema } from './catalog.js'
-import { planSlotSchema } from './procurement.js'
+import { planSlotSchema, shopKindSchema, shopModeBaseSchema } from './procurement.js'
 
 const isoDateTime = z
   .string()
@@ -15,6 +15,22 @@ const durationMinutes = z
   .int('Die Dauer wird in ganzen Minuten angegeben.')
   .positive('Die Dauer muss grösser als null sein.')
   .max(MAX_ESTIMATED_DURATION_MINUTES, 'Die Dauer ist unrealistisch gross.')
+
+/** Höchstens so viele mögliche Orte hat eine Aufgabe. */
+export const MAX_TASK_PLACES = 10
+
+/**
+ * Ein möglicher Ort einer Aufgabe (Entwurf Orte, 5.2). `deleted`: der Ort liegt
+ * im Papierkorb — er bleibt verknüpft, erscheint grau und zählt als vorhanden.
+ */
+export const taskPlaceSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: shopKindSchema,
+  websiteUrl: z.string().nullable(),
+  deleted: z.boolean(),
+})
+export type TaskPlaceDto = z.infer<typeof taskPlaceSchema>
 
 /** Kurzform einer Aufgabe, wie sie in Verweisen erscheint. */
 export const taskRefSchema = z.object({
@@ -106,8 +122,16 @@ export const taskSchema = z.object({
    */
   planSlot: planSlotSchema.nullable(),
 
-  // ── Besorgen ──
-  /** Der Laden eines Einkaufs bzw. Gangs. `null` auch, wenn der Laden gelöscht ist. */
+  // ── Orte und Besorgen ──
+  /**
+   * Mögliche Orte (keiner, einer oder mehrere), nach Name. Ohne den Gang-Ort:
+   * der steht in `shopId`/`shopName`.
+   */
+  places: z.array(taskPlaceSchema),
+  /**
+   * Der Gang-Ort eines Einkaufs bzw. Gangs (nur vom System gesetzt: Einkauf
+   * planen, Wocheneinkauf, Abholung). `null` auch, wenn der Ort gelöscht ist.
+   */
   shopId: z.string().nullable(),
   shopName: z.string().nullable(),
   /** Die Deadline folgt einer Sendungsfrist und ist im Dialog gesperrt. */
@@ -163,8 +187,16 @@ export const taskWritableFields = {
  * still in Regel-Aktionen und Vorlagen auf, und die schliesst Besorgen aus.
  */
 const shopIdField = {
-  /** Der Laden eines Einkaufs; `null` löst ihn. */
+  /** Der Gang-Ort eines Einkaufs; `null` löst ihn («Kein Gang mehr»). */
   shopId: z.string().nullable().optional(),
+  /**
+   * Die möglichen Orte; ersetzt die Liste ganz. Wie `shopId` nicht in
+   * `taskWritableFields` (Regelaktionen). Nicht zusammen mit einem Gang-Ort.
+   */
+  placeIds: z
+    .array(z.string())
+    .max(MAX_TASK_PLACES, `Höchstens ${MAX_TASK_PLACES} Orte je Aufgabe.`)
+    .optional(),
 }
 
 export const createTaskSchema = z.object({
@@ -241,7 +273,9 @@ export const taskFilterSchema = z.object({
    * lassen. Der Aufgaben-Kalender zeigt sie in einem eigenen Bereich.
    */
   onlyUndated: z.boolean().optional(),
-  /** Nur Einkäufe und Gänge zu diesem Laden. */
+  /** Aufgaben an diesem Ort: als möglicher Ort oder als Gang-Ort. */
+  placeId: z.string().optional(),
+  /** Alter Name von `placeId` (eine Freigabe lang). */
   shopId: z.string().optional(),
   /**
    * `manual` = eigene Reihenfolge (Standard). `priority` aus alten Adressen
@@ -263,3 +297,19 @@ export const taskPageSchema = z.object({
   total: z.number(),
 })
 export type TaskPageDto = z.infer<typeof taskPageSchema>
+
+/**
+ * Der Ladenmodus mit dem Abschnitt «Aufgaben hier» (Entwurf Orte, 6.1).
+ *
+ * Hier und nicht in `procurement.ts`: jene Datei darf `tasks.ts` nicht
+ * importieren (Ringbezug).
+ */
+export const shopModeSchema = shopModeBaseSchema.extend({
+  /**
+   * Offene Aufgaben (oberste Ebene und Unteraufgaben) mit diesem Ort als
+   * möglichem Ort, dazu ungeplante Gänge hierhin; ohne den aktuellen Gang. In
+   * eigener Reihenfolge.
+   */
+  tasks: z.array(taskSchema),
+})
+export type ShopModeDto = z.infer<typeof shopModeSchema>

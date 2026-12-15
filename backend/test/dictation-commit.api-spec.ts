@@ -180,7 +180,7 @@ describe('Eintrag für Eintrag', () => {
     expect(results[4]).toMatchObject({
       kind: 'ITEM',
       id: null,
-      error: { code: 'SHOP_DELETED', path: 'shops', message: 'Laden gelöscht' },
+      error: { code: 'SHOP_DELETED', path: 'shops', message: 'Ort gelöscht' },
     })
     expect(results[6]).toMatchObject({ kind: 'EVENT', error: { code: 'INVALID' } })
     expect(['endTime', 'endDate']).toContain(results[6].error.path)

@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { AUTOMATION_ENTITY_TYPES } from '../automation/fields.js'
 import { eventWritableFields } from './events.js'
 import { nameSchema } from './catalog.js'
-import { taskWritableFields } from './tasks.js'
+import { MAX_TASK_PLACES, taskWritableFields } from './tasks.js'
 
 /**
  * Vorlagen: Feld-Vorbefüllung **eines** Objekts.
@@ -31,14 +31,21 @@ export const templateEntityTypeSchema = z.enum(AUTOMATION_ENTITY_TYPES as ['TASK
  * neue Aufgabe beginnt im ersten offenen Status; eine Vorlage, die das
  * Status-Set nicht kennt, soll ihn nicht vorwegnehmen.
  */
-export const taskTemplatePayloadSchema = z.object(taskWritableFields).partial().omit({
-  parentTaskId: true,
-  afterCompletion: true,
-  statusId: true,
-  earliestStartAt: true,
-  latestStartAt: true,
-  latestEndAt: true,
-})
+export const taskTemplatePayloadSchema = z
+  .object(taskWritableFields)
+  .partial()
+  .omit({
+    parentTaskId: true,
+    afterCompletion: true,
+    statusId: true,
+    earliestStartAt: true,
+    latestStartAt: true,
+    latestEndAt: true,
+  })
+  .extend({
+    /** Mögliche Orte («Auto waschen» mit beiden Waschstrassen; Entwurf Orte, 8). */
+    placeIds: z.array(z.string()).max(MAX_TASK_PLACES).optional(),
+  })
 
 /** Was eine Termin-Vorlage vorbefüllen darf. Ohne feste Zeiten: die setzt, wer den Termin anlegt. */
 export const eventTemplatePayloadSchema = z
@@ -52,6 +59,8 @@ export const eventTemplatePayloadSchema = z
     reminderOffsets: true,
   })
   .extend({
+    /** Der Ort aus der Ortsliste; `location` trägt seinen Namen (Entwurf Orte, 8). */
+    placeId: z.string().nullable().optional(),
     /** Nur die Zustände vor dem Termin — ein Ausgang steht noch nicht fest. */
     status: z.enum(['PROVISIONAL', 'PLANNED']).optional(),
     /**

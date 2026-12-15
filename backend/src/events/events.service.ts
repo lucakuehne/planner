@@ -56,6 +56,9 @@ export interface EventRow {
   title: string
   description_md: string | null
   location: string | null
+  place_id: string | null
+  /** `true`, wenn der verknüpfte Ort im Papierkorb liegt; `null` ohne Ort. */
+  place_deleted: boolean | null
   starts_at: Date
   ends_at: Date
   is_all_day: boolean
@@ -93,7 +96,8 @@ export const EVENT_SELECT = `
   -- Lieferfenster: höchstens eine nicht gelöschte Sendung je Termin
   -- (ux_shipments_event); eine Sendung im Papierkorb zählt nicht.
   (SELECT sp.id FROM shipments sp
-    WHERE sp.event_id = e.id AND sp.deleted_at IS NULL LIMIT 1) AS shipment_id
+    WHERE sp.event_id = e.id AND sp.deleted_at IS NULL LIMIT 1) AS shipment_id,
+  (SELECT pl.deleted_at IS NOT NULL FROM shops pl WHERE pl.id = e.place_id) AS place_deleted
 `
 
 export const EVENT_JOINS = `
@@ -210,6 +214,7 @@ export class EventsService {
 
     const timing = this.resolveTiming(request, null)
     await assertAssignable(this.dataSource.manager, workspaceId, request.assigneeUserId)
+    request = await this.resolvePlace(this.dataSource, workspaceId, request, null)
 
     if (request.pendingConfirmationId && request.recurrence) {
       throw new BadRequestException(
@@ -418,7 +423,8 @@ export class EventsService {
     scope.assertCanWrite(scope.workspaceId)
     const timing = this.resolveTiming(request, null)
     await assertAssignable(wc.manager, scope.workspaceId, request.assigneeUserId)
-    return this.insertRow(ctx, wc, scope.workspaceId, request, timing)
+    const placed = await this.resolvePlace(wc.manager, scope.workspaceId, request, null)
+    return this.insertRow(ctx, wc, scope.workspaceId, placed, timing)
   }
 
   /**
@@ -441,6 +447,7 @@ export class EventsService {
         title: request.title,
         descriptionMd: request.descriptionMd ?? null,
         location: request.location ?? null,
+        placeId: request.placeId ?? null,
         ...timing,
         travelBeforeMinutes: request.travelBeforeMinutes ?? 0,
         travelAfterMinutes: request.travelAfterMinutes ?? 0,
@@ -509,8 +516,12 @@ export class EventsService {
   ): Promise<void> {
     const eventId = event.id
     await assertAssignable(wc.manager, event.workspaceId, request.assigneeUserId)
+    request = await this.resolvePlace(wc.manager, event.workspaceId, request, event)
 
     const patch: Partial<Event> = {}
+    if (request.placeId !== undefined && request.placeId !== event.placeId) {
+      patch.placeId = request.placeId
+    }
     for (const field of ['title', 'descriptionMd', 'location', 'assigneeUserId'] as const) {
       if (request[field] !== undefined) Object.assign(patch, { [field]: request[field] })
     }
@@ -843,6 +854,14 @@ export class EventsService {
         return { kind: 'row' as const, id: row.id }
       }
 
+      // Serie: der Ort gegen den Prototyp aufgelöst (Wirkungsbereich wie die
+      // übrigen Felder).
+      const proto = resolved.series.prototype as EventPrototype
+      request = await this.resolvePlace(manager, resolved.series.workspaceId, request, {
+        placeId: proto.placeId ?? null,
+        location: proto.location,
+      })
+
       if (editScope === 'this_and_future') {
         const neu = await this.seriesEdits.splitAt(
           manager,
@@ -965,6 +984,7 @@ export class EventsService {
       title: request.title,
       descriptionMd: request.descriptionMd ?? null,
       location: request.location ?? null,
+      placeId: request.placeId ?? null,
       isAllDay: timing.isAllDay,
       allDayDays: days,
       travelBeforeMinutes: request.travelBeforeMinutes ?? 0,
@@ -1055,6 +1075,45 @@ export class EventsService {
       startsAt: startsAt!,
       endsAt: endsAt!,
     }
+  }
+
+  /**
+   * Der Ort eines Termins (Entwurf Orte, 5.3 und 6.3): `location` trägt immer
+   * den angezeigten Text.
+   *
+   * - Mit `placeId`: `location` wird der Name des Orts. Neu verknüpft wird nur
+   *   ein Ort ausserhalb des Papierkorbs; der bisherige bleibt auch aus dem
+   *   Papierkorb erlaubt (E12).
+   * - `placeId: null`: Verknüpfung lösen; `location` wie geschickt (oder wie
+   *   bisher — dann bleibt der Name als freier Ort).
+   * - Nur `location`: ein **geänderter** Text ist ein freier Ort und löst die
+   *   Verknüpfung; derselbe Text (ältere Geräte schicken ihn bei jedem
+   *   Speichern mit) lässt sie stehen.
+   */
+  private async resolvePlace<T extends CreateEventRequest | UpdateEventRequest>(
+    db: Pick<EntityManager, 'query'>,
+    workspaceId: string,
+    request: T,
+    current: { placeId: string | null; location: string | null } | null,
+  ): Promise<T> {
+    if (typeof request.placeId === 'string') {
+      const keep = current?.placeId === request.placeId
+      const rows = /^[0-9a-f-]{36}$/i.test(request.placeId)
+        ? await db.query<Array<{ id: string; name: string }>>(
+            `SELECT id, name FROM shops
+              WHERE id = $1 AND workspace_id = $2 AND ($3::boolean OR deleted_at IS NULL)`,
+            [request.placeId, workspaceId, keep],
+          )
+        : []
+      const place = rows[0]
+      if (!place) throw new NotFoundException('Diesen Ort gibt es nicht.')
+      return { ...request, placeId: place.id, location: place.name }
+    }
+    if (request.placeId === null || request.location === undefined || !current?.placeId) {
+      return request
+    }
+    const same = (request.location ?? '').trim() === (current.location ?? '').trim()
+    return same ? { ...request, location: current.location } : { ...request, placeId: null }
   }
 
   private isFinalStatus(status?: EventStatus): boolean {
@@ -1189,6 +1248,8 @@ export function toEventDto(
     title: row.title,
     descriptionMd: row.description_md,
     location: row.location,
+    placeId: row.place_id,
+    placeDeleted: row.place_deleted === true,
 
     startsAt: row.starts_at.toISOString(),
     endsAt: row.ends_at.toISOString(),

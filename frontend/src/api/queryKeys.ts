@@ -141,9 +141,16 @@ export function keysForEntity(entityType: string, entityId: string): readonly un
       ]
     case 'PROCUREMENT_ITEM':
       return [[...qk.procurement.all], ['today']]
-    // Ein umbenannter oder gelöschter Laden ändert auch den Ladennamen an Aufgaben.
+    // Ein umbenannter oder gelöschter Ort ändert auch den Ortsnamen an Aufgaben
+    // und den Ort verknüpfter Termine (Entwurf Orte, 5.3).
     case 'SHOP':
-      return [[...qk.procurement.all], [...qk.tasks.all], ['today']]
+      return [
+        [...qk.procurement.all],
+        [...qk.tasks.all],
+        [...qk.events.all],
+        [...qk.calendar.all],
+        ['today'],
+      ]
     case 'TIME_BLOCK':
       return [[...qk.calendar.all], [...qk.tasks.all], ['today']]
     case 'PENDING_CONFIRMATION':

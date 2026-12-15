@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { formatChangeValue, formatDuration, PRIORITY_LABELS } from '@/composables/useFormat'
+import {
+  formatChangeLine,
+  formatChangeValue,
+  formatDuration,
+  PRIORITY_LABELS,
+} from '@/composables/useFormat'
 
 describe('formatDuration', () => {
   it('schreibt Minuten, Stunden und beides zusammen', () => {
@@ -51,5 +56,17 @@ describe('formatChangeValue — Aufzählungen', () => {
     expect(formatChangeValue('COMPLETED', 'eventStatus')).toBe('Durchgeführt')
     // Ohne Feldbezug bleibt der Wert, wie er ist.
     expect(formatChangeValue('URGENT')).toBe('URGENT')
+  })
+})
+
+describe('formatChangeLine', () => {
+  it('zeigt Listen (moegliche Orte) als Unterschied', () => {
+    expect(formatChangeLine('places', ['Hinwil'], ['Hinwil', 'Wetzikon'])).toBe('+ Wetzikon')
+    expect(formatChangeLine('places', ['Hinwil'], ['Wetzikon'])).toBe('+ Wetzikon · − Hinwil')
+    expect(formatChangeLine('places', [], [])).toBe('—')
+  })
+
+  it('zeigt Einzelwerte als vorher → nachher', () => {
+    expect(formatChangeLine('shopId', 'Coop', null)).toBe('Coop → —')
   })
 })

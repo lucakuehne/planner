@@ -14,7 +14,7 @@ import Button from '@/components/ui/Button.vue'
 import {
   ACTIVITY_ACTION_LABELS,
   FIELD_LABELS,
-  formatChangeValue,
+  formatChangeLine,
   formatRelative,
 } from '@/composables/useFormat'
 import { withoutTagChanges } from '@/lib/features'
@@ -222,8 +222,7 @@ async function remove(id: string): Promise<void> {
           <ul v-if="entry.changes.length" class="mt-0.5 space-y-0.5 text-xs">
             <li v-for="change in entry.changes" :key="change.field" class="text-muted-foreground">
               {{ FIELD_LABELS[change.field] ?? change.field }}:
-              {{ formatChangeValue(change.from, change.field) }} →
-              {{ formatChangeValue(change.to, change.field) }}
+              {{ formatChangeLine(change.field, change.from, change.to) }}
             </li>
           </ul>
         </li>

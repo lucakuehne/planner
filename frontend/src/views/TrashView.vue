@@ -37,7 +37,7 @@ const TYPE_LABELS: Record<TrashEntityType, string> = {
   EVENT: 'Termin',
   PROCUREMENT_ITEM: 'Artikel',
   SHIPMENT: 'Sendung',
-  SHOP: 'Laden',
+  SHOP: 'Ort',
 }
 
 /**

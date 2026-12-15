@@ -186,11 +186,11 @@ function collectShops(): ItemShopInput[] | null {
   const seen = new Set<string>()
   rows.value.forEach((entry, index) => {
     if (!entry.shopId) {
-      if (entry.price.trim() || entry.url.trim()) errors[`shops.${index}.shopId`] = 'Laden wählen.'
+      if (entry.price.trim() || entry.url.trim()) errors[`shops.${index}.shopId`] = 'Ort wählen.'
       return
     }
     if (seen.has(entry.shopId)) {
-      errors[`shops.${index}.shopId`] = 'Dieser Laden steht schon in der Liste.'
+      errors[`shops.${index}.shopId`] = 'Dieser Ort steht schon in der Liste.'
       return
     }
     seen.add(entry.shopId)
@@ -384,14 +384,14 @@ const stateLine = computed(() => {
 
       <section class="space-y-2" aria-labelledby="item-shops-title">
         <div class="flex items-center justify-between">
-          <h3 id="item-shops-title" class="text-sm font-medium">Läden</h3>
+          <h3 id="item-shops-title" class="text-sm font-medium">Orte</h3>
           <Button variant="ghost" size="sm" @click="addRow">
             <Plus class="size-4" aria-hidden="true" />
-            Laden
+            Ort
           </Button>
         </div>
         <p v-if="rows.length === 0" class="text-sm text-muted-foreground">
-          Noch kein Laden. Der erste wird zum Hauptladen.
+          Noch kein Ort. Der erste wird zum Hauptort.
         </p>
         <ol class="space-y-2">
           <li
@@ -443,7 +443,7 @@ const stateLine = computed(() => {
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Laden entfernen"
+                aria-label="Ort entfernen"
                 @click="removeRow(index)"
               >
                 <X class="size-4" aria-hidden="true" />
@@ -454,7 +454,7 @@ const stateLine = computed(() => {
                 v-if="index === 0"
                 class="rounded-full bg-foreground px-2 py-0.5 text-xs text-background"
               >
-                Hauptladen
+                Hauptort
               </span>
               <span
                 v-if="cheapest === index"

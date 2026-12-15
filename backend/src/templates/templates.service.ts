@@ -422,6 +422,8 @@ function taskToPayload(task: TaskDto): Payload {
     reminderOffsetMinutes: task.reminderOffsetMinutes,
     assigneeUserId: task.assigneeUserId,
     tagIds: task.tagIds,
+    // Orte im Papierkorb nicht: eine Vorlage soll keinen toten Ort weitergeben.
+    placeIds: task.places.filter((place) => !place.deleted).map((place) => place.id),
   }
 }
 
@@ -436,6 +438,7 @@ function eventToPayload(event: EventDto): Payload {
     title: event.title,
     descriptionMd: event.descriptionMd,
     location: event.location,
+    placeId: event.placeDeleted ? null : event.placeId,
     isAllDay: event.isAllDay,
     travelBeforeMinutes: event.travelBeforeMinutes,
     travelAfterMinutes: event.travelAfterMinutes,

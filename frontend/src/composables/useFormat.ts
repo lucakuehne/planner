@@ -191,7 +191,9 @@ export const FIELD_LABELS: Record<string, string> = {
   reminderOffsetMinutes: 'Erinnerung',
   blocksCapacity: 'Abwesenheit',
   // Der Verlauf trägt hier den Ladennamen, nicht die Id (siehe Backend).
-  shopId: 'Laden',
+  shopId: 'Gang-Ort',
+  // Mögliche Orte einer Aufgabe, als Liste von Namen.
+  places: 'Orte',
   busy: 'Belegt Zeit',
 }
 
@@ -265,4 +267,20 @@ export function formatRelative(value: string): string {
   const days = Math.round(hours / 24)
   if (Math.abs(days) < 30) return relative.format(days, 'day')
   return `${formatDate(value)}, ${formatTime(value)}`
+}
+
+/**
+ * Eine Zeile des Verlaufs ohne Feldnamen: «Coop → Migros» — bei Listen wie den
+ * möglichen Orten einer Aufgabe als Unterschied («+ Waschstrasse Wetzikon ·
+ * − Waschstrasse Hinwil», Entwurf Orte, 8).
+ */
+export function formatChangeLine(field: string, from: unknown, to: unknown): string {
+  if (Array.isArray(from) || Array.isArray(to)) {
+    const before = Array.isArray(from) ? from.map(String) : []
+    const after = Array.isArray(to) ? to.map(String) : []
+    const added = after.filter((entry) => !before.includes(entry)).map((entry) => `+ ${entry}`)
+    const removed = before.filter((entry) => !after.includes(entry)).map((entry) => `− ${entry}`)
+    return [...added, ...removed].join(' · ') || '—'
+  }
+  return `${formatChangeValue(from, field)} → ${formatChangeValue(to, field)}`
 }

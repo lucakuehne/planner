@@ -481,16 +481,16 @@ function createInstead(toKind: DictationEntityKind): void {
             />
           </div>
           <div class="col-span-2 min-w-0 space-y-1">
-            <label :for="fieldId('shop')" class="text-xs text-muted-foreground">Laden</label>
+            <label :for="fieldId('shop')" class="text-xs text-muted-foreground">Ort</label>
             <select
               :id="fieldId('shop')"
               :value="shopSelectValue()"
               :class="INPUT"
               @change="editShop"
             >
-              <option value="" disabled>Laden wählen</option>
+              <option value="" disabled>Ort wählen</option>
               <option v-if="draft.changes.shops?.[0]?.kind === 'NEW'" value="new">
-                {{ draft.changes.shops[0].newShop }} · neuer Laden
+                {{ draft.changes.shops[0].newShop }} · neuer Ort
               </option>
               <option v-for="shop in shops" :key="shop.id" :value="`id:${shop.id}`">
                 {{ shop.name }}

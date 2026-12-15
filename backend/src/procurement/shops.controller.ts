@@ -40,7 +40,7 @@ export class ShopsController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: 'Läden auflisten (nach Name)' })
+  @ApiOperation({ summary: 'Orte auflisten (nach Name)' })
   @ApiZodResponse(shopSchema, { isArray: true })
   async list(@Auth() ctx: AuthContext): Promise<ShopDto[]> {
     return this.shops.list(ctx)
@@ -49,7 +49,7 @@ export class ShopsController {
   /** 409 `SHOP_NAME_TAKEN`, wenn es den Namen im Mandanten schon gibt. */
   @Post()
   @HttpCode(201)
-  @ApiOperation({ summary: 'Laden anlegen' })
+  @ApiOperation({ summary: 'Ort anlegen' })
   @ApiZodBody(CreateShopDto)
   @ApiZodResponse(shopSchema, { status: 201 })
   async create(@Auth() ctx: AuthContext, @Body() body: CreateShopDto): Promise<ShopDto> {
@@ -57,7 +57,7 @@ export class ShopsController {
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: 'Laden ändern' })
+  @ApiOperation({ summary: 'Ort ändern' })
   @ApiZodBody(UpdateShopDto)
   @ApiZodResponse(shopSchema)
   async update(
@@ -71,8 +71,8 @@ export class ShopsController {
   /** Artikel rücken auf ihren nächsten Laden; der Laden bleibt im Papierkorb. */
   @Delete(':id')
   @HttpCode(204)
-  @ApiOperation({ summary: 'Laden in den Papierkorb legen' })
-  @ApiNoContent('Laden in den Papierkorb gelegt')
+  @ApiOperation({ summary: 'Ort in den Papierkorb legen' })
+  @ApiNoContent('Ort in den Papierkorb gelegt')
   async remove(@Auth() ctx: AuthContext, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
     await this.shops.remove(ctx, id)
   }

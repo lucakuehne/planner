@@ -250,6 +250,27 @@ export class TrashService {
           entityId,
         ])
       }
+      if (entityType === 'SHOP') {
+        /*
+         * Prototypen von Serien kennen keinen Fremdschlüssel: ihr Ort wird von
+         * Hand gelöst. `location` bleibt als freier Ort stehen (Entwurf Orte,
+         * 5.3) — wie bei den Terminen selbst, deren `place_id` die Migration
+         * auf `NULL` setzt. Mögliche Orte von Aufgaben gehen per CASCADE mit.
+         */
+        await manager.query(
+          `UPDATE recurrence_series SET prototype = prototype - 'placeId'
+            WHERE entity_type = 'EVENT' AND prototype->>'placeId' = $1::text`,
+          [entityId],
+        )
+        await manager.query(
+          `UPDATE recurrence_series
+              SET prototype = jsonb_set(prototype, '{placeIds}',
+                    COALESCE((SELECT jsonb_agg(p) FROM jsonb_array_elements(prototype->'placeIds') p
+                               WHERE p <> to_jsonb($1::text)), '[]'::jsonb))
+            WHERE entity_type = 'TASK' AND prototype->'placeIds' ? $1::text`,
+          [entityId],
+        )
+      }
       /*
        * Der Rest folgt den Fremdschlüsseln der Migration: Verknüpfungen
        * (Läden eines Artikels, Artikel einer Sendung) gehen per CASCADE mit;
@@ -302,7 +323,7 @@ export class TrashService {
     )
     if (clash.length > 0) {
       throw new ConflictException({
-        message: 'Es gibt schon einen Laden mit diesem Namen. Benenne ihn zuerst um.',
+        message: 'Es gibt schon einen Ort mit diesem Namen. Benenne ihn zuerst um.',
         code: 'SHOP_NAME_TAKEN',
       })
     }

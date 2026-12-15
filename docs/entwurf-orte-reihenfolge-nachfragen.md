@@ -21,6 +21,32 @@ Fast jedes Paket hier stiesse sonst auf Konflikte.
 > zurück (2.2 «alter Platz»); Umsortieren ändert `updated_at` nicht (sonst gälte ein verschobener
 > Serien-Nachfolger als bearbeitet). Orte (O1–O3), Vervollständigen (V1, V2), Diktat-Orte (D1) und
 > Aufräumen (A1) folgen.
+>
+> **Umsetzung O1–O3 (15.12.2026):** Gebaut sind Orte (Art, Adresse, Website, «Orte» in den
+> Einstellungen, «Online bestellen», «Ich bin bei …» nur vor Ort, Abholorte nur vor Ort, Warnung beim
+> Wechsel auf online), mögliche Orte an Aufgaben (`task_places`, «Kein Gang mehr», Zeile und Karte,
+> «Aufgaben hier», Filter `placeId`, Suche, Verlauf als Liste, Prototyp der Serie, Vorlagen) und der
+> Ort eines Termins (`events.place_id`, Kombi-Feld, «Als Ort speichern», Nachführen beim Umbenennen
+> auch in Prototypen, Datenübernahme, Vorlagen). Migrationen `1788640000000-Places`,
+> `1788650000000-TaskPlaces`, `1788660000000-EventPlace`. Abweichungen und Präzisierungen:
+> «Aufgaben hier» und `openTaskCount` zählen mögliche Orte und nur **ungeplante** Gänge (ohne
+> Zeitblock, Beginn und Frist) — geplante Gänge laufen über «Einkauf abschliessen» und die
+> Heute-Karte, sonst stünde der Wocheneinkauf der nächsten Woche schon heute unter «Aufgaben hier».
+> `onlineCards` (Heute) zeigt Online-Orte nur mit **bald gebrauchten** Artikeln (`isNeededSoon`, wie
+> «Kein Einkauf geplant»); solche Artikel erzeugen dafür keinen Hinweis «Kein Einkauf geplant». Ein
+> Gang zu einem Ort im Papierkorb wird gelöst, wenn man ihm Orte gibt (im DTO ist er ohnehin keiner).
+> Ein Termin, der nur `location` mit **demselben** Text schickt, behält seinen Ort. Regel-Aktionen
+> aus Vorlagen lassen Orte im Papierkorb still weg. Das Diktat (D1) ist unverändert; die Oberfläche
+> der Prüfliste sagt «Ort».
+>
+> **Nachbesserung nach Review (15.12.2026):** Die PrepMyMeal-Übernahme lässt einen Ort vor Ort, der
+> Abholort einer offenen Sendung ist (E11), und protokolliert die offenen Gänge zu den umgestellten
+> Orten (sie bleiben Gänge, haben als Online-Ort aber keine Heute-Karte). «Kein Gang mehr» fehlt
+> bei Abhol-Gängen (Sendungen daran), sonst hinge das Paket an einer Aufgabe, die kein Gang mehr
+> ist. Ein genau getippter Ortsname im Termin verknüpft den Ort beim Verlassen des Felds und beim
+> Speichern. Regel-Vorschläge (CREATE_EVENT) tragen `placeId` der Vorlage mit. «+ Neuer Ort» in
+> Besorgungen fragt die Art; die Abholort-Auswahl der Diktat-Prüfliste zeigt nur Vor-Ort-Orte.
+> Fehlermeldungen und Diktat-Texte sagen «Ort» statt «Laden» (der Diktat-Prompt bleibt für D1).
 
 Aufbau wie bei den anderen Entwürfen: Zuerst kommt, wie es sich für dich anfühlt. Danach folgen
 Entscheide und Begriffe. Das Technische steht gesammelt am Schluss, zuletzt die offenen Entscheide.

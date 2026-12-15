@@ -109,6 +109,7 @@ async function submit(): Promise<void> {
         <ShopSelect
           id="return-place"
           v-model="placeId"
+          store-only
           :shops="shops.data.value ?? []"
           none-label="Ort offen"
         />

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common'
 import {
   APP_TIMEZONE,
   computeProcurementHints,
+  isNeededSoon,
   isShipmentLate,
   itemState,
   shipmentDate,
@@ -13,6 +14,7 @@ import {
   type HintShipment,
   type HintTrip,
   type ItemShipmentLink,
+  type OnlineCardDto,
   type PlainDate,
   type ShipmentChipDto,
   type ShipmentDirection,
@@ -64,6 +66,19 @@ interface OpenItemRow {
 interface ItemLinkRow extends Omit<ItemShipmentLink, 'linkedAt'> {
   item_id: string
   linked_at: Date
+}
+
+/** Ein offener Artikel mit seinem Hauptort (für «Online bestellen»). */
+interface OpenItem extends HintItem {
+  mainShopId: string | null
+  mainShopKind: ShopKind | null
+}
+
+interface PlaceRow {
+  id: string
+  name: string
+  kind: ShopKind
+  website_url: string | null
 }
 
 interface TripRow {
@@ -160,8 +175,9 @@ export class ProcurementReadService {
       this.openShipments(db, scope.workspaceId, today),
       this.openItems(db, scope.workspaceId),
       this.trips(db, scope.workspaceId),
-      db.query<Array<{ id: string; name: string; kind: ShopKind }>>(
-        `SELECT id, name, kind FROM shops WHERE workspace_id = $1 AND deleted_at IS NULL`,
+      db.query<PlaceRow[]>(
+        `SELECT id, name, kind, website_url FROM shops
+          WHERE workspace_id = $1 AND deleted_at IS NULL`,
         [scope.workspaceId],
       ),
     ])
@@ -179,9 +195,29 @@ export class ProcurementReadService {
       .filter(({ tripDate }) => tripDate >= today)
       .map(({ trip, tripDate }) => ({ shopId: trip.shop_id, tripDate }))
 
+    /*
+     * Online gibt es keinen Einkauf zu planen: ein bald gebrauchter Artikel
+     * mit Online-Hauptort steht unter «Online bestellen», nicht als «Kein
+     * Einkauf geplant» (Entwurf Orte, 6.1).
+     */
+    const onlineItemIds = new Set(
+      items.filter((item) => item.mainShopKind === 'ONLINE').map((item) => item.id),
+    )
+    const hints = computeProcurementHints(
+      { shipments: hintShipments, items, trips: hintTrips },
+      today,
+    ).filter((hint) => !(hint.kind === 'NEEDED_UNPLANNED' && onlineItemIds.has(hint.itemId ?? '')))
+
     return {
-      shopCards: this.shopCards(shops, shipments, items, datedTrips, today),
-      hints: computeProcurementHints({ shipments: hintShipments, items, trips: hintTrips }, today),
+      shopCards: this.shopCards(
+        shops.filter((shop) => shop.kind === 'STORE'),
+        shipments,
+        items,
+        datedTrips,
+        today,
+      ),
+      onlineCards: onlineCards(shops, items, today),
+      hints,
       summary: summarizeProcurement({ shipments: hintShipments, items }, today),
     }
   }
@@ -262,7 +298,7 @@ export class ProcurementReadService {
   private async openItems(
     db: Pick<EntityManager, 'query'>,
     workspaceId: string,
-  ): Promise<HintItem[]> {
+  ): Promise<OpenItem[]> {
     const rows = await db.query<OpenItemRow[]>(
       `SELECT i.id, i.name, i.needed_by, i.acquired_at, i.listed_at
          FROM procurement_items i
@@ -286,8 +322,8 @@ export class ProcurementReadService {
           WHERE si.item_id = ANY($1::uuid[])`,
         [ids],
       ),
-      db.query<Array<{ item_id: string; shop_id: string; shop_name: string }>>(
-        `SELECT pis.item_id, pis.shop_id, sh.name AS shop_name
+      db.query<Array<{ item_id: string; shop_id: string; shop_name: string; shop_kind: ShopKind }>>(
+        `SELECT pis.item_id, pis.shop_id, sh.name AS shop_name, sh.kind AS shop_kind
            FROM procurement_item_shops pis
            JOIN shops sh ON sh.id = pis.shop_id AND sh.deleted_at IS NULL
           WHERE pis.item_id = ANY($1::uuid[])
@@ -317,6 +353,8 @@ export class ProcurementReadService {
         neededBy: row.needed_by as PlainDate | null,
         shopIds: itemShops.map((shop) => shop.shop_id),
         mainShopName: itemShops[0]?.shop_name ?? null,
+        mainShopId: itemShops[0]?.shop_id ?? null,
+        mainShopKind: itemShops[0]?.shop_kind ?? null,
       }
     })
   }
@@ -403,6 +441,33 @@ export class ProcurementReadService {
         a.shopName.localeCompare(b.shopName, 'de-CH'),
     )
   }
+}
+
+/**
+ * Online-Orte mit offenen Artikeln, von denen mindestens einer bald gebraucht
+ * wird (`isNeededSoon`) — nach
+ * Name. Gezählt wird nach Hauptort, wie die Gruppen der Einkaufsliste.
+ */
+function onlineCards(
+  shops: readonly PlaceRow[],
+  items: readonly OpenItem[],
+  today: PlainDate,
+): OnlineCardDto[] {
+  const cards: OnlineCardDto[] = []
+  for (const shop of shops) {
+    if (shop.kind !== 'ONLINE') continue
+    const open = items.filter((item) => item.state === 'OPEN' && item.mainShopId === shop.id)
+    const due = open.filter((item) => isNeededSoon(item.neededBy, today))
+    if (due.length === 0) continue
+    cards.push({
+      shopId: shop.id,
+      shopName: shop.name,
+      websiteUrl: shop.website_url,
+      openItems: open.length,
+      dueItems: due.length,
+    })
+  }
+  return cards.sort((a, b) => a.shopName.localeCompare(b.shopName, 'de-CH'))
 }
 
 function groupBy<T>(rows: readonly T[], key: (row: T) => string): Map<string, T[]> {

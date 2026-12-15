@@ -5,7 +5,7 @@ import type {
   TaskDto,
   TemplateDto,
 } from '@planner/shared'
-import { Package, ShoppingBasket, X } from 'lucide-vue-next'
+import { Package, ShoppingBasket, Store, X } from 'lucide-vue-next'
 import { computed, ref, useId, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
@@ -20,6 +20,7 @@ import { ApiError } from '@/api/client'
 import ChainingPanel from '@/components/automation/ChainingPanel.vue'
 import CommentsPanel from '@/components/CommentsPanel.vue'
 import FormField from '@/components/FormField.vue'
+import PlacePicker from '@/components/place/PlacePicker.vue'
 import TagPicker from '@/components/TagPicker.vue'
 import { TAGS_ENABLED } from '@/lib/features'
 import ReminderPicker from '@/components/notifications/ReminderPicker.vue'
@@ -38,6 +39,7 @@ import { useModalFocus } from '@/composables/useModalFocus'
 import { useViewportFit } from '@/composables/useViewportFit'
 import { openShipment } from '@/composables/useProcurementDialogs'
 import { taskDraftToForm, taskFormToDraft } from '@/lib/dictation-forms'
+import { rememberPlaces } from '@/lib/places'
 
 /**
  * Aufgaben anlegen und ändern.
@@ -64,7 +66,7 @@ const props = defineProps<{
    * Entwurfsmodus der Diktat-Prüfliste: Formular aus dem Entwurf, «In
    * Prüfliste übernehmen» statt Speichern, keine API-Aufrufe. Ausgeblendet
    * ist, was der Entwurf nicht trägt: Vorlagen, Status, «Spätestens
-   * beginnen», Erinnerung, Wiederholung, Laden, Löschen
+   * beginnen», Erinnerung, Wiederholung, Orte, Löschen
    * (`docs/spec-diktat.md`, 5.7).
    */
   dictationDraft?: DictationTaskDraft | null
@@ -110,8 +112,8 @@ const form = ref({
   tagIds: [] as string[],
   /** Höchstens ein Wert: eine Erinnerung vor der Deadline. */
   reminderOffsets: [] as number[],
-  /** Der Laden eines Einkaufs oder Gangs; leer heisst: kein Laden. */
-  shopId: '',
+  /** Die möglichen Orte (Entwurf Orte, 7.1); ein Gang hat stattdessen seinen Gang-Ort. */
+  placeIds: [] as string[],
 })
 const formError = ref('')
 const fieldErrors = ref<Record<string, string>>({})
@@ -121,14 +123,32 @@ const confirmDelete = ref(false)
 const afterCompletion = ref<AfterCompletionInputDto | null>(null)
 
 /**
- * Ob der Laden im Formular geändert wurde.
- *
- * `shopId` geht nur dann mit. Das DTO zeigt einen gelöschten Laden als
- * `null`; schickte der Dialog das Feld immer, löste jedes Speichern den Gang
- * endgültig von einem Laden im Papierkorb — und Wiederherstellen verbände ihn
- * nicht mehr.
+ * «Kein Gang mehr» (Entwurf Orte, 5.2): der Gang-Ort wird ein möglicher Ort,
+ * die Aufgabe ist kein Einkaufsgang mehr (Pakete hängen sich nicht mehr an).
+ * Erst beim Speichern. Den Gang-Ort setzt sonst nur das System; der Dialog
+ * schickt `shopId` nie von sich aus — ein Gang zu einem Ort im Papierkorb
+ * (im DTO `null`) bliebe so verbunden, und Wiederherstellen verbände ihn.
  */
-const shopTouched = ref(false)
+const tripEnded = ref(false)
+/** Ein Gang (mit Ort ausserhalb des Papierkorbs), solange er nicht gelöst wird. */
+const isTrip = computed(() => Boolean(props.task?.shopId) && !tripEnded.value)
+
+/**
+ * Ein Abhol-Gang (Sendungen hängen daran, die Deadline folgt ihrer Frist)
+ * lässt sich nicht lösen: Die Sendungen blieben an einer Aufgabe hängen, die
+ * kein Gang mehr ist, und das nächste bereite Paket legte einen zweiten Gang an.
+ */
+const canEndTrip = computed(
+  () =>
+    Boolean(props.task) && !props.task?.deadlineLocked && (props.task?.shipmentCount ?? 0) === 0,
+)
+
+function endTrip(): void {
+  const shopId = props.task?.shopId
+  if (!shopId || !canEndTrip.value) return
+  tripEnded.value = true
+  if (!form.value.placeIds.includes(shopId)) form.value.placeIds = [...form.value.placeIds, shopId]
+}
 
 /**
  * «Rhythmus beenden» bei einem eingeplanten Wocheneinkauf (`planSlot`).
@@ -139,9 +159,6 @@ const shopTouched = ref(false)
  * verfälschen. Deshalb gibt es hier nur: beenden, beim Speichern.
  */
 const rhythmEnded = ref(false)
-
-const shops = useShops()
-const shopOptions = computed(() => shops.data.value ?? [])
 
 /**
  * Die Sendungen an diesem Gang — für «Sendung öffnen» und die Paketzeile.
@@ -168,10 +185,23 @@ function showShipment(id: string): void {
  */
 const templateExtras = ref<Record<string, unknown>>({})
 
+const shops = useShops()
+
 function applyTemplate(template: TemplateDto): void {
-  const applied = applyTaskTemplate(form.value, template.items[0]?.payload ?? {})
+  const payload = template.items[0]?.payload ?? {}
+  const applied = applyTaskTemplate(form.value, payload)
   form.value = applied.form
   templateExtras.value = applied.extras
+  // Die Orte der Vorlage, soweit es sie (ausserhalb des Papierkorbs) noch gibt.
+  // Solange die Ortsliste lädt, gehen alle mit; einen Ort im Papierkorb lehnt
+  // dann der Server ab, statt dass die Orte still verloren gehen.
+  if (Array.isArray(payload.placeIds)) {
+    const loaded = shops.data.value
+    const alive = loaded ? new Set(loaded.map((shop) => shop.id)) : undefined
+    form.value.placeIds = (payload.placeIds as unknown[]).filter(
+      (id): id is string => typeof id === 'string' && (!alive || alive.has(id)),
+    )
+  }
 }
 
 const statusSet = useStatusSet()
@@ -218,10 +248,10 @@ watch(
         statusId: '',
         latestStartAt: '',
         reminderOffsets: [],
-        shopId: '',
+        placeIds: [],
         ...taskDraftToForm(draft),
       }
-      shopTouched.value = false
+      tripEnded.value = false
       rhythmEnded.value = false
       afterCompletion.value = null
       return
@@ -243,9 +273,9 @@ watch(
         task?.reminderOffsetMinutes !== null && task?.reminderOffsetMinutes !== undefined
           ? [task.reminderOffsetMinutes]
           : [],
-      shopId: task?.shopId ?? '',
+      placeIds: task ? task.places.map((place) => place.id) : [],
     }
-    shopTouched.value = false
+    tripEnded.value = false
     rhythmEnded.value = false
 
     // Kommt mit der Antwort mit — der Dialog muss nichts nachladen.
@@ -320,7 +350,12 @@ async function submit(): Promise<void> {
     reminderOffsetMinutes: form.value.latestEndAt ? (form.value.reminderOffsets[0] ?? null) : null,
   }
   if (form.value.statusId) body.statusId = form.value.statusId
-  if (shopTouched.value) body.shopId = form.value.shopId || null
+  if (tripEnded.value) {
+    body.shopId = null
+    body.placeIds = form.value.placeIds
+  } else if (!isTrip.value) {
+    body.placeIds = form.value.placeIds
+  }
   // Eine gesperrte Deadline gehört der Sendung. Mitgeschickt würde sie zwar
   // als gleich erkannt, aber jede Abweichung (etwa ein Tag, den die Sendung
   // inzwischen verschoben hat) gäbe einen 409.
@@ -339,6 +374,7 @@ async function submit(): Promise<void> {
     const saved = props.task
       ? await updateTask.mutateAsync({ id: props.task.id, body })
       : await createTask.mutateAsync(body)
+    if (body.placeIds) rememberPlaces(form.value.placeIds)
     emit('saved', saved)
     emit('close')
   } catch (error) {
@@ -422,6 +458,54 @@ async function submit(): Promise<void> {
 
         <!-- Keine Priorität: die eigene Reihenfolge in der Liste sagt, was wichtiger ist. -->
         <div v-if="!draftMode" class="grid gap-4 sm:grid-cols-2">
+          <!-- An ihrer Stelle die Orte (Entwurf Orte, 7.1). Ein Gang hat genau
+               seinen Gang-Ort; mögliche Orte erst nach «Kein Gang mehr». -->
+          <FormField
+            v-if="isTrip && task"
+            id="taskTrip"
+            label="Ort"
+            class="sm:col-span-2"
+            hint="Pakete zum Abholen hängen sich an diesen Gang."
+          >
+            <div class="flex flex-wrap items-center gap-2" data-testid="task-trip">
+              <span class="inline-flex items-center gap-1.5 text-sm">
+                <Store class="size-4 text-muted-foreground" aria-hidden="true" />
+                Gang zu {{ task.shopName }}
+              </span>
+              <RouterLink
+                :to="{ name: 'besorgen-laden', params: { shopId: task.shopId } }"
+                class="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm hover:bg-accent max-md:h-11"
+                @click="emit('close')"
+              >
+                <ShoppingBasket class="size-4" aria-hidden="true" />
+                Einkaufsliste öffnen
+              </RouterLink>
+              <Button
+                v-if="canEndTrip"
+                id="taskTrip-end"
+                type="button"
+                variant="ghost"
+                size="sm"
+                @click="endTrip"
+              >
+                Kein Gang mehr
+              </Button>
+            </div>
+          </FormField>
+          <FormField
+            v-else
+            id="taskPlaces"
+            label="Orte"
+            class="sm:col-span-2"
+            :error="fieldErrors.placeIds"
+            :hint="
+              tripEnded
+                ? 'Kein Gang mehr — beim Speichern. Ein Ort macht keinen Termin.'
+                : 'Wo sich das erledigen lässt; mehrere möglich. Ein Ort macht keinen Termin.'
+            "
+          >
+            <PlacePicker id="taskPlaces" v-model="form.placeIds" :known="task?.places ?? []" />
+          </FormField>
           <FormField id="status" label="Status">
             <select
               id="status"
@@ -571,32 +655,6 @@ async function submit(): Promise<void> {
           </div>
           <AfterCompletionEditor v-else-if="!draftMode" v-model="afterCompletion" />
         </fieldset>
-
-        <!-- Einkauf oder Gang: an welchem Laden. -->
-        <FormField v-if="!draftMode" id="taskShop" label="Laden">
-          <div class="flex flex-wrap gap-2">
-            <select
-              id="taskShop"
-              v-model="form.shopId"
-              class="h-10 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm"
-              @change="shopTouched = true"
-            >
-              <option value="">Kein Laden</option>
-              <option v-for="shop in shopOptions" :key="shop.id" :value="shop.id">
-                {{ shop.name }}
-              </option>
-            </select>
-            <RouterLink
-              v-if="task?.shopId"
-              :to="{ name: 'besorgen-laden', params: { shopId: task.shopId } }"
-              class="inline-flex h-10 items-center gap-2 rounded-md border px-3 text-sm hover:bg-accent"
-              @click="emit('close')"
-            >
-              <ShoppingBasket class="size-4" aria-hidden="true" />
-              Einkaufsliste öffnen
-            </RouterLink>
-          </div>
-        </FormField>
 
         <!-- Pakete, die mit diesem Gang abgeholt oder abgegeben werden. -->
         <div

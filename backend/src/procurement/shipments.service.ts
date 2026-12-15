@@ -1403,7 +1403,7 @@ export class ShipmentsService {
 
   private async shopName(db: Db, workspaceId: string, shopId: string): Promise<string> {
     const name = UUID_RE.test(shopId) ? await this.shopNameOrNull(db, workspaceId, shopId) : null
-    if (name === null) throw new NotFoundException('Diesen Laden gibt es nicht.')
+    if (name === null) throw new NotFoundException('Diesen Ort gibt es nicht.')
     return name
   }
 

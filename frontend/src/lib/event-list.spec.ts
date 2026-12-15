@@ -12,6 +12,8 @@ function termin(overrides: Partial<EventDto> & Pick<EventDto, 'id' | 'title'>): 
     color: null,
     descriptionMd: null,
     location: null,
+    placeId: null,
+    placeDeleted: false,
     startsAt: '2026-12-10T08:00:00.000Z',
     endsAt: '2026-12-10T09:00:00.000Z',
     isAllDay: false,

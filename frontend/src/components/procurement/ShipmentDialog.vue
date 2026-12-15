@@ -728,6 +728,7 @@ const subtitle = computed(() => {
             <ShopSelect
               id="shipment-place"
               v-model="draftForm.pickupShopId"
+              store-only
               :shops="shops.data.value ?? []"
               none-label="Ort offen"
               draft-mode
@@ -965,6 +966,7 @@ const subtitle = computed(() => {
               <ShopSelect
                 id="shipment-place"
                 v-model="form.pickupShopId"
+                store-only
                 :shops="shops.data.value ?? []"
                 none-label="Ort offen"
               />
@@ -993,6 +995,7 @@ const subtitle = computed(() => {
               <ShopSelect
                 id="shipment-dropoff"
                 v-model="form.pickupShopId"
+                store-only
                 :shops="shops.data.value ?? []"
                 none-label="Ort offen"
               />

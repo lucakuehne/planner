@@ -825,7 +825,7 @@ describe('Laden', () => {
     for (const shopId of [fremd, '00000000-0000-4000-8000-000000000000', 'kein-laden']) {
       const response = await luca.client.post('/tasks', { title: 'x', shopId })
       expect(response.status).toBe(404)
-      expect(response.body.message).toBe('Diesen Laden gibt es nicht.')
+      expect(response.body.message).toBe('Diesen Ort gibt es nicht.')
     }
     const task = await newTask(luca, { title: 'x' })
     expect((await luca.client.patch(`/tasks/${task.id}`, { shopId: fremd })).status).toBe(404)

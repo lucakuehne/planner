@@ -66,7 +66,12 @@ describe('Kalendertage', () => {
 })
 
 describe('Gruppen der Einkaufsliste', () => {
-  function item(id: string, main: string | null, name = main ?? ''): ProcurementItemDto {
+  function item(
+    id: string,
+    main: string | null,
+    name = main ?? '',
+    kind: 'STORE' | 'ONLINE' = 'STORE',
+  ): ProcurementItemDto {
     return {
       id,
       name: id,
@@ -82,7 +87,7 @@ describe('Gruppen der Einkaufsliste', () => {
             {
               shopId: main,
               shopName: name,
-              shopKind: 'STORE',
+              shopKind: kind,
               position: 0,
               priceRappen: null,
               url: null,
@@ -96,15 +101,24 @@ describe('Gruppen der Einkaufsliste', () => {
     }
   }
 
-  it('gruppiert nach Hauptladen, alphabetisch, Ohne Laden zuletzt', () => {
+  it('gruppiert nach Hauptort, alphabetisch, Ohne Ort zuletzt', () => {
     const groups = groupByMainShop([
       item('a', null),
       item('b', 'm', 'Migros'),
       item('c', 'c', 'Coop'),
       item('d', 'm', 'Migros'),
     ])
-    expect(groups.map((g) => g.name)).toEqual(['Coop', 'Migros', 'Ohne Laden'])
+    expect(groups.map((g) => g.name)).toEqual(['Coop', 'Migros', 'Ohne Ort'])
     expect(groups[1]!.items.map((i) => i.id)).toEqual(['b', 'd'])
     expect(groups[2]!.shopId).toBeNull()
+    expect(groups.map((g) => g.kind)).toEqual(['STORE', 'STORE', null])
+  })
+
+  it('kennt die Art des Hauptorts (fuer «Online bestellen»)', () => {
+    const groups = groupByMainShop([item('a', 'p', 'PrepMyMeal', 'ONLINE'), item('b', 'c', 'Coop')])
+    expect(groups.map((g) => [g.name, g.kind])).toEqual([
+      ['Coop', 'STORE'],
+      ['PrepMyMeal', 'ONLINE'],
+    ])
   })
 })

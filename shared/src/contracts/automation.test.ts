@@ -24,6 +24,12 @@ describe('eventPrefillToForm', () => {
     expect(eventPrefillToForm({ day: '2026-11-04' }, ZONE)).toEqual({ day: '2026-11-04' })
   })
 
+  it('trägt den Ort der Vorlage als Id mit (O3), nicht nur als Text', () => {
+    const placeId = '6f1c1d2e-3b4a-4c5d-8e9f-0a1b2c3d4e5f'
+    const parsed = eventPrefillSchema.parse({ location: 'Salon Meier', placeId })
+    expect(eventPrefillToForm(parsed, ZONE)).toEqual({ location: 'Salon Meier', placeId })
+  })
+
   it('füllt mit Beginn und Ende den Tag und beide Uhrzeiten', () => {
     const form = eventPrefillToForm(
       {

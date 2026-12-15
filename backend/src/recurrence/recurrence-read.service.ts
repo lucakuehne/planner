@@ -39,6 +39,11 @@ export interface SeriesRow {
   prototype: EventPrototype
   /** Die Vorlaufzeiten der Serie — sie gelten für jede gerechnete Instanz. */
   reminder_offsets: number[] | null
+  /**
+   * Zustand des Orts aus `prototype.placeId`: `null`, wenn es ihn (nicht mehr)
+   * gibt — dann bleibt `location` als freier Ort.
+   */
+  place_state: 'ALIVE' | 'DELETED' | null
   created_at: Date
   updated_at: Date
 }
@@ -57,7 +62,9 @@ export interface ExceptionRow {
 export const SERIES_SELECT = `
   s.*,
   (SELECT array_agg(r.offset_minutes ORDER BY r.offset_minutes) FROM reminders r
-    WHERE r.series_id = s.id) AS reminder_offsets
+    WHERE r.series_id = s.id) AS reminder_offsets,
+  (SELECT CASE WHEN sp.deleted_at IS NULL THEN 'ALIVE' ELSE 'DELETED' END
+     FROM shops sp WHERE sp.id::text = s.prototype->>'placeId') AS place_state
 `
 
 /** Die Tags eines Mandanten nach Id — Name und Farbe, für `firstTagColor`. */
@@ -311,6 +318,8 @@ export function virtualEventDto(
     title: proto.title,
     descriptionMd: proto.descriptionMd,
     location: proto.location,
+    placeId: series.place_state ? (proto.placeId ?? null) : null,
+    placeDeleted: series.place_state === 'DELETED',
 
     startsAt: occurrence.startsAt.toISOString(),
     endsAt: occurrence.endsAt.toISOString(),

@@ -24,6 +24,7 @@ import {
 import CapacityEditor from '@/components/CapacityEditor.vue'
 import FormField from '@/components/FormField.vue'
 import BriefingSettings from '@/components/notifications/BriefingSettings.vue'
+import PlacesEditor from '@/components/procurement/PlacesEditor.vue'
 import TemplateSettings from '@/components/template/TemplateSettings.vue'
 import Alert from '@/components/ui/Alert.vue'
 import Button from '@/components/ui/Button.vue'
@@ -124,7 +125,7 @@ const voiceText = computed(() => {
   return (
     'Mit dem Mikrofon-Knopf im Diktat-Feld erkennt Deepgram deine Sprache live. Ton und Text ' +
     'gehen direkt von deinem Gerät zu Deepgram, werden nicht gespeichert und nicht zum Training ' +
-    'benutzt; die Namen deiner Läden und Tags gehen als Stichwörter mit. Eine Aufnahme dauert ' +
+    'benutzt; die Namen deiner Orte und Tags gehen als Stichwörter mit. Eine Aufnahme dauert ' +
     `höchstens ${perRecording}, zusammen höchstens ${perDay} Minuten am Tag. Die ` +
     'Diktierfunktion deines Geräts geht weiterhin.'
   )
@@ -609,6 +610,21 @@ async function submitStatuses(): Promise<void> {
           </span>
         </div>
       </form>
+    </section>
+
+    <!-- ── Orte ─────────────────────────────────────────────────────────── -->
+    <section id="orte" class="scroll-mt-4 space-y-3">
+      <div>
+        <h2 class="text-lg font-medium">Orte</h2>
+        <p class="text-sm text-muted-foreground">
+          Wo du etwas besorgst oder erledigst: Läden, Waschstrasse, Post, aber auch Online-Shops.
+          Orte <strong>vor Ort</strong> erscheinen bei «Ich bin bei …»; Besorgungen bei
+          <strong>Online</strong>-Orten stehen unter «Online bestellen».
+        </p>
+      </div>
+      <Card class="p-3">
+        <PlacesEditor />
+      </Card>
     </section>
 
     <!-- ── Vorlagen ─────────────────────────────────────────────────────── -->

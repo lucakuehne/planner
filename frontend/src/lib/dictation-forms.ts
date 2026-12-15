@@ -388,7 +388,7 @@ export function itemFormToDraft(
     if (!ref) return
     const key = shopKey(ref)
     if (key !== null && seen.has(key)) {
-      errors[`shops.${index}.shopId`] = 'Dieser Laden steht schon in der Liste.'
+      errors[`shops.${index}.shopId`] = 'Dieser Ort steht schon in der Liste.'
       return
     }
     if (key !== null) seen.add(key)

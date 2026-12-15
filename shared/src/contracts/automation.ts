@@ -353,6 +353,12 @@ export const eventPrefillSchema = z
       .min(1)
       .max(14 * 24 * 60)
       .optional(),
+    /**
+     * Der verknüpfte Ort aus der Termin-Vorlage (Entwurf Orte, O3). Nicht in
+     * `eventWritableFields` — Regeln setzen ihn nicht selbst; er reist nur mit
+     * der Vorlage, damit ein umbenannter Ort nicht als alter Text ankommt.
+     */
+    placeId: z.string().uuid().optional(),
   })
 export type EventPrefill = z.infer<typeof eventPrefillSchema>
 
@@ -373,6 +379,8 @@ export interface EventFormPatch {
   tagIds?: string[]
   /** Kein eigenes Formularfeld — der Dialog schickt es beim Anlegen mit. */
   assigneeUserId?: string | null
+  /** Der verknüpfte Ort; der Dialog löst ihn nach Id auf (Name aus der Ortsliste). */
+  placeId?: string
   /** Nur ohne feste Zeiten: der Dialog rechnet das Ende ab seiner Beginnzeit. */
   durationMinutes?: number
 }
@@ -396,6 +404,7 @@ export function eventPrefillToForm(
 
   if (prefill.title !== undefined) form.title = prefill.title
   if (prefill.location) form.location = prefill.location
+  if (prefill.placeId) form.placeId = prefill.placeId
   if (prefill.descriptionMd) form.descriptionMd = prefill.descriptionMd
   if (prefill.status !== undefined) form.status = prefill.status
   if (prefill.blocksCapacity !== undefined) form.blocksCapacity = prefill.blocksCapacity
