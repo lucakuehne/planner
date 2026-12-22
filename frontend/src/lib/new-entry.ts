@@ -6,25 +6,39 @@ import type {
 } from '@planner/shared'
 
 /**
- * Erfassen: ein Ort für Diktat, Termin, Aufgabe, Besorgung und Sendung
- * (`docs/spec-erfassen.md`; Grundlage `docs/spec-plus-neu.md`).
+ * Erfassen: ein Ort für Diktat und die Formulare von Termin, Aufgabe,
+ * Besorgung und Sendung (`docs/spec-erfassen.md`; Grundlage
+ * `docs/spec-plus-neu.md`).
+ *
+ * Seit 22.12.2026 (`docs/spec-erfassen.md`, 20) steht **immer zuerst das
+ * Diktat**. Daneben ein unauffälliger zweiter Reiter «Manuell»: Er zeigt die
+ * Auswahl Termin · Aufgabe · Besorgung · Sendung und danach das gewählte
+ * Formular. Die zuletzt benutzte Art wird nicht mehr gemerkt.
  *
  * Hier steht nur die reine Logik, ohne Vue und DOM: welche Arten es gibt,
- * welche zuletzt benutzt wurde, wie die Pfeiltasten im Umschalter wandern,
- * was der jeweilige Dialog beim Öffnen mitbekommt, wie die Seite
- * `/erfassen` ihre Adresse liest und was beim Wechsel der Art mitwandert.
+ * wie die Pfeiltasten im Umschalter wandern, was der jeweilige Dialog beim
+ * Öffnen mitbekommt, wie die Seite `/erfassen` ihre Adresse liest und was
+ * beim Wechsel der Art mitwandert.
  */
 
-/** Die Formular-Arten (ein Dialog je Art). */
+/** Die Formular-Arten (ein Dialog je Art), in der Reihenfolge der Auswahl unter «Manuell». */
 export const NEW_ENTRY_KINDS = ['event', 'task', 'item', 'shipment'] as const
 export type NewEntryKind = (typeof NEW_ENTRY_KINDS)[number]
 
-/** Die Reiter in dieser Reihenfolge; Diktat zuerst. */
-export const ENTRY_KINDS = ['dictation', ...NEW_ENTRY_KINDS] as const
+/**
+ * Was «Neu erfassen» zeigen kann: das Diktat, die Auswahl unter «Manuell»
+ * (`manual`) oder ein Formular (auch unter «Manuell»).
+ */
+export const ENTRY_KINDS = ['dictation', 'manual', ...NEW_ENTRY_KINDS] as const
 export type EntryKind = (typeof ENTRY_KINDS)[number]
+
+/** Die zwei Reiter, Diktat zuerst. */
+export const ENTRY_TABS = ['dictation', 'manual'] as const
+export type EntryTab = (typeof ENTRY_TABS)[number]
 
 export const ENTRY_LABELS: Record<EntryKind, string> = {
   dictation: 'Diktat',
+  manual: 'Manuell',
   event: 'Termin',
   task: 'Aufgabe',
   item: 'Besorgung',
@@ -34,23 +48,19 @@ export const ENTRY_LABELS: Record<EntryKind, string> = {
 /** Die Werte von `?art=` auf der Seite `/erfassen`. */
 export const ENTRY_SLUGS: Record<EntryKind, string> = {
   dictation: 'diktat',
+  manual: 'manuell',
   event: 'termin',
   task: 'aufgabe',
   item: 'besorgung',
   shipment: 'sendung',
 }
 
-/** Die zuletzt genutzte Art, für alles Erfassen. */
-export const LAST_KIND_KEY = 'planner.neuErfassen.art'
-
 /**
- * Der alte Speicher der Schnellerfassung. Er wird nicht mehr gelesen und
- * beim Schreiben entfernt: zwei Erinnerungen an «zuletzt» widersprächen sich.
+ * Die Schlüssel, unter denen früher die zuletzt genutzte Art lag (und davor
+ * der Modus der Schnellerfassung). Gelesen wird keiner mehr; beim Einhängen
+ * der Shell werden beide entfernt (`forgetLastKind`).
  */
-export const LEGACY_QUICK_CAPTURE_KEY = 'planner.quickCapture.mode'
-
-/** Vorgabe, solange nichts (Gültiges) gemerkt ist. */
-export const DEFAULT_KIND: NewEntryKind = 'task'
+export const RETIRED_KIND_KEYS = ['planner.neuErfassen.art', 'planner.quickCapture.mode'] as const
 
 /** Was die Ansicht beim Öffnen mitgibt. */
 export interface NewEntryContext {
@@ -78,55 +88,48 @@ export function isEntryKind(value: unknown): value is EntryKind {
   return typeof value === 'string' && (ENTRY_KINDS as readonly string[]).includes(value)
 }
 
-/** Der gemerkte Wert oder `'task'`; fehlt der Speicher oder wirft er, ebenfalls `'task'`. */
-export function readLastKind(storage: Pick<Storage, 'getItem'> | null): EntryKind {
-  if (!storage) return DEFAULT_KIND
-  try {
-    const value = storage.getItem(LAST_KIND_KEY)
-    return isEntryKind(value) ? value : DEFAULT_KIND
-  } catch {
-    return DEFAULT_KIND
-  }
+export function isFormKind(value: unknown): value is NewEntryKind {
+  return typeof value === 'string' && (NEW_ENTRY_KINDS as readonly string[]).includes(value)
+}
+
+/** Der Reiter, unter dem eine Art steht: das Diktat oder «Manuell» (Auswahl und Formulare). */
+export function tabOf(kind: EntryKind): EntryTab {
+  return kind === 'dictation' ? 'dictation' : 'manual'
 }
 
 /**
- * Merkt die Art und entfernt den alten Schlüssel der Schnellerfassung;
- * wirft nie (privates Fenster, voller Speicher).
+ * Entfernt die Schlüssel der früheren «zuletzt genutzt»-Erinnerung; wirft
+ * nie (privates Fenster, gesperrter Speicher).
  */
-export function writeLastKind(
-  storage: (Pick<Storage, 'setItem'> & Partial<Pick<Storage, 'removeItem'>>) | null,
-  kind: EntryKind,
-): void {
-  if (!storage) return
-  try {
-    storage.setItem(LAST_KIND_KEY, kind)
-  } catch {
-    // bewusst still — Merken ist eine Annehmlichkeit, kein Muss
-  }
-  try {
-    storage.removeItem?.(LEGACY_QUICK_CAPTURE_KEY)
-  } catch {
-    // ebenso still
+export function forgetLastKind(storage: Partial<Pick<Storage, 'removeItem'>> | null): void {
+  if (!storage?.removeItem) return
+  for (const key of RETIRED_KIND_KEYS) {
+    try {
+      storage.removeItem(key)
+    } catch {
+      // bewusst still — Aufräumen ist eine Annehmlichkeit, kein Muss
+    }
   }
 }
 
-/** Die Id des Reiters `kind` zum Inhalt `panelId` (`aria-controls`/`aria-labelledby`). */
-export function entryTabId(panelId: string, kind: EntryKind): string {
-  return `${panelId}-reiter-${kind}`
+/** Die Id des Reiters `tab` zum Inhalt `panelId` (`aria-controls`/`aria-labelledby`). */
+export function entryTabId(panelId: string, tab: EntryTab): string {
+  return `${panelId}-reiter-${tab}`
 }
 
 /**
- * Der Reiter, auf den ein Tastendruck im Umschalter den Fokus bewegt,
- * umlaufend über die **sichtbaren** Arten; `null` für andere Tasten. Rechts
- * und unten vor, links und oben zurück, `Home` und `End` an die Enden
- * (Muster «Tabs»). Gewechselt wird erst mit Enter oder Leertaste. Steht der
- * Fokus auf keiner sichtbaren Art, beginnt die Bewegung am Anfang bzw. Ende.
+ * Das Ziel, auf das ein Tastendruck in einer Reihe von Knöpfen (Reiter oder
+ * Auswahl) den Fokus bewegt, umlaufend über die **sichtbaren**; `null` für
+ * andere Tasten. Rechts und unten vor, links und oben zurück, `Home` und
+ * `End` an die Enden (Muster «Tabs»). Gewechselt wird erst mit Enter oder
+ * Leertaste. Steht der Fokus auf keinem sichtbaren, beginnt die Bewegung
+ * am Anfang bzw. Ende.
  */
-export function kindForKey(
-  current: EntryKind,
+export function kindForKey<T extends string>(
+  current: T,
   key: string,
-  kinds: readonly EntryKind[],
-): EntryKind | null {
+  kinds: readonly T[],
+): T | null {
   const count = kinds.length
   if (count === 0) return null
   const index = kinds.indexOf(current)
@@ -146,9 +149,33 @@ export function kindForKey(
   }
 }
 
-/** Vorauswahl auflösen: Ist das Diktat nicht verfügbar, gilt Aufgabe. */
+/**
+ * Wie `kindForKey`, aber für ein Raster mit `columns` Spalten (die Auswahl
+ * unter «Manuell», zwei mal zwei): Pfeil hoch und runter bleiben in der
+ * Spalte und springen am Rand an ihr anderes Ende; links, rechts, Pos1 und
+ * Ende laufen der Reihe nach.
+ */
+export function gridKindForKey<T extends string>(
+  current: T,
+  key: string,
+  kinds: readonly T[],
+  columns: number,
+): T | null {
+  const count = kinds.length
+  const index = kinds.indexOf(current)
+  if (count === 0 || index < 0 || columns < 1 || (key !== 'ArrowDown' && key !== 'ArrowUp')) {
+    return kindForKey(current, key, kinds)
+  }
+  const column = index % columns
+  const inColumn = kinds.map((_, i) => i).filter((i) => i % columns === column)
+  const position = inColumn.indexOf(index)
+  const step = key === 'ArrowDown' ? 1 : -1
+  return kinds[inColumn[(position + step + inColumn.length) % inColumn.length]!]!
+}
+
+/** Vorauswahl auflösen: Ist das Diktat nicht verfügbar, gilt die Auswahl unter «Manuell». */
 export function availableKind(kind: EntryKind, dictationVisible: boolean): EntryKind {
-  return kind === 'dictation' && !dictationVisible ? 'task' : kind
+  return kind === 'dictation' && !dictationVisible ? 'manual' : kind
 }
 
 /** JJJJ-MM-TT und ein Tag, den es gibt. */
@@ -195,20 +222,21 @@ export function entryFromQuery(query: Record<string, unknown>): {
  * Soll beim Öffnen die Bildschirmtastatur aufgehen (Fokus-Stellvertreter)?
  * Bei Aufgabe, Besorgung und Sendung ja (der Stellvertreter hält die
  * Tastatur, `focusTarget` gibt sie an das Titelfeld weiter), beim Diktat nur
- * ohne Prüfliste (Textfeld), beim Termin nie (der Fokus geht nicht in ein
- * Feld).
+ * ohne Prüfliste (Textfeld), beim Termin und bei der Auswahl unter
+ * «Manuell» nie (der Fokus geht nicht in ein Feld).
  */
 export function wantsKeyboard(kind: EntryKind, dictationHasCards: boolean): boolean {
   if (kind === 'dictation') return !dictationHasCards
-  return kind !== 'event'
+  return kind !== 'event' && kind !== 'manual'
 }
 
 /**
  * Der Titel, der beim Verlassen einer Art gemerkt wird; `null` beim Diktat
- * (nichts merken: Diktat-Text und Titel vermischen sich nie).
+ * und bei der Auswahl (nichts merken: Diktat-Text und Titel vermischen sich
+ * nie, und die Auswahl hat keinen Titel).
  */
 export function textOnLeave(kind: EntryKind, state: { formTitle: string }): string | null {
-  if (kind === 'dictation') return null
+  if (!isFormKind(kind)) return null
   return state.formTitle
 }
 

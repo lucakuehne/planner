@@ -1,5 +1,11 @@
 # Spezifikation: Erfassen – ein Ort für Diktat und «+ Neu»
 
+> **Hinweis (22.12.2026, Abschnitt 20):** «Neu erfassen» beginnt **immer mit dem Diktat**. Die
+> Formulare stehen unter dem zweiten, unauffälligen Reiter **«Manuell»** (Auswahl Termin · Aufgabe ·
+> Besorgung · Sendung, dann das Formular, «‹ Andere Art» zurück). Die zuletzt genutzte Art wird nicht
+> mehr gemerkt; «+ Neu» wählt keine Art der Ansicht mehr vor. Wo die Abschnitte 3 bis 19 anderes
+> sagen, gilt Abschnitt 20.
+
 > **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, D1):** In der
 > Diktat-Prüfliste haben Aufgaben-Karten das Feld **«Orte»** (dieselbe Ortsauswahl wie das
 > Formular, dazu gelbe Marken für Orte, die erst das Übernehmen anlegt, und eine Auswahl bei
@@ -1193,3 +1199,51 @@ Auf einem echten iPhone (Nutzer, nicht im Desktop-Browser prüfbar):
    vorwählen? Heute gilt nur «zuletzt genutzt»; nicht gebaut.
 10. **Aufräumen später:** Slot `kopf` und Prop `heading` der vier Dialoge haben keine Aufrufer
     mehr.
+
+---
+
+## 20. Diktat zuerst, Formulare unter «Manuell» (22.12.2026)
+
+Wunsch: «Hauptsächlich soll im Planner die Dinge erfasst und bearbeitet werden mittels Diktieren
+oder Sprechen oder Schreiben.» Das Formular bleibt möglich, nur weniger prominent. Entscheide
+(Rückfrage): «Diktat + Manuell», keine gemerkte Art. Dieser Abschnitt geht den Abschnitten 3, 5
+und 9 vor, wo sie widersprechen.
+
+### 20.1 Aufbau
+
+- **Zwei Reiter:** **Diktat** (Vorgabe, immer zuerst) und **Manuell** (`NewEntryKindPicker`, jetzt
+  zwei kurze Reiter links statt fünf über die ganze Breite). Muster «Tabs» mit manueller
+  Aktivierung wie bisher; gesperrt während Speichern/Übernehmen.
+- **Manuell** zeigt zuerst die **Auswahl** Termin · Aufgabe · Besorgung · Sendung
+  (`components/entry/ManualKindChooser.vue`, zwei mal zwei Knöpfe mit Symbol und Kurztext,
+  Pfeiltasten wandern), dann das volle Formular der Art (eingebettet wie bisher, `EntryForm`).
+  Über dem Formular **«‹ Andere Art»** zurück zur Auswahl (Fokus auf den Knopf der verlassenen Art)
+  und der Name der Art; das Diktat bleibt oben als Reiter erreichbar. Der Titel wandert beim
+  Wechsel weiter mit (`textOnLeave`; Auswahl und Diktat merken nichts).
+- **Ohne Diktat** (nicht eingerichtet, kein Text, keine Karten): keine Reiter, gleich die Auswahl
+  (`availableKind('dictation', false) === 'manual'`). Lädt der Stand noch, bleibt der Reiter
+  «Diktat» stehen (`dictationTabVisible`, `lastMode` ist die gewünschte Art).
+- **Keine gemerkte Art:** `readLastKind`, `writeLastKind`, `rememberKind` und die Vorgabe
+  «zuletzt» sind entfernt. `configureNewEntry` räumt die alten Schlüssel `planner.neuErfassen.art`
+  und `planner.quickCapture.mode` aus `localStorage` (`forgetLastKind`).
+
+### 20.2 Einstiege
+
+| Einstieg                                                                                                           | öffnet                                                                           |
+| ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| «+ Neu» (Aktuell, Aufgaben, Termine, Kalender, Besorgen, Sendungen)                                                | Diktat; Kontext (Tag-Filter, Kalenderanker) geht an ein Formular unter «Manuell» |
+| runder Knopf (Handy)                                                                                               | Seite `/erfassen?art=diktat` mit dem Kontext der Ansicht                         |
+| Meldung «Prüfen», `useDictationSurface`                                                                            | Diktat (wie bisher)                                                              |
+| `openNewEntry('event' \| 'task' \| 'item' \| 'shipment', …)`                                                       | gleich das Formular, im Reiter «Manuell»                                         |
+| `openNewEntry('manual')`, `/erfassen?art=manuell`                                                                  | die Auswahl                                                                      |
+| Klick in einen Zeitslot des Kalenders, «Neuer Ort», «+ Neuer Ort …» im Ortsfeld, Artikel/Sendung aus der Prüfliste | unverändert die eigenen Dialoge, nicht «Neu erfassen»                            |
+
+`NewEntryButton` hat keine Prop `kind` mehr (nur `context`); `registerEntryDefaults` nimmt einen
+Getter für den Kontext. `?art=` kennt zusätzlich `manuell`; ohne gültige Art beginnt die Seite
+beim Diktat.
+
+### 20.3 Tests
+
+`lib/new-entry.spec.ts` (Reiter, `tabOf`, `isFormKind`, `forgetLastKind`, `availableKind` →
+Auswahl, `wantsKeyboard('manual')`, `?art=manuell`), `composables/useNewEntry.spec.ts` (Vorgabe
+Diktat, runder Knopf immer Diktat, alte Schlüssel weg).

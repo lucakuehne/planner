@@ -3,21 +3,22 @@ import {
   ENTRY_KINDS,
   ENTRY_LABELS,
   ENTRY_SLUGS,
-  LAST_KIND_KEY,
-  LEGACY_QUICK_CAPTURE_KEY,
+  ENTRY_TABS,
   NEW_ENTRY_KINDS,
+  RETIRED_KIND_KEYS,
   availableKind,
   dialogInputsFor,
   entryFromQuery,
   entryRouteQuery,
   entryTabId,
+  forgetLastKind,
   isEntryKind,
+  isFormKind,
+  gridKindForKey,
   kindForKey,
-  readLastKind,
+  tabOf,
   textOnLeave,
   wantsKeyboard,
-  writeLastKind,
-  type EntryKind,
 } from './new-entry'
 
 /** Ein Speicher im Arbeitsspeicher, wie `localStorage`. */
@@ -37,147 +38,146 @@ function memoryStorage(initial: Record<string, string> = {}) {
 
 /** Ein Speicher, der wie im privaten Fenster bei jedem Zugriff wirft. */
 const throwingStorage = {
-  getItem: (): string | null => {
-    throw new Error('SecurityError')
-  },
-  setItem: (): void => {
-    throw new Error('QuotaExceededError')
-  },
   removeItem: (): void => {
     throw new Error('SecurityError')
   },
 }
 
-describe('Arten', () => {
-  it('stehen in der Reihenfolge Diktat, Termin, Aufgabe, Besorgung, Sendung', () => {
-    expect(ENTRY_KINDS.map((kind) => ENTRY_LABELS[kind])).toEqual([
-      'Diktat',
-      'Termin',
-      'Aufgabe',
-      'Besorgung',
-      'Sendung',
-    ])
+describe('Arten und Reiter', () => {
+  it('haben zwei Reiter: Diktat zuerst, dann Manuell', () => {
+    expect(ENTRY_TABS.map((tab) => ENTRY_LABELS[tab])).toEqual(['Diktat', 'Manuell'])
+  })
+
+  it('zeigen unter «Manuell» Termin, Aufgabe, Besorgung, Sendung', () => {
     expect(NEW_ENTRY_KINDS.map((kind) => ENTRY_LABELS[kind])).toEqual([
       'Termin',
       'Aufgabe',
       'Besorgung',
       'Sendung',
     ])
+    expect(ENTRY_KINDS).toEqual(['dictation', 'manual', ...NEW_ENTRY_KINDS])
+  })
+
+  it('ordnen jede Art ihrem Reiter zu', () => {
+    expect(tabOf('dictation')).toBe('dictation')
+    expect(tabOf('manual')).toBe('manual')
+    for (const kind of NEW_ENTRY_KINDS) expect(tabOf(kind)).toBe('manual')
   })
 
   it('Reiter-Ids hängen am Inhalt', () => {
-    expect(entryTabId('p1', 'item')).toBe('p1-reiter-item')
+    expect(entryTabId('p1', 'manual')).toBe('p1-reiter-manual')
   })
 
   it('erkennt die Arten', () => {
     expect(isEntryKind('dictation')).toBe(true)
+    expect(isEntryKind('manual')).toBe(true)
     expect(isEntryKind('shipment')).toBe(true)
     expect(isEntryKind('Termin')).toBe(false)
     expect(isEntryKind(null)).toBe(false)
     expect(isEntryKind(3)).toBe(false)
   })
 
+  it('erkennt die Formular-Arten', () => {
+    for (const kind of NEW_ENTRY_KINDS) expect(isFormKind(kind)).toBe(true)
+    expect(isFormKind('dictation')).toBe(false)
+    expect(isFormKind('manual')).toBe(false)
+    expect(isFormKind(undefined)).toBe(false)
+  })
+
   it('hat für jede Art eine eigene Adresse', () => {
     const slugs = ENTRY_KINDS.map((kind) => ENTRY_SLUGS[kind])
     expect(new Set(slugs).size).toBe(ENTRY_KINDS.length)
+    expect(ENTRY_SLUGS.manual).toBe('manuell')
   })
 })
 
-describe('readLastKind', () => {
-  it('liest einen gültigen Wert, auch das Diktat', () => {
-    expect(readLastKind(memoryStorage({ [LAST_KIND_KEY]: 'item' }))).toBe('item')
-    expect(readLastKind(memoryStorage({ [LAST_KIND_KEY]: 'dictation' }))).toBe('dictation')
-  })
-
-  it('nimmt Aufgabe, wenn nichts gemerkt ist', () => {
-    expect(readLastKind(memoryStorage())).toBe('task')
-  })
-
-  it('nimmt Aufgabe bei einem ungültigen Wert', () => {
-    expect(readLastKind(memoryStorage({ [LAST_KIND_KEY]: 'kuchen' }))).toBe('task')
-  })
-
-  it('liest den alten Speicher der Schnellerfassung nicht', () => {
-    expect(readLastKind(memoryStorage({ [LEGACY_QUICK_CAPTURE_KEY]: 'item' }))).toBe('task')
-  })
-
-  it('nimmt Aufgabe, wenn der Speicher wirft oder fehlt', () => {
-    expect(readLastKind(throwingStorage)).toBe('task')
-    expect(readLastKind(null)).toBe('task')
-  })
-})
-
-describe('writeLastKind', () => {
-  it('schreibt unter dem eigenen Schlüssel', () => {
-    const storage = memoryStorage()
-    writeLastKind(storage, 'shipment')
-    expect(storage.data.get(LAST_KIND_KEY)).toBe('shipment')
-    expect(readLastKind(storage)).toBe('shipment')
-  })
-
-  it('entfernt den alten Schlüssel der Schnellerfassung', () => {
-    const storage = memoryStorage({ [LEGACY_QUICK_CAPTURE_KEY]: 'dictation' })
-    writeLastKind(storage, 'dictation')
-    expect(storage.data.has(LEGACY_QUICK_CAPTURE_KEY)).toBe(false)
-    expect(storage.data.get(LAST_KIND_KEY)).toBe('dictation')
+describe('forgetLastKind', () => {
+  it('entfernt die frühere Erinnerung und den Schlüssel der Schnellerfassung', () => {
+    const storage = memoryStorage({
+      'planner.neuErfassen.art': 'shipment',
+      'planner.quickCapture.mode': 'item',
+      andere: 'bleibt',
+    })
+    forgetLastKind(storage)
+    for (const key of RETIRED_KIND_KEYS) expect(storage.data.has(key)).toBe(false)
+    expect(storage.data.get('andere')).toBe('bleibt')
   })
 
   it('wirft nie, auch nicht ohne Speicher oder ohne `removeItem`', () => {
-    expect(() => writeLastKind(throwingStorage, 'event')).not.toThrow()
-    expect(() => writeLastKind(null, 'event')).not.toThrow()
-    expect(() => writeLastKind({ setItem: () => undefined }, 'event')).not.toThrow()
+    expect(() => forgetLastKind(throwingStorage)).not.toThrow()
+    expect(() => forgetLastKind(null)).not.toThrow()
+    expect(() => forgetLastKind({})).not.toThrow()
   })
 })
 
 describe('kindForKey', () => {
-  const five = ENTRY_KINDS
-  const four: readonly EntryKind[] = ENTRY_KINDS.filter((kind) => kind !== 'dictation')
+  const kinds = NEW_ENTRY_KINDS
 
   it('geht mit rechts und unten vor', () => {
-    expect(kindForKey('event', 'ArrowRight', five)).toBe('task')
-    expect(kindForKey('task', 'ArrowDown', five)).toBe('item')
-    expect(kindForKey('dictation', 'ArrowRight', five)).toBe('event')
+    expect(kindForKey('event', 'ArrowRight', kinds)).toBe('task')
+    expect(kindForKey('task', 'ArrowDown', kinds)).toBe('item')
+    expect(kindForKey('dictation', 'ArrowRight', ENTRY_TABS)).toBe('manual')
   })
 
   it('geht mit links und oben zurück', () => {
-    expect(kindForKey('item', 'ArrowLeft', five)).toBe('task')
-    expect(kindForKey('event', 'ArrowUp', five)).toBe('dictation')
+    expect(kindForKey('item', 'ArrowLeft', kinds)).toBe('task')
+    expect(kindForKey('manual', 'ArrowUp', ENTRY_TABS)).toBe('dictation')
   })
 
   it('läuft an beiden Enden um', () => {
-    expect(kindForKey('shipment', 'ArrowRight', five)).toBe('dictation')
-    expect(kindForKey('dictation', 'ArrowLeft', five)).toBe('shipment')
-    expect(kindForKey('shipment', 'ArrowRight', four)).toBe('event')
-    expect(kindForKey('event', 'ArrowLeft', four)).toBe('shipment')
+    expect(kindForKey('shipment', 'ArrowRight', kinds)).toBe('event')
+    expect(kindForKey('event', 'ArrowLeft', kinds)).toBe('shipment')
+    expect(kindForKey('manual', 'ArrowRight', ENTRY_TABS)).toBe('dictation')
   })
 
   it('springt mit Home und End an die Enden', () => {
-    expect(kindForKey('item', 'Home', five)).toBe('dictation')
-    expect(kindForKey('item', 'Home', four)).toBe('event')
-    expect(kindForKey('task', 'End', five)).toBe('shipment')
+    expect(kindForKey('item', 'Home', kinds)).toBe('event')
+    expect(kindForKey('task', 'End', kinds)).toBe('shipment')
   })
 
-  it('überspringt ein verborgenes Diktat', () => {
-    expect(kindForKey('event', 'ArrowLeft', four)).toBe('shipment')
-    expect(kindForKey('dictation', 'ArrowRight', four)).toBe('event')
+  it('beginnt ausserhalb der sichtbaren am Anfang bzw. Ende', () => {
+    expect(kindForKey('dictation', 'ArrowRight', ['manual'] as const)).toBe('manual')
+    expect(kindForKey('dictation', 'ArrowLeft', ['manual'] as const)).toBe('manual')
   })
 
   it('kennt andere Tasten nicht', () => {
-    expect(kindForKey('task', 'Enter', five)).toBeNull()
-    expect(kindForKey('task', ' ', five)).toBeNull()
-    expect(kindForKey('task', 'Tab', four)).toBeNull()
+    expect(kindForKey('task', 'Enter', kinds)).toBeNull()
+    expect(kindForKey('task', ' ', kinds)).toBeNull()
+    expect(kindForKey('task', 'Tab', kinds)).toBeNull()
     expect(kindForKey('task', 'ArrowRight', [])).toBeNull()
   })
 })
 
+describe('gridKindForKey', () => {
+  const kinds = NEW_ENTRY_KINDS
+
+  it('bleibt mit hoch und runter in der Spalte', () => {
+    expect(gridKindForKey('event', 'ArrowDown', kinds, 2)).toBe('item')
+    expect(gridKindForKey('item', 'ArrowUp', kinds, 2)).toBe('event')
+    expect(gridKindForKey('task', 'ArrowDown', kinds, 2)).toBe('shipment')
+  })
+
+  it('springt am Rand ans andere Ende der Spalte', () => {
+    expect(gridKindForKey('item', 'ArrowDown', kinds, 2)).toBe('event')
+    expect(gridKindForKey('task', 'ArrowUp', kinds, 2)).toBe('shipment')
+  })
+
+  it('läuft mit links, rechts, Home und End der Reihe nach', () => {
+    expect(gridKindForKey('task', 'ArrowRight', kinds, 2)).toBe('item')
+    expect(gridKindForKey('item', 'ArrowLeft', kinds, 2)).toBe('task')
+    expect(gridKindForKey('item', 'Home', kinds, 2)).toBe('event')
+    expect(gridKindForKey('task', 'Enter', kinds, 2)).toBeNull()
+  })
+})
+
 describe('availableKind', () => {
-  it('fällt ohne Diktat auf Aufgabe zurück', () => {
-    expect(availableKind('dictation', false)).toBe('task')
+  it('fällt ohne Diktat auf die Auswahl unter «Manuell» zurück', () => {
+    expect(availableKind('dictation', false)).toBe('manual')
     expect(availableKind('dictation', true)).toBe('dictation')
   })
 
-  it('lässt die übrigen Arten stehen', () => {
-    for (const kind of NEW_ENTRY_KINDS) {
+  it('lässt die Auswahl und die Formulare stehen', () => {
+    for (const kind of ['manual', ...NEW_ENTRY_KINDS] as const) {
       expect(availableKind(kind, false)).toBe(kind)
       expect(availableKind(kind, true)).toBe(kind)
     }
@@ -199,6 +199,8 @@ describe('entryRouteQuery und entryFromQuery', () => {
       tag: 't',
       datum: '2026-12-09',
     })
+    expect(entryRouteQuery('manual', {})).toEqual({ art: 'manuell' })
+    expect(entryFromQuery({ art: 'manuell' }).kind).toBe('manual')
   })
 
   it('lassen leere Werte weg', () => {
@@ -242,17 +244,20 @@ describe('wantsKeyboard', () => {
     expect(wantsKeyboard('dictation', true)).toBe(false)
   })
 
-  it('beim Termin nie', () => {
+  it('beim Termin und bei der Auswahl unter «Manuell» nie', () => {
     expect(wantsKeyboard('event', false)).toBe(false)
     expect(wantsKeyboard('event', true)).toBe(false)
+    expect(wantsKeyboard('manual', false)).toBe(false)
+    expect(wantsKeyboard('manual', true)).toBe(false)
   })
 })
 
 describe('textOnLeave', () => {
   const state = { formTitle: 'Milch' }
 
-  it('merkt beim Diktat nichts', () => {
+  it('merkt beim Diktat und in der Auswahl nichts', () => {
     expect(textOnLeave('dictation', state)).toBeNull()
+    expect(textOnLeave('manual', state)).toBeNull()
   })
 
   it('nimmt bei jeder Formular-Art den Titel des Formulars', () => {

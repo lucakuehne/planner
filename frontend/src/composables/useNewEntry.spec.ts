@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { LAST_KIND_KEY } from '@/lib/new-entry'
+import { RETIRED_KIND_KEYS } from '@/lib/new-entry'
 
 /**
- * Der Zustand von «Neu erfassen» (`docs/spec-erfassen.md`, 5.3).
+ * Der Zustand von «Neu erfassen» (`docs/spec-erfassen.md`, 5.3 und 20).
  *
  * Modulweit; jeder Test lädt das Modul frisch, damit Zähler und Zustand leer
  * sind. Ohne `window` (Node) gibt es keinen Speicher und kein breites
@@ -42,7 +42,14 @@ afterEach(() => {
 })
 
 describe('openNewEntry, breit (Fenster)', () => {
-  it('öffnet mit der gewünschten Art und einer Kopie des Kontexts, ohne Navigation', async () => {
+  it('öffnet ohne Angabe mit dem Diktat', async () => {
+    stubWindow({ wide: true })
+    const { useNewEntry, openNewEntry } = await load()
+    openNewEntry()
+    expect(useNewEntry().request.value).toMatchObject({ id: 1, kind: 'dictation', context: {} })
+  })
+
+  it('öffnet ein gezieltes Formular mit einer Kopie des Kontexts, ohne Navigation', async () => {
     stubWindow({ wide: true })
     const { useNewEntry, openNewEntry, configureNewEntry } = await load()
     const navigate = vi.fn()
@@ -59,8 +66,8 @@ describe('openNewEntry, breit (Fenster)', () => {
     stubWindow({ wide: true })
     const { useNewEntry, openNewEntry } = await load()
     openNewEntry('task')
-    openNewEntry('dictation')
-    expect(useNewEntry().request.value).toMatchObject({ id: 2, kind: 'dictation' })
+    openNewEntry('manual')
+    expect(useNewEntry().request.value).toMatchObject({ id: 2, kind: 'manual' })
   })
 
   it('schliesst: der Zustand ist danach leer', async () => {
@@ -69,16 +76,6 @@ describe('openNewEntry, breit (Fenster)', () => {
     openNewEntry('item')
     closeNewEntry()
     expect(useNewEntry().request.value).toBeNull()
-  })
-
-  it('«zuletzt» nimmt die gemerkte Art (auch Diktat), `rememberKind` schreibt sie', async () => {
-    const storage = memoryStorage({ [LAST_KIND_KEY]: 'dictation' })
-    stubWindow({ wide: true, storage })
-    const { useNewEntry, openNewEntry, rememberKind } = await load()
-    openNewEntry('zuletzt')
-    expect(useNewEntry().request.value?.kind).toBe('dictation')
-    rememberKind('event')
-    expect(storage.getItem(LAST_KIND_KEY)).toBe('event')
   })
 })
 
@@ -96,13 +93,13 @@ describe('openNewEntry, schmal (Seite)', () => {
     expect(useNewEntry().request.value).toBeNull()
   })
 
-  it('«zuletzt» löst die gemerkte Art vor der Navigation auf', async () => {
-    stubWindow({ wide: false, storage: memoryStorage({ [LAST_KIND_KEY]: 'shipment' }) })
+  it('ohne Angabe auf das Diktat', async () => {
+    stubWindow({ wide: false })
     const { openNewEntry, configureNewEntry } = await load()
     const navigate = vi.fn()
     configureNewEntry({ navigate, dictationHasCards: () => false })
-    openNewEntry('zuletzt')
-    expect(navigate).toHaveBeenCalledWith({ name: 'erfassen', query: { art: 'sendung' } })
+    openNewEntry()
+    expect(navigate).toHaveBeenCalledWith({ name: 'erfassen', query: { art: 'diktat' } })
   })
 
   it('ohne Umgebung geschieht nichts, und nichts stürzt ab', async () => {
@@ -123,46 +120,62 @@ describe('openNewEntry, schmal (Seite)', () => {
   })
 })
 
-describe('Vorgabe für den runden Knopf', () => {
-  it('liest den Getter erst beim Tipp', async () => {
+describe('Runder Knopf', () => {
+  it('öffnet immer das Diktat und liest den Kontext erst beim Tipp', async () => {
     stubWindow({ wide: false })
     const { openFromDefaults, registerEntryDefaults, configureNewEntry } = await load()
     const navigate = vi.fn()
     configureNewEntry({ navigate, dictationHasCards: () => false })
     let day = '2026-12-10'
-    registerEntryDefaults(() => ({ kind: 'event', context: { day } }))
+    registerEntryDefaults(() => ({ day }))
     day = '2026-12-17'
     openFromDefaults()
     expect(navigate).toHaveBeenCalledWith({
       name: 'erfassen',
-      query: { art: 'termin', datum: '2026-12-17' },
+      query: { art: 'diktat', datum: '2026-12-17' },
     })
   })
 
-  it('ohne Anmeldung «zuletzt» und kein Kontext', async () => {
-    stubWindow({ wide: false, storage: memoryStorage({ [LAST_KIND_KEY]: 'item' }) })
+  it('ohne Anmeldung das Diktat ohne Kontext', async () => {
+    stubWindow({ wide: false })
     const { openFromDefaults, configureNewEntry } = await load()
     const navigate = vi.fn()
     configureNewEntry({ navigate, dictationHasCards: () => false })
     openFromDefaults()
-    expect(navigate).toHaveBeenCalledWith({ name: 'erfassen', query: { art: 'besorgung' } })
+    expect(navigate).toHaveBeenCalledWith({ name: 'erfassen', query: { art: 'diktat' } })
   })
 
   it('meldet nur die eigene Anmeldung ab', async () => {
     stubWindow({ wide: true })
     const { openFromDefaults, registerEntryDefaults, useNewEntry } = await load()
-    const unregisterOld = registerEntryDefaults(() => ({ kind: 'task', context: {} }))
-    registerEntryDefaults(() => ({ kind: 'shipment', context: {} }))
+    const unregisterOld = registerEntryDefaults(() => ({ tagId: 'alt' }))
+    registerEntryDefaults(() => ({ tagId: 'neu' }))
     unregisterOld()
     openFromDefaults()
-    expect(useNewEntry().request.value?.kind).toBe('shipment')
+    expect(useNewEntry().request.value).toMatchObject({
+      kind: 'dictation',
+      context: { tagId: 'neu' },
+    })
   })
 })
 
-describe('Speicher', () => {
-  it('«zuletzt» ohne window heisst Aufgabe (Fenster wird nicht geöffnet)', async () => {
+describe('Keine Erinnerung an die zuletzt genutzte Art', () => {
+  it('eine früher gemerkte Art ändert nichts, und das Einrichten räumt sie weg', async () => {
+    const storage = memoryStorage({
+      'planner.neuErfassen.art': 'shipment',
+      'planner.quickCapture.mode': 'item',
+    })
+    stubWindow({ wide: true, storage })
+    const { useNewEntry, openNewEntry, configureNewEntry } = await load()
+    configureNewEntry({ navigate: vi.fn(), dictationHasCards: () => false })
+    for (const key of RETIRED_KIND_KEYS) expect(storage.getItem(key)).toBeNull()
+    openNewEntry()
+    expect(useNewEntry().request.value?.kind).toBe('dictation')
+  })
+
+  it('ohne window wird kein Fenster geöffnet, und nichts stürzt ab', async () => {
     const { useNewEntry, openNewEntry } = await load()
-    openNewEntry('zuletzt')
+    expect(() => openNewEntry()).not.toThrow()
     expect(useNewEntry().request.value).toBeNull()
   })
 
@@ -176,9 +189,11 @@ describe('Speicher', () => {
       },
     })
     vi.stubGlobal('window', throwing)
-    const { useNewEntry, openNewEntry, rememberKind } = await load()
-    expect(() => rememberKind('item')).not.toThrow()
-    openNewEntry('zuletzt')
-    expect(useNewEntry().request.value?.kind).toBe('task')
+    const { useNewEntry, openNewEntry, configureNewEntry } = await load()
+    expect(() =>
+      configureNewEntry({ navigate: vi.fn(), dictationHasCards: () => false }),
+    ).not.toThrow()
+    openNewEntry()
+    expect(useNewEntry().request.value?.kind).toBe('dictation')
   })
 })

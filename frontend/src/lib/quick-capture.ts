@@ -63,7 +63,7 @@ export function isSubmitKey(
  * - ein gespeicherter Text, auch ohne Karten: Er soll auch ohne Empfang oder
  *   ohne Schlüssel erreichbar bleiben («Dein Text bleibt gespeichert»);
  * - der Stand lädt noch oder ist ohne Empfang gescheitert, und zuletzt war
- *   der Reiter «Diktat» gewählt: dann nicht auf «Aufgabe» springen.
+ *   der Reiter «Diktat» gewählt: dann nicht auf «Manuell» springen.
  */
 export function dictationTabVisible(input: {
   enabled: boolean | undefined

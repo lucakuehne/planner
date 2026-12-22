@@ -113,7 +113,8 @@ export async function refreshPendingTicks(): Promise<QueuedTick[]> {
 /**
  * Der Zustand, den ein Artikel nach dem Haken zeigt — bis der Server
  * antwortet. Eine laufende Rücksendung bleibt «zurück» (der Server sieht das
- * genauso); beim Zurücknehmen zählen offene Pakete wie in `itemState`.
+ * genauso); beim Zurücknehmen zählen offene Pakete wie in `itemState`, danach
+ * eine Bestellung (`orderedAt` liefert der Server nur, solange sie zählt).
  */
 function stateAfterTick(item: ProcurementItemDto, acquired: boolean): ItemState {
   if (item.state === 'RETURNING') return 'RETURNING'
@@ -121,6 +122,7 @@ function stateAfterTick(item: ProcurementItemDto, acquired: boolean): ItemState 
   const open = item.shipments.filter((s) => s.direction === 'IN' && s.state !== 'DONE')
   if (open.some((s) => s.state === 'READY')) return 'READY'
   if (open.length > 0) return 'ON_THE_WAY'
+  if (item.orderedAt !== null) return 'ORDERED'
   return 'OPEN'
 }
 

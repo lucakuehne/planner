@@ -4,41 +4,41 @@ import { onBeforeUnmount, onMounted } from 'vue'
 import Button from '@/components/ui/Button.vue'
 import { injectDictation } from '@/composables/useDictation'
 import { openNewEntry, registerEntryDefaults } from '@/composables/useNewEntry'
-import type { EntryKind, NewEntryContext } from '@/lib/new-entry'
+import type { NewEntryContext } from '@/lib/new-entry'
 
 /**
- * Der Knopf «+ Neu» in den Kopfzeilen (`docs/spec-erfassen.md`, 3.1 und
- * 5.4).
+ * Der Knopf «+ Neu» in den Kopfzeilen (`docs/spec-erfassen.md`, 3.1, 5.4
+ * und 20).
  *
- * Öffnet das Fenster «Neu erfassen» mit der Art, die zur Ansicht passt, und
- * dem, was die Ansicht mitgibt (Tag-Filter, Anker-Tag des Kalenders). Der
- * Kontext wird beim Klick gelesen, nicht beim Einhängen: wer im Kalender
- * weiterblättert, bekommt den neuen Anker. Liegt eine Prüfliste bereit,
- * trägt der Knopf einen Punkt.
+ * Öffnet das Fenster «Neu erfassen» **immer mit dem Diktat**; die Formulare
+ * stehen dort unter «Manuell». Die Ansicht gibt nur ihren Kontext mit
+ * (Tag-Filter, Anker-Tag des Kalenders), den ein Formular unter «Manuell»
+ * übernimmt. Der Kontext wird beim Klick gelesen, nicht beim Einhängen: wer
+ * im Kalender weiterblättert, bekommt den neuen Anker. Liegt eine Prüfliste
+ * bereit, trägt der Knopf einen Punkt.
  *
  * Auf dem Handy (unter `md`) ausgeblendet: Dort führt der runde Knopf auf
  * die Seite `/erfassen`. Eingehängt bleibt der Knopf trotzdem, denn er
- * meldet die Vorgabe seiner Ansicht für den runden Knopf an.
+ * meldet den Kontext seiner Ansicht für den runden Knopf an.
  */
 const props = defineProps<{
-  kind: EntryKind | 'zuletzt'
   context?: NewEntryContext
 }>()
 
 const dictation = injectDictation()
 
-function defaults() {
-  return { kind: props.kind, context: props.context ?? {} }
+function currentContext(): NewEntryContext {
+  return props.context ?? {}
 }
 
 let unregister: (() => void) | null = null
 onMounted(() => {
-  unregister = registerEntryDefaults(defaults)
+  unregister = registerEntryDefaults(currentContext)
 })
 onBeforeUnmount(() => unregister?.())
 
 function open(): void {
-  openNewEntry(props.kind, props.context ?? {})
+  openNewEntry('dictation', currentContext())
 }
 </script>
 

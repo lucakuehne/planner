@@ -6,9 +6,10 @@ import { openFromDefaults } from '@/composables/useNewEntry'
 /**
  * Der runde Knopf unten rechts auf dem Handy (unter `md`;
  * `docs/spec-erfassen.md`, 3.2 und 12): führt auf die Seite «Neu erfassen».
- * Art und Kontext kommen aus der Vorgabe der Ansicht (`NewEntryButton`
- * meldet sie an), sonst die zuletzt genutzte Art. Der Tipp öffnet synchron,
- * damit der Fokus-Stellvertreter die Tastatur auf iOS öffnen kann.
+ * Sie beginnt immer mit dem Diktat (die Formulare stehen unter «Manuell»);
+ * den Kontext (Tag-Filter, Kalenderanker) meldet die Ansicht an
+ * (`NewEntryButton`). Der Tipp öffnet synchron, damit der
+ * Fokus-Stellvertreter die Tastatur auf iOS öffnen kann.
  *
  * Liegt eine Prüfliste bereit, trägt er einen Punkt. Die `AppShell` zeigt
  * ihn nicht im Ladenmodus (dort liegt unten die feste Leiste mit «Einkauf

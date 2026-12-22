@@ -1,5 +1,7 @@
 import type {
   AcquireItemRequest,
+  OrderItemsRequest,
+  OrderItemsResultDto,
   CreateProcurementItemRequest,
   CreateReturnRequest,
   CreateShipmentRequest,
@@ -1495,6 +1497,21 @@ export async function postItemAcquire(
       ...(signal ? { signal } : {}),
     }),
   )
+}
+
+/**
+ * «Bestellt bei …» ohne Sendung bzw. «Wieder offen» (seit 22.12.2026), für
+ * mehrere Artikel in einem Aufruf. Online, ohne Warteschlange. Die Antwort
+ * nennt in `changedItemIds`, was sich wirklich geändert hat — darauf zielt
+ * das Rückgängig. Entwertet danach in jedem Fall.
+ */
+export function useOrderItems() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: OrderItemsRequest): Promise<OrderItemsResultDto> =>
+      unwrap(await api.POST('/api/v1/procurement/items/order', { body })),
+    onSettled: () => invalidateProcurement(queryClient),
+  })
 }
 
 export function useShipments(

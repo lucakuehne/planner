@@ -108,6 +108,8 @@ describe('missingItemFields', () => {
     expect(missingItemFields({ ...base, hasPlace: true })).toEqual([])
     expect(missingItemFields({ ...base, state: 'ON_THE_WAY' })).toEqual([])
     expect(missingItemFields({ ...base, state: 'ACQUIRED' })).toEqual([])
+    // Bestellt: nichts mehr zu kaufen, also auch kein Ort zu fragen.
+    expect(missingItemFields({ ...base, state: 'ORDERED' })).toEqual([])
     expect(missingItemFields({ ...base, notNeeded: ['PLACE'] })).toEqual([])
   })
 })

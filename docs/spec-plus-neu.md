@@ -1,5 +1,10 @@
 # Spezifikation: «+ Neu» – ein Fenster für alles Neue
 
+> **Hinweis (22.12.2026, `docs/spec-erfassen.md`, 20):** «+ Neu» öffnet immer das Diktat; die
+> Formulare liegen unter «Manuell» (Auswahl, dann Formular). Keine Vorauswahl je Ansicht, kein
+> «zuletzt genutzt» mehr. Sendungen haben einen eigenen Bereich `/sendungen`
+> (`docs/spec-besorgen-sendungen.md`, Hinweis oben).
+
 > **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, V1):** «+ Neu» zeigt nichts
 > zu fehlenden Angaben; die Anzeige «Vervollständigen» steht in der Seitenleiste bzw. im «Mehr»
 > (siehe `docs/spec-erfassen.md`).

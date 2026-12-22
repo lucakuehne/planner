@@ -7,6 +7,7 @@ import {
   groupByMainShop,
   isHttpLink,
   nextDateOnWeekdays,
+  orderedLine,
   parsePriceRappen,
   rappenToInput,
 } from './procurementFormat'
@@ -80,6 +81,9 @@ describe('Gruppen der Einkaufsliste', () => {
       neededBy: null,
       acquiredAt: null,
       listedAt: '',
+      orderedAt: null,
+      orderedShopId: null,
+      orderedShopName: null,
       state: 'OPEN',
       mainShopId: main,
       shops: main
@@ -122,5 +126,28 @@ describe('Gruppen der Einkaufsliste', () => {
       ['Coop', 'STORE'],
       ['PrepMyMeal', 'ONLINE'],
     ])
+  })
+})
+
+describe('Bestellt', () => {
+  const bestellt = {
+    state: 'ORDERED' as const,
+    // 22.12.2026, 10:00 Zürich
+    orderedAt: '2026-12-22T09:00:00.000Z',
+    orderedShopName: 'Digitec',
+  }
+
+  it('nennt Ort und «seit», nah als heute oder gestern', () => {
+    expect(orderedLine(bestellt, '2026-12-22')).toBe('bestellt bei Digitec · seit heute')
+    expect(orderedLine(bestellt, '2026-12-23')).toBe('bestellt bei Digitec · seit gestern')
+    expect(orderedLine(bestellt, '2026-12-30')).toMatch(/^bestellt bei Digitec · seit \S+ 22\./)
+  })
+
+  it('ohne Ort nur «bestellt»; nicht bestellt: leer', () => {
+    expect(orderedLine({ ...bestellt, orderedShopName: null }, '2026-12-22')).toBe(
+      'bestellt · seit heute',
+    )
+    expect(orderedLine({ ...bestellt, state: 'ACQUIRED' }, '2026-12-22')).toBe('')
+    expect(orderedLine({ ...bestellt, orderedAt: null }, '2026-12-22')).toBe('')
   })
 })

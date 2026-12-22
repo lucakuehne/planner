@@ -1,5 +1,6 @@
 import {
   APP_TIMEZONE,
+  isOrderRelevant,
   itemState,
   localDateOf,
   missingItemFields,
@@ -33,13 +34,27 @@ export function todayLocal(): PlainDate {
  * spielen für OPEN keine Rolle (sie machen einen offenen Artikel nie zu
  * etwas anderem), und `OUT/SEND` zählt nie. Gebraucht für Zählungen, bei
  * denen es sich nicht lohnt, jeden Artikel als DTO zu laden.
+ *
+ * Bestellte Artikel (`ORDERED`, seit 22.12.2026) sind nicht offen: Sie
+ * zählen weder im Ladenmodus noch bei «Ich bin bei …», Vervollständigen oder
+ * den Zählern der Orte.
  */
 export function openItemCondition(alias: string): string {
-  return `(${alias}.deleted_at IS NULL AND ${alias}.acquired_at IS NULL AND NOT EXISTS (
+  return `(${alias}.deleted_at IS NULL AND ${alias}.acquired_at IS NULL
+    AND NOT ${orderedItemCondition(alias)} AND NOT EXISTS (
     SELECT 1 FROM shipment_items osi
       JOIN shipments osh ON osh.id = osi.shipment_id
      WHERE osi.item_id = ${alias}.id AND osh.deleted_at IS NULL AND osh.done_at IS NULL
        AND NOT (osh.direction = 'OUT' AND osh.out_kind = 'SEND')))`
+}
+
+/**
+ * SQL-Bedingung «die Bestellung zählt» für den Alias `alias` — dieselbe Regel
+ * wie `isOrderRelevant`: bestellt seit dem letzten «auf die Liste». Sagt
+ * nichts über besorgt oder unterwegs; das prüft der Aufrufer.
+ */
+export function orderedItemCondition(alias: string): string {
+  return `(${alias}.ordered_at IS NOT NULL AND ${alias}.ordered_at >= ${alias}.listed_at)`
 }
 
 interface ItemRow {
@@ -50,6 +65,10 @@ interface ItemRow {
   needed_by: string | null
   acquired_at: Date | null
   listed_at: Date
+  ordered_at: Date | null
+  ordered_shop_id: string | null
+  /** Name des Bestellorts, `null` ohne Angabe oder im Papierkorb. */
+  ordered_shop_name: string | null
   created_at: Date
   updated_at: Date
   not_needed: string[] | null
@@ -104,11 +123,13 @@ export async function loadItemDtos(
 
   const [items, shops, links] = await Promise.all([
     db.query<ItemRow[]>(
-      `SELECT id, name, quantity, note, needed_by, acquired_at, listed_at, created_at, updated_at,
-              not_needed,
+      `SELECT pi.id, pi.name, pi.quantity, pi.note, pi.needed_by, pi.acquired_at, pi.listed_at,
+              pi.ordered_at, pi.ordered_shop_id, os.name AS ordered_shop_name,
+              pi.created_at, pi.updated_at, pi.not_needed,
               EXISTS (SELECT 1 FROM procurement_item_shops ps WHERE ps.item_id = pi.id) AS has_place
          FROM procurement_items pi
-        WHERE workspace_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL`,
+         LEFT JOIN shops os ON os.id = pi.ordered_shop_id AND os.deleted_at IS NULL
+        WHERE pi.workspace_id = $1 AND pi.id = ANY($2::uuid[]) AND pi.deleted_at IS NULL`,
       [workspaceId, unique],
     ),
     // Gelöschte Läden fallen weg — der nächste Laden rückt zum Hauptladen auf,
@@ -158,7 +179,8 @@ function toItemDto(
   linkRows: readonly LinkRow[],
   today: PlainDate,
 ): ProcurementItemDto {
-  const item = { acquiredAt: row.acquired_at, listedAt: row.listed_at }
+  const item = { acquiredAt: row.acquired_at, listedAt: row.listed_at, orderedAt: row.ordered_at }
+  const ordered = isOrderRelevant(item)
   const links: ItemShipmentLink[] = linkRows.map((link) => ({
     direction: link.direction,
     outKind: link.out_kind,
@@ -229,6 +251,9 @@ function toItemDto(
     neededBy: row.needed_by,
     acquiredAt: row.acquired_at?.toISOString() ?? null,
     listedAt: row.listed_at.toISOString(),
+    orderedAt: ordered ? row.ordered_at!.toISOString() : null,
+    orderedShopId: ordered && row.ordered_shop_name !== null ? row.ordered_shop_id : null,
+    orderedShopName: ordered ? row.ordered_shop_name : null,
     state,
     mainShopId: shops[0]?.shopId ?? null,
     shops,

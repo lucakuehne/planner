@@ -19,6 +19,75 @@
 > auf der Besorgen-Seite (`docs/spec-diktat-aendern.md`, Paket K). Erfasst wird über das volle
 > Formular oder per Diktat.
 
+> **Hinweis (22.12.2026): Besorgen und Sendungen getrennt.** Wunsch: «Eine Sendung muss nicht
+> zwingend mit einer Besorgung verknüpft sein. Oder eine Besorgung muss nicht zwingend mit einer
+> Sendung verknüpft sein.» Seither gilt (wo Abschnitte unten anderes sagen, gilt dieser Hinweis):
+>
+> - **Eigener Bereich «Sendungen»** (`/sendungen`, `views/ShipmentsView.vue`, Reiter Abholbereit /
+>   Erwartet / Verschicken / Erledigt in `?status=`). Am Computer ein Eintrag in der Seitenleiste
+>   neben «Besorgen»; auf dem Handy bleibt die Bodenleiste Aktuell · Aufgaben · Termine · Besorgen ·
+>   Mehr, «Sendungen» steht zuoberst im «Mehr» (und «Mehr» ist markiert, solange man dort ist).
+>   `/besorgen/sendungen` und `/besorgen/liste` leiten weiter (Abfrage bleibt). **Besorgen** zeigt
+>   nur noch die Einkaufsliste; die Reiterleiste Liste | Sendungen ist weg. Die Karte auf «Aktuell»
+>   heisst «Besorgen und Sendungen» und führt «Zu den Sendungen», sobald ein Paket darauf steht.
+>   Suche, Benachrichtigungen, Kalender und Diktat öffnen Sendungen wie bisher im gemeinsamen
+>   Dialog-Wirt (keine Adresse); die Echtzeit-Auffrischung hängt an den Abfrageschlüsseln, nicht an
+>   der Route.
+> - **Verknüpfung freiwillig.** Bestehende Verknüpfungen (`shipment_items`) bleiben, ebenso «eine
+>   angekommene Sendung hakt ihre Artikel ab» und «besorgt erst, wenn alle Pakete da sind» — beides
+>   nur, wo Artikel verknüpft sind. Im **Sendungsformular** steht der Abschnitt «Artikel» zuunterst
+>   (nach der Notiz) und ist zu, solange keiner verknüpft ist («Artikel verknüpfen» klappt die
+>   Auswahl auf); eine Karte zeigt Artikel nur, wenn welche da sind. **«Bestellt bei …»**
+>   (`OrderDialog`) setzt ohne Haken bei **«Paket als Sendung verfolgen»** die gewählten **offenen**
+>   Artikel auf **«bestellt»** (eigener Zustand, siehe nächster Hinweis). Mit dem Haken erscheinen
+>   Bestellnummer, Versanddienst, Sendungsnummer, «Erwartet am» und «Menge in diesem Paket», und es
+>   entsteht wie bisher eine erwartete Sendung («Sendung erfassen»).
+> - **Erfassen:** neue Sendungen und Besorgungen entstehen per Diktat oder unter «Manuell»
+>   (`docs/spec-erfassen.md`, 20); «+ Neu» wählt keine Art mehr vor.
+
+> **Hinweis (22.12.2026, später am Tag): Eigener Zustand «bestellt».** Entscheid: «Bestellt bei …»
+> ohne Sendung hakt nicht mehr als besorgt ab, sondern markiert als bestellt. Seither gilt (wo
+> Abschnitte unten oder der Hinweis davor anderes sagen, gilt dieser Hinweis):
+>
+> - **Modell:** `ITEM_STATES` = `OPEN`, `ORDERED`, `ON_THE_WAY`, `READY`, `ACQUIRED`,
+>   `RETURNING`. Wie «besorgt» ist «bestellt» eine **Tatsache**, kein abgelegter Zustand:
+>   Migration `1788690000000-OrderedItems` legt `procurement_items.ordered_at timestamptz` und
+>   `ordered_shop_id uuid` an (CHECK `ck_procurement_items_ordered`: Ort nur mit «seit»;
+>   Fremdschlüssel `(ordered_shop_id, workspace_id)` → `shops` mit
+>   `ON DELETE SET NULL (ordered_shop_id)`, nur in der Migration). `itemState` rechnet `ORDERED`,
+>   wenn nichts Stärkeres gilt (Vorrang: zurück, besorgt, bereit, unterwegs, **bestellt**, offen) und die
+>   Bestellung seit dem letzten «auf die Liste» besteht (`ordered_at >= listed_at`,
+>   `isOrderRelevant`; in SQL `orderedItemCondition`). Wieder auflisten (`relist`, gleicher Name
+>   neu erfassen, Rücksendung mit Ersatz) erledigt eine alte Bestellung so von selbst. **Abhaken
+>   lässt `ordered_at` stehen**: Haken zurück (auch Rückgängig im Diktat) zeigt wieder «bestellt».
+>   Keine Datenübernahme: früher über «Bestellt bei …» Abgehaktes bleibt besorgt.
+> - **API:** `POST /procurement/items/order` (`orderItemsSchema`: `itemIds` 1…100, `ordered`,
+>   `shopId?` nur mit `ordered: true` und nie leer, `orderedAt?` für das Rückgängig von «Wieder
+>   offen», `ifOrderedAt?` nur mit `ordered: false`) → `orderItemsResultSchema`
+>   `{ items, changedItemIds }`. Idempotent über den Zielzustand: `ordered: true` trifft nur
+>   `OPEN` (schon Bestelltes behält Ort und «seit»), `ordered: false` nur zählende, nicht besorgte
+>   Bestellungen; mit `ifOrderedAt` (Rückgängig von «Bestellt bei …») nur die mit genau diesem
+>   «seit», eine inzwischen anderswo neu gesetzte Bestellung bleibt. Der Papierkorb zählt beim Ort
+>   auch Artikel, die dort bestellt sind («noch gebraucht»). Ganz oder gar nicht: ein fehlender oder fremder Artikel ergibt 404, doppelt 400,
+>   VIEWER 403. Verlauf `ordered` / `unordered`. Abhaken aus «bestellt» geht wie immer über
+>   `/acquire`. Das Artikel-DTO hat neu `orderedAt`, `orderedShopId`, `orderedShopName` (nur
+>   gesetzt, solange die Bestellung zählt; Ort im Papierkorb → `null`). Alte Clients: alle
+>   bisherigen Felder und Endpunkte bleiben; sie sehen bestellte Artikel als nicht besorgt.
+> - **Was nicht mehr zählt:** Bestellte Artikel sind nicht «zu kaufen»: nicht im Ladenmodus, nicht
+>   in den Zahlen von «Ich bin bei …» und der Orte (`openItemCount`), nicht in Ladenkarten und
+>   Hinweisen auf «Aktuell», nicht bei «Vervollständigen» (V1 zählt nur `OPEN`), nicht im Zähler
+>   des Einkaufsgangs (`shop_open_item_count`). Sie bleiben in der Liste (`GET /procurement/items`,
+>   Filter `states: ['ORDERED']`), in der Suche («bestellt»), für Diktat-Duplikate und die
+>   Ziel-Suche des Diktats («erledigt» hakt ab, Rückgängig stellt «bestellt» wieder her; kein
+>   Schema-Umbau).
+> - **Oberfläche:** «Bestellt bei …» ohne Haken: Händler bleibt wählbar (vorbelegt nur mit dem
+>   gemeinsamen Hauptort der Auswahl, sonst «Kein Händler»; den ersten Online-Ort gibt es nur fürs
+>   Paket), Knopf **«Als bestellt markieren»**, Meldung «Bestellt» mit Rückgängig (nur für
+>   `changedItemIds`, mit `ifOrderedAt`). Die Einkaufsliste
+>   zeigt Bestelltes grau im eigenen, offenen Abschnitt **«Bestellt»** nach den Ortsgruppen (Zeile
+>   «bestellt bei Digitec · seit gestern», Haken → besorgt, Knopf «Wieder offen» mit Rückgängig, das
+>   Ort und «seit» zurückbringt). Der Artikel-Dialog zeigt den Zustand und «Wieder offen».
+
 Grundlage: `docs/entwurf-beschaffung-sendungen.md` samt «Entscheidungen (Luca, 01.12.2026)» und
 der früher genehmigte Grundentwurf der Einkaufsliste. Dieses Dokument legt **jede Schnittstelle**
 fest, damit mehrere Leute parallel bauen können, ohne sich abzusprechen. Wo der Entwurf offen oder
@@ -400,7 +469,7 @@ export const SHIPMENT_DIRECTIONS = ['IN', 'OUT'] as const;                 expor
 export const SHIPMENT_OUT_KINDS = ['RETURN', 'SEND'] as const;             export type ShipmentOutKind
 export const SHIPMENT_STATES = ['EXPECTED', 'READY', 'OVERDUE', 'TO_SEND', 'DONE'] as const; export type ShipmentState
 export const SHIPMENT_DONE_VIA = ['MANUAL', 'TASK', 'EVENT'] as const;     export type ShipmentDoneVia
-export const ITEM_STATES = ['OPEN', 'ON_THE_WAY', 'READY', 'ACQUIRED', 'RETURNING'] as const; export type ItemState
+export const ITEM_STATES = ['OPEN', 'ORDERED', 'ON_THE_WAY', 'READY', 'ACQUIRED', 'RETURNING'] as const; export type ItemState
 export const SHIPMENT_TABS = ['READY', 'EXPECTED', 'TO_SEND', 'DONE'] as const; export type ShipmentTab
 export const SHIPMENT_CHIP_KINDS = ['EXPECTED', 'PICKUP_UNTIL', 'SEND_BY'] as const; export type ShipmentChipKind
 export const PROCUREMENT_HINT_KINDS =
@@ -491,6 +560,7 @@ Reihenfolge (erste zutreffende Zeile gilt):
 | 2   | `acquiredAt` gesetzt                                          | `ACQUIRED`   |
 | 3   | eine IN-Verknüpfung mit `doneAt = null` und `readyAt` gesetzt | `READY`      |
 | 4   | eine IN-Verknüpfung mit `doneAt = null`                       | `ON_THE_WAY` |
+| 4a  | `orderedAt >= listedAt` (seit 22.12.2026, `isOrderRelevant`)  | `ORDERED`    |
 | 5   | sonst                                                         | `OPEN`       |
 
 «ACQUIRED erst, wenn alle IN-Sendungen erledigt sind» setzt die Folge 3 durch `acquired_at` durch,
@@ -1537,12 +1607,25 @@ zuerst, dann nach `openItems` absteigend. Die Aufgabe erscheint zusätzlich wie 
 
 ### 4.1 Routen (`frontend/src/router/table.ts`, F1)
 
+> **Stand 22.12.2026 (Trennung):** Die Tabelle unten ist abgelöst. Es gilt:
+>
+> | Pfad                     | Name             | Komponente                                  | Titel      |
+> | ------------------------ | ---------------- | ------------------------------------------- | ---------- |
+> | `besorgen`               | `besorgen`       | `views/ProcurementView.vue` (nur Liste)     | Besorgen   |
+> | `sendungen`              | `sendungen`      | `views/ShipmentsView.vue` (`?status=`)      | Sendungen  |
+> | `besorgen/laden/:shopId` | `besorgen-laden` | `views/ShopModeView.vue` (`props: true`)    | Ladenmodus |
+> | `besorgen/liste`         | —                | Weiterleitung auf `besorgen` (mit Abfrage)  | —          |
+> | `besorgen/sendungen`     | —                | Weiterleitung auf `sendungen` (mit Abfrage) | —          |
+>
+> Verlinkt wird mit `{ name: 'sendungen', query: { status } }`. Der Absatz unter der alten Tabelle
+> gilt nur noch historisch.
+
 | Pfad                                  | Name             | Komponente                                                                           | Titel      |
 | ------------------------------------- | ---------------- | ------------------------------------------------------------------------------------ | ---------- |
 | `besorgen/:reiter(liste\|sendungen)?` | `besorgen`       | `views/ProcurementView.vue` (Prop `reiter: 'liste' \| 'sendungen'`, fehlt = `liste`) | Besorgen   |
 | `besorgen/laden/:shopId`              | `besorgen-laden` | `views/ShopModeView.vue` (`props: true`)                                             | Ladenmodus |
 
-**Eine** Route mit Parameter statt zwei: `AppShell` schlüsselt `<component>` mit
+**Eine** Route mit Parameter statt zwei (bis 22.12.2026): `AppShell` schlüsselt `<component>` mit
 `route.meta.art ?? route.name`, und `meta.art` ist auf `Area` typisiert. Mit einem gemeinsamen
 Namen `besorgen` wechselt man zwischen Liste und Sendungen, ohne die Ansicht neu einzuhängen (die
 Eingabe im Erfassungsfeld bleibt stehen). Verlinkt wird mit `{ name: 'besorgen', params: { reiter:
@@ -1653,9 +1736,11 @@ Dateien: `views/ProcurementView.vue`, `views/ShopModeView.vue`,
 - **OrderDialog** («Bestellt bei …»): Händler (Auswahl, vorbelegt mit dem Hauptladen der Auswahl,
   sonst dem ersten `ONLINE`-Laden), Bestellnummer (optional), Versanddienst, Sendungsnummer/Link,
   erwartet am (Datum, optional), je gewähltem Artikel ein Feld «Menge in diesem Paket»
-  (`quantityNote`, optional). → `useCreateShipment({ direction: 'IN', items, … })`; 409
+  (`quantityNote`, optional). → `useCreateShipment({ direction: 'IN', items, … })` (seit
+  22.12.2026 nur mit dem Haken «Paket als Sendung verfolgen», sonst `/acquire`; siehe Hinweis oben); 409
   `ITEM_ACQUIRED` zeigt den Artikel mit «Wieder auf die Liste?».
-- **Sendungen-Reiter:** Reiter Abholbereit / Erwartet / Verschicken / Erledigt mit Zählern aus
+- **Sendungen-Reiter** (seit 22.12.2026 eigener Bereich `/sendungen`, «+ Neu» öffnet das Diktat;
+  siehe Hinweis oben): Reiter Abholbereit / Erwartet / Verschicken / Erledigt mit Zählern aus
   `counts`; Karten mit Datum, Ort, Frist (rot bei `isLate`), «Paket n von m» bei `siblingCount`.
   Neue Sendungen über **«+ Neu»** in der Kopfzeile von Besorgen (Sendung vorgewählt, siehe
   `docs/spec-plus-neu.md`); der frühere Knopf «Neue Sendung» im Reiter ist entfallen.
@@ -1854,8 +1939,8 @@ Warteschlange, in der Liste → zurückgenommen; 404 → verworfen; 401 → blei
 Reihenfolge; **Überlagerung**: nach einer Entwertung mit alten Serverdaten bleibt ein wartender
 Haken sichtbar abgehakt; **zwei Einkäufe** in einer Sitzung beginnen beide bei `tickPosition` 0),
 `composables/useCompletionNotices.spec.ts` (Teile des Hinweises je Laden/Pakete/offene Artikel,
-nichts ohne beides), `router/table.spec.ts` (Besorgen-Routen: `besorgen`, `besorgen/sendungen`,
-`besorgen/laden/:id`; Liste und Sendungen haben denselben Namen).
+nichts ohne beides), `router/table.spec.ts` (seit 22.12.2026: `besorgen`, `sendungen`, Weiterleitungen `besorgen/liste`
+und `besorgen/sendungen`, `besorgen/laden/:id`).
 
 ---
 

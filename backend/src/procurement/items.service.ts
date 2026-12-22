@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common'
 import {
   diffFields,
+  isOrderRelevant,
+  itemState,
   nextWalkRank,
   normalizeNotNeeded,
   sameFields,
@@ -9,6 +11,8 @@ import {
   type CreateProcurementItemRequest,
   type ItemShopInput,
   type ItemSuggestionDto,
+  type OrderItemsRequest,
+  type OrderItemsResultDto,
   type ProcurementItemDto,
   type ProcurementItemFilter,
   type ProcurementItemListDto,
@@ -22,6 +26,7 @@ import { AccessScopeService, type Scope } from '../common/access-scope.service'
 import { escapeLike } from '../common/like'
 import { loadItemDtos, todayLocal } from './item-mapper'
 import { ProcurementItem, ProcurementItemShop } from './procurement-item.entity'
+import { loadItemLinks } from './shipment-mapper'
 
 type Db = Pick<EntityManager, 'query'>
 
@@ -36,12 +41,15 @@ const MAX_TICK_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
 const SUGGEST_LIMIT = 10
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 /** `%`, `_` und `\` stehen in LIKE für Muster — im Suchtext meint man sie wörtlich. */
 /**
  * Die Einkaufsliste.
  *
- * «Besorgt» ist eine Tatsache (`acquired_at`), alles andere — unterwegs,
- * bereit, zurück — rechnet `itemState` aus den Sendungen. Dieser Dienst
+ * «Besorgt» ist eine Tatsache (`acquired_at`), ebenso «bestellt»
+ * (`ordered_at`); alles andere — unterwegs, bereit, zurück — rechnet
+ * `itemState` aus den Sendungen. Dieser Dienst
  * schreibt deshalb nur Artikel, Läden und die beiden Zeitstempel; die
  * Sendungen gehören dem Sendungsdienst.
  */
@@ -424,6 +432,130 @@ export class ItemsService {
       return item.workspaceId
     })
     return this.dto(workspaceId, itemId)
+  }
+
+  /**
+   * «Bestellt» setzen bzw. zurücknehmen, für mehrere Artikel auf einmal
+   * (Entscheid 22.12.2026). Idempotent über den Zielzustand:
+   *
+   * - `ordered: true` trifft nur Artikel im Zustand OPEN. Wer schon bestellt,
+   *   besorgt, unterwegs oder auf dem Rückweg ist, bleibt still, wie er ist:
+   *   So überschreibt ein zweites «Bestellt bei …» weder Ort noch «seit», und
+   *   das Rückgängig nimmt nie eine fremde Bestellung zurück.
+   * - `ordered: false` trifft nur Artikel, deren Bestellung zählt und die
+   *   nicht besorgt sind (ein besorgter Artikel wird über den Haken offen).
+   *   Mit `ifOrderedAt` (Rückgängig von «Bestellt bei …») nur die mit genau
+   *   diesem «seit»: eine inzwischen anderswo neu gesetzte Bestellung bleibt.
+   *
+   * Ein fehlender, gelöschter oder fremder Artikel lässt das Ganze scheitern
+   * (404): eine halbe Bestellung wäre schwerer zu verstehen als keine.
+   */
+  async order(ctx: AuthContext, request: OrderItemsRequest): Promise<OrderItemsResultDto> {
+    const ids = request.itemIds
+    if (new Set(ids).size !== ids.length) {
+      throw new BadRequestException('Ein Artikel steht doppelt in der Liste.')
+    }
+    if (!ids.every((id) => UUID_RE.test(id))) {
+      throw new NotFoundException('Diesen Artikel gibt es nicht.')
+    }
+    if (!request.ordered && request.shopId) {
+      throw new BadRequestException('Ein Bestellort passt nur zu «bestellt».')
+    }
+    if (request.ordered && request.ifOrderedAt) {
+      throw new BadRequestException('«Nur wenn bestellt seit» passt nur zum Zurücknehmen.')
+    }
+    const ifOrderedAt = request.ifOrderedAt ? Date.parse(request.ifOrderedAt) : null
+
+    const { workspaceId, changed } = await this.changeFeed.inTransaction(async (wc) => {
+      const manager = wc.manager
+      const scope = await this.scopes.forUser(ctx, manager)
+      scope.assertCanWrite(scope.workspaceId)
+      // Sperren in fester Reihenfolge: zwei gleichzeitige Bestellungen mit
+      // überlappender Auswahl warten aufeinander, statt sich zu verklemmen.
+      await manager.query(
+        `SELECT id FROM procurement_items WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`,
+        [ids],
+      )
+      const rows = await manager.query<
+        Array<{
+          id: string
+          acquired_at: Date | null
+          listed_at: Date
+          ordered_at: Date | null
+        }>
+      >(
+        `SELECT id, acquired_at, listed_at, ordered_at FROM procurement_items
+          WHERE id = ANY($1::uuid[]) AND workspace_id = $2 AND deleted_at IS NULL`,
+        [ids, scope.workspaceId],
+      )
+      if (rows.length !== ids.length) throw new NotFoundException('Diesen Artikel gibt es nicht.')
+
+      let target: string[]
+      if (request.ordered) {
+        const shopId = request.shopId ?? null
+        if (shopId) await this.assertShopsUsable(manager, scope.workspaceId, [{ shopId }])
+        const links = await loadItemLinks(manager, ids)
+        target = rows
+          .filter(
+            (row) =>
+              itemState(
+                { acquiredAt: row.acquired_at, listedAt: row.listed_at, orderedAt: row.ordered_at },
+                links.get(row.id) ?? [],
+              ) === 'OPEN',
+          )
+          .map((row) => row.id)
+        if (target.length > 0) {
+          // Das alte «seit» (Rückgängig von «Wieder offen») nur, wenn es
+          // nicht in der Zukunft und nicht vor dem letzten «auf die Liste» liegt.
+          await manager.query(
+            `UPDATE procurement_items
+                SET ordered_at = CASE
+                      WHEN $3::timestamptz IS NOT NULL AND $3::timestamptz <= now()
+                           AND $3::timestamptz >= listed_at THEN $3::timestamptz
+                      ELSE now() END,
+                    ordered_shop_id = $2, updated_at = now()
+              WHERE id = ANY($1::uuid[])`,
+            [target, shopId, request.orderedAt ? new Date(request.orderedAt).toISOString() : null],
+          )
+        }
+      } else {
+        target = rows
+          .filter(
+            (row) =>
+              row.acquired_at === null &&
+              isOrderRelevant({
+                acquiredAt: null,
+                listedAt: row.listed_at,
+                orderedAt: row.ordered_at,
+              }) &&
+              (ifOrderedAt === null || row.ordered_at?.getTime() === ifOrderedAt),
+          )
+          .map((row) => row.id)
+        if (target.length > 0) {
+          await manager.query(
+            `UPDATE procurement_items
+                SET ordered_at = NULL, ordered_shop_id = NULL, updated_at = now()
+              WHERE id = ANY($1::uuid[])`,
+            [target],
+          )
+        }
+      }
+      const changedSet = new Set(target)
+      // Verlauf und Echtzeit in der Reihenfolge der Anfrage.
+      for (const id of ids) {
+        if (!changedSet.has(id)) continue
+        await this.changeFeed.record(ctx, wc, {
+          entityType: 'PROCUREMENT_ITEM',
+          entityId: id,
+          action: request.ordered ? 'ordered' : 'unordered',
+          workspaceId: scope.workspaceId,
+        })
+      }
+      return { workspaceId: scope.workspaceId, changed: ids.filter((id) => changedSet.has(id)) }
+    })
+
+    const items = await loadItemDtos(this.dataSource, workspaceId, ids, todayLocal())
+    return { items, changedItemIds: changed }
   }
 
   // ── intern ─────────────────────────────────────────────────────────────────

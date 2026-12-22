@@ -447,6 +447,28 @@ describe('Aufgaben', () => {
     })
   })
 
+  it('«erledigt» auf einen bestellten Artikel hakt ab; Rückgängig: wieder bestellt', async () => {
+    const digitec = await createShop(luca, 'Digitec', { kind: 'ONLINE' })
+    const { item } = await createItem(luca, { name: 'Tastatur' })
+    await ok(
+      luca.client.post('/procurement/items/order', {
+        itemIds: [item.id],
+        ordered: true,
+        shopId: digitec,
+      }),
+    )
+    const target = await found(luca, { title: 'Tastatur', op: 'DONE' })
+    expect(target.entityId).toBe(item.id)
+    const doneResult = await commitChange(luca, changeCard(target, 'DONE'))
+    expect(doneResult).toMatchObject({ status: 'DONE', undoable: true })
+    const acquired = await ok(luca.client.get(`/procurement/items/${item.id}`))
+    expect(acquired.state).toBe('ACQUIRED')
+
+    expect((await undoOk(luca, [doneResult.entryId]))[0].status).toBe('UNDONE')
+    const back = await ok(luca.client.get(`/procurement/items/${item.id}`))
+    expect(back).toMatchObject({ state: 'ORDERED', acquiredAt: null, orderedShopName: 'Digitec' })
+  })
+
   it('Rückgängig von «erledigt», wenn der Nachfolger schon verplant ist → CONFLICT mit Grund', async () => {
     const created = await ok(
       luca.client.post('/tasks', {

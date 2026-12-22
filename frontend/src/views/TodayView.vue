@@ -115,8 +115,8 @@ async function markEvent(event: EventDto, status: 'COMPLETED' | 'NOT_COMPLETED')
   <div class="mx-auto max-w-3xl px-4 py-6 sm:py-10">
     <header class="mb-6 flex flex-wrap items-start justify-between gap-3">
       <h1 class="text-2xl font-semibold tracking-tight">Aktuell</h1>
-      <!-- Ein Knopf für alles Neue; vorgewählt ist die zuletzt gespeicherte Art. -->
-      <NewEntryButton kind="zuletzt" />
+      <!-- Ein Knopf für alles Neue; öffnet das Diktat, Formulare unter «Manuell». -->
+      <NewEntryButton />
     </header>
 
     <div

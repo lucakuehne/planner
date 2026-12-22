@@ -18,7 +18,7 @@ import {
   Trash2,
   X,
 } from 'lucide-vue-next'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import {
   useCreateProcurementItem,
   useDeleteProcurementItem,
@@ -35,6 +35,7 @@ import Input from '@/components/ui/Input.vue'
 import { formatDate } from '@/composables/useFormat'
 import { showNotice } from '@/composables/useNotices'
 import { openShipment } from '@/composables/useProcurementDialogs'
+import { useReopenOrdered } from '@/composables/useReopenOrdered'
 import { itemDraftToForm, itemFormToDraft } from '@/lib/dictation-forms'
 import ProcurementDialogFrame from './ProcurementDialogFrame.vue'
 import ShopSelect from './ShopSelect.vue'
@@ -43,6 +44,7 @@ import {
   SHIPMENT_STATE_LABELS,
   cheapestIndex,
   isHttpLink,
+  orderedLine,
   parsePriceRappen,
   rappenToInput,
 } from './procurementFormat'
@@ -88,6 +90,7 @@ const updateItem = useUpdateProcurementItem()
 const deleteItem = useDeleteProcurementItem()
 const relist = useRelistItem()
 const restore = useRestoreFromTrash()
+const { reopen, pending: reopening } = useReopenOrdered()
 
 interface ShopRow {
   key: number
@@ -347,11 +350,28 @@ async function relistItem(): Promise<void> {
   }
 }
 
+/** «Wieder offen»: die Bestellung zurücknehmen, mit Rückgängig. */
+async function reopenItem(): Promise<void> {
+  if (!item.value) return
+  try {
+    await reopen([item.value])
+    // Der Knopf verschwindet; der Fokus bleibt im Fenster, im Namensfeld.
+    await nextTick()
+    document.getElementById('item-name')?.focus()
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : 'Das hat nicht geklappt.'
+  }
+}
+
 const stateLine = computed(() => {
   const current = item.value
   if (!current) return ''
   if (current.state === 'ACQUIRED' && current.acquiredAt) {
     return `Besorgt am ${formatDate(current.acquiredAt)}`
+  }
+  if (current.state === 'ORDERED') {
+    const line = orderedLine(current)
+    return line.charAt(0).toUpperCase() + line.slice(1)
   }
   const badge = ITEM_STATE_BADGES[current.state]
   return badge ? `Zustand: ${badge}` : ''
@@ -382,6 +402,16 @@ const stateLine = computed(() => {
           @click="relistItem"
         >
           Wieder auf die Liste
+        </Button>
+        <Button
+          v-if="item?.state === 'ORDERED'"
+          variant="outline"
+          size="sm"
+          :loading="reopening"
+          data-testid="item-reopen"
+          @click="reopenItem"
+        >
+          Wieder offen
         </Button>
       </div>
 

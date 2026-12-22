@@ -172,6 +172,7 @@ describe('summarizeProcurement', () => {
           item({ neededBy: '2026-11-30' }),
           item({ neededBy: '2026-12-02' }),
           item({ neededBy: HEUTE, state: 'ACQUIRED' }),
+          item({ neededBy: HEUTE, state: 'ORDERED' }),
         ],
       },
       HEUTE,

@@ -61,6 +61,7 @@ interface OpenItemRow {
   needed_by: string | null
   acquired_at: Date | null
   listed_at: Date
+  ordered_at: Date | null
 }
 
 interface ItemLinkRow extends Omit<ItemShipmentLink, 'linkedAt'> {
@@ -300,7 +301,7 @@ export class ProcurementReadService {
     workspaceId: string,
   ): Promise<OpenItem[]> {
     const rows = await db.query<OpenItemRow[]>(
-      `SELECT i.id, i.name, i.needed_by, i.acquired_at, i.listed_at
+      `SELECT i.id, i.name, i.needed_by, i.acquired_at, i.listed_at, i.ordered_at
          FROM procurement_items i
         WHERE i.workspace_id = $1 AND i.deleted_at IS NULL AND i.acquired_at IS NULL
           AND (i.needed_by IS NOT NULL OR EXISTS (
@@ -341,7 +342,7 @@ export class ProcurementReadService {
         id: row.id,
         name: row.name,
         state: itemState(
-          { acquiredAt: row.acquired_at, listedAt: row.listed_at },
+          { acquiredAt: row.acquired_at, listedAt: row.listed_at, orderedAt: row.ordered_at },
           (linksOf.get(row.id) ?? []).map((link) => ({
             direction: link.direction,
             outKind: link.outKind,

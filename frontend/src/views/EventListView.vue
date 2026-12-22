@@ -146,8 +146,9 @@ function openEvent(event: EventDto): void {
       <h1 class="text-2xl font-semibold tracking-tight">{{ AREA_LABELS.termine }}</h1>
       <div class="flex items-center gap-2">
         <ViewSwitch art="termine" />
-        <!-- «+ Neu» wählt Termin vor; der runde Knopf auf dem Handy auch. -->
-        <NewEntryButton kind="event" :context="{ tagId: tagId || null }" />
+        <!-- «+ Neu» öffnet das Diktat, der runde Knopf auf dem Handy auch; der
+             Tag-Filter geht an einen Termin unter «Manuell». -->
+        <NewEntryButton :context="{ tagId: tagId || null }" />
       </div>
     </header>
 

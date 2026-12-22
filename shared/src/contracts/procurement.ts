@@ -211,6 +211,15 @@ export const procurementItemSchema = z.object({
   acquiredAt: z.string().nullable(),
   /** Wann der Artikel (wieder) auf die Liste kam. */
   listedAt: z.string(),
+  /**
+   * «Bestellt» ohne Sendung: seit wann. Nur gesetzt, solange die Bestellung
+   * zählt (seit dem letzten «auf die Liste»); bleibt beim Abhaken stehen,
+   * damit «Haken zurücknehmen» den Artikel wieder als bestellt zeigt.
+   */
+  orderedAt: z.string().nullable(),
+  /** Wo bestellt (ohne Orte im Papierkorb); `null` = ohne Angabe. */
+  orderedShopId: z.string().nullable(),
+  orderedShopName: z.string().nullable(),
   state: itemStateSchema,
   /** `shops[0]` (ohne gelöschte Läden). */
   mainShopId: z.string().nullable(),
@@ -290,6 +299,45 @@ export const acquireItemSchema = z.object({
   tickedAt: isoDateTime.optional(),
 })
 export type AcquireItemRequest = z.infer<typeof acquireItemSchema>
+
+/** Höchstens so viele Artikel auf einmal «bestellt» setzen. */
+export const ORDER_ITEMS_MAX = 100
+
+/**
+ * «Bestellt bei …» ohne Sendung bzw. «Wieder offen» (seit 22.12.2026).
+ *
+ * Idempotent über den Zielzustand: `ordered: true` setzt nur offene Artikel
+ * (nicht besorgt, nicht unterwegs, noch nicht bestellt); `ordered: false`
+ * nimmt die Bestellung zurück. Was sich nicht ändert, bleibt still, wie es
+ * ist; welche Artikel sich geändert haben, steht in `changedItemIds` (darauf
+ * zielt das Rückgängig).
+ */
+export const orderItemsSchema = z.object({
+  itemIds: z.array(z.string()).min(1).max(ORDER_ITEMS_MAX),
+  ordered: z.boolean(),
+  /** Wo bestellt; nur mit `ordered: true`. Weggelassen = ohne Angabe. */
+  shopId: z.string().min(1).nullable().optional(),
+  /**
+   * Rückgängig von «Wieder offen»: das alte «seit». Liegt es in der Zukunft
+   * oder vor dem letzten «auf die Liste», gilt «jetzt».
+   */
+  orderedAt: isoDateTime.optional(),
+  /**
+   * Nur mit `ordered: false` (Rückgängig von «Bestellt bei …»): nimmt nur
+   * Bestellungen mit genau diesem «seit» zurück. Eine inzwischen neu gesetzte
+   * Bestellung (anderes Gerät) bleibt so stehen.
+   */
+  ifOrderedAt: isoDateTime.optional(),
+})
+export type OrderItemsRequest = z.infer<typeof orderItemsSchema>
+
+export const orderItemsResultSchema = z.object({
+  /** Alle genannten Artikel im neuen Stand, in der Reihenfolge der Anfrage. */
+  items: z.array(procurementItemSchema),
+  /** Nur die, deren Bestellung sich geändert hat. */
+  changedItemIds: z.array(z.string()),
+})
+export type OrderItemsResultDto = z.infer<typeof orderItemsResultSchema>
 
 // ── Sendungen ────────────────────────────────────────────────────────────────
 

@@ -326,11 +326,9 @@ function closeTask(): void {
         </div>
 
         <!-- Der Anker, nicht `range.from`: im Monatsraster beginnt das Gitter
-             mit vollen Wochen und damit oft im Vormonat. -->
-        <NewEntryButton
-          :kind="showsEvents ? 'event' : 'task'"
-          :context="{ tagId: tagId || null, day: toPlainDate(anchor) }"
-        />
+             mit vollen Wochen und damit oft im Vormonat. «+ Neu» öffnet das
+             Diktat; ein Termin unter «Manuell» übernimmt den Anker-Tag. -->
+        <NewEntryButton :context="{ tagId: tagId || null, day: toPlainDate(anchor) }" />
       </div>
     </header>
 

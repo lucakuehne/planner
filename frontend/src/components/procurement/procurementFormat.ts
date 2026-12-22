@@ -117,6 +117,20 @@ export const ITEM_STATE_BADGES: Partial<Record<ItemState, string>> = {
   RETURNING: 'zurück',
 }
 
+/**
+ * Die Zeile eines bestellten Artikels: «bestellt bei Digitec · seit gestern».
+ * Ohne Ort nur «bestellt · seit …»; leer, wenn der Artikel nicht bestellt ist.
+ */
+export function orderedLine(
+  item: Pick<ProcurementItemDto, 'state' | 'orderedAt' | 'orderedShopName'>,
+  today: PlainDate = todayPlain(),
+): string {
+  if (item.state !== 'ORDERED' || item.orderedAt === null) return ''
+  const where = item.orderedShopName ? `bestellt bei ${item.orderedShopName}` : 'bestellt'
+  const since = formatPlainDateRelative(localDateOf(new Date(item.orderedAt)), today)
+  return `${where} · seit ${since}`
+}
+
 export const SHIPMENT_STATE_LABELS: Record<ShipmentState, string> = {
   EXPECTED: 'Erwartet',
   OVERDUE: 'Überfällig',

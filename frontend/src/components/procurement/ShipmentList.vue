@@ -9,7 +9,8 @@ import { openShipment } from '@/composables/useProcurementDialogs'
 import ShipmentCard from './ShipmentCard.vue'
 
 /**
- * Der Sendungen-Reiter: Abholbereit, Erwartet, Verschicken, Erledigt.
+ * Die Sendungen (Bereich `/sendungen`): Abholbereit, Erwartet, Verschicken,
+ * Erledigt.
  *
  * Der Reiter steht in der Adresse (`?status=`), damit ein Link «zeig mir,
  * was abholbereit ist» genau dort landet. Vorgabe ist «Erwartet» — das, was
@@ -99,8 +100,8 @@ const positions = computed(() => {
 <template>
   <div class="space-y-4" data-testid="shipment-list">
     <!-- Auf dem Handy zwei mal zwei Reiter: so ist jeder ohne seitliches
-         Wischen erreichbar. Neue Sendungen entstehen über «+ Neu» in der
-         Kopfzeile von Besorgen (Sendung vorgewählt). -->
+         Wischen erreichbar. Neue Sendungen entstehen per Diktat über «+ Neu»
+         in der Kopfzeile oder unter «Manuell» › «Sendung». -->
     <div
       class="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:gap-1"
       role="tablist"

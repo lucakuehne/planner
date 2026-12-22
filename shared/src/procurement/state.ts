@@ -84,6 +84,24 @@ export function isShipmentLate(
 export interface ItemStateInput {
   acquiredAt: string | Date | null
   listedAt: string | Date
+  /**
+   * «Bestellt» ohne Sendung (`ordered_at`). Fehlt das Feld, gilt der Artikel
+   * als nicht bestellt: ältere Aufrufer rechnen wie bisher.
+   */
+  orderedAt?: string | Date | null
+}
+
+/**
+ * Zählt die Bestellung noch?
+ *
+ * Nur, wenn sie seit dem letzten «auf die Liste» besteht (wie erledigte
+ * Pakete in `relevantLinks`): Kommt ein Artikel wieder auf die Liste, ist die
+ * alte Bestellung erledigt, ohne dass jemand sie löschen muss. Dieselbe Regel
+ * steht in SQL in `orderedItemCondition` (Backend, `item-mapper.ts`).
+ */
+export function isOrderRelevant(item: ItemStateInput): boolean {
+  if (item.orderedAt == null) return false
+  return timeOf(item.orderedAt) >= timeOf(item.listedAt)
 }
 
 export interface ItemShipmentLink {
@@ -120,6 +138,9 @@ function relevantLinks(
  * Der Zustand eines Artikels.
  *
  * Aufrufer übergeben nur Verknüpfungen zu **nicht gelöschten** Sendungen.
+ * Vorrang: zurück, besorgt, bereit, unterwegs, bestellt, offen. Abhaken lässt
+ * `ordered_at` stehen: Nimmt man den Haken zurück, ist der Artikel wieder
+ * «bestellt».
  * «Besorgt erst, wenn alle Pakete da sind» setzt `acquired_at` durch, nicht
  * diese Funktion.
  */
@@ -134,6 +155,8 @@ export function itemState(item: ItemStateInput, links: readonly ItemShipmentLink
   const inbound = open.filter((link) => link.direction === 'IN')
   if (inbound.some((link) => link.readyAt != null)) return 'READY'
   if (inbound.length > 0) return 'ON_THE_WAY'
+  // Bestellt ohne Sendung: ein verfolgtes Paket sagt mehr, deshalb erst hier.
+  if (isOrderRelevant(item)) return 'ORDERED'
   return 'OPEN'
 }
 

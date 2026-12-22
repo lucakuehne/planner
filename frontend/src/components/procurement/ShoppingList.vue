@@ -7,13 +7,14 @@ import {
   Globe,
   ListChecks,
   MapPin,
+  PackageCheck,
   RotateCcw,
   ShoppingBasket,
   Store,
   Truck,
   X,
 } from 'lucide-vue-next'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useProcurementItems, useRelistItem, useShops } from '@/api/queries'
 import Button from '@/components/ui/Button.vue'
@@ -21,6 +22,8 @@ import Card from '@/components/ui/Card.vue'
 import { overlayPendingTicks, useItemTicks } from '@/composables/useItemTicks'
 import { showNotice } from '@/composables/useNotices'
 import { openItem } from '@/composables/useProcurementDialogs'
+import { useReopenOrdered } from '@/composables/useReopenOrdered'
+import { splitShoppingList } from '@/lib/ordered-items'
 import ItemRow from './ItemRow.vue'
 import OrderDialog from './OrderDialog.vue'
 import PlanTripDialog from './PlanTripDialog.vue'
@@ -38,6 +41,13 @@ import { groupByMainShop } from './procurementFormat'
  * wandert in den zugeklappten Abschnitt «Besorgt» — von dort kommt es mit
  * einem Tipp zurück.
  *
+ * Bestelltes (eigener Zustand seit 22.12.2026) steht grau im offenen
+ * Abschnitt «Bestellt» nach den Gruppen: Es ist nicht mehr zu kaufen, aber
+ * noch nicht da. Ein eigener Abschnitt statt grau in der Ortsgruppe, damit
+ * die Gruppen (und ihre Zahlen, «Ich bin hier») nur zeigen, was noch zu
+ * besorgen ist, und man auf dem Handy auf einen Blick sieht, was kommt.
+ * Abhaken macht es zu besorgt, «Wieder offen» holt es zurück in die Gruppe.
+ *
  * Abhaken hier lernt keine Gangreihenfolge und wartet nicht auf Empfang
  * (das tut nur der Ladenmodus); wartende Haken aus dem Laden liegen aber
  * auch hier über den Serverdaten.
@@ -51,19 +61,16 @@ const list = useProcurementItems(filter)
 const shops = useShops()
 const relist = useRelistItem()
 const { tick, pending } = useItemTicks(null)
+const { reopen } = useReopenOrdered()
 
 const shown = computed(() => overlayPendingTicks(list.data.value?.items ?? [], pending.value))
 const waiting = computed(() => new Set(pending.value.map((t) => t.itemId)))
 
 /** Zurück unterwegs gehört noch auf die Liste — die Sache ist nicht erledigt. */
-const active = computed(() =>
-  shown.value.filter((item) => item.acquiredAt === null || item.state === 'RETURNING'),
-)
-const acquired = computed(() =>
-  shown.value
-    .filter((item) => item.acquiredAt !== null && item.state !== 'RETURNING')
-    .sort((a, b) => (b.acquiredAt ?? '').localeCompare(a.acquiredAt ?? '')),
-)
+const parts = computed(() => splitShoppingList(shown.value))
+const active = computed(() => parts.value.active)
+const ordered = computed(() => parts.value.ordered)
+const acquired = computed(() => parts.value.acquired)
 const acquiredTotal = computed(() => list.data.value?.acquiredTotal ?? 0)
 
 function byDueThenName(a: ProcurementItemDto, b: ProcurementItemDto): number {
@@ -136,6 +143,18 @@ function onOrdered(): void {
   stopSelecting()
 }
 
+async function reopenItem(item: ProcurementItemDto): Promise<void> {
+  try {
+    await reopen([item])
+    // Die Zeile wandert in ihre Ortsgruppe: Fokus auf die Überschrift
+    // «Bestellt», sonst (Abschnitt leer) auf den Anfang der Liste.
+    await nextTick()
+    ;(document.getElementById('ordered-title') ?? document.getElementById('shopping-list'))?.focus()
+  } catch (cause) {
+    showNotice('Besorgen', cause instanceof Error ? cause.message : 'Das hat nicht geklappt.')
+  }
+}
+
 async function relistItem(item: ProcurementItemDto): Promise<void> {
   try {
     await relist.mutateAsync(item.id)
@@ -150,7 +169,7 @@ function showMore(): void {
 </script>
 
 <template>
-  <div class="space-y-4" data-testid="shopping-list">
+  <div id="shopping-list" tabindex="-1" class="space-y-4 outline-none" data-testid="shopping-list">
     <div class="flex flex-wrap items-center gap-2">
       <template v-if="!selecting">
         <Button variant="outline" size="sm" @click="pickerOpen = true">
@@ -197,12 +216,12 @@ function showMore(): void {
     </p>
 
     <div
-      v-else-if="list.isSuccess.value && active.length === 0"
+      v-else-if="list.isSuccess.value && active.length === 0 && ordered.length === 0"
       class="flex flex-col items-center gap-2 py-12 text-center text-muted-foreground"
     >
       <ShoppingBasket class="size-8" aria-hidden="true" />
       <p class="text-sm">Nichts zu besorgen.</p>
-      <p class="text-xs">Mit «+ Neu» oder per Diktat erfassen, was fehlt.</p>
+      <p class="text-xs">Mit «+ Neu» diktieren, was fehlt, oder unter «Manuell» eintragen.</p>
     </div>
 
     <section
@@ -304,6 +323,46 @@ function showMore(): void {
           />
         </Card>
       </section>
+    </section>
+
+    <section
+      v-if="ordered.length > 0 && !selecting"
+      class="space-y-1.5"
+      data-testid="ordered-items"
+      aria-labelledby="ordered-title"
+    >
+      <h2
+        id="ordered-title"
+        tabindex="-1"
+        class="flex items-center outline-none gap-2 text-sm font-semibold"
+      >
+        <PackageCheck class="size-4 text-muted-foreground" aria-hidden="true" />
+        Bestellt
+        <span class="font-normal text-muted-foreground">· {{ ordered.length }}</span>
+      </h2>
+      <Card class="overflow-hidden bg-muted/40">
+        <ItemRow
+          v-for="item in ordered"
+          :key="item.id"
+          :item="item"
+          :waiting="waiting.has(item.id)"
+          @toggle="(value) => tick(item, value)"
+          @open="openItem(item.id)"
+        >
+          <template #end>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="shrink-0"
+              :aria-label="`${item.name} wieder offen`"
+              @click="reopenItem(item)"
+            >
+              <RotateCcw class="size-4" aria-hidden="true" />
+              <span class="max-sm:sr-only">Wieder offen</span>
+            </Button>
+          </template>
+        </ItemRow>
+      </Card>
     </section>
 
     <section v-if="acquired.length > 0 && !selecting" class="space-y-1.5">

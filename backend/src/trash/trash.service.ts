@@ -118,9 +118,10 @@ export class TrashService {
   /**
    * Wo Orte im Papierkorb noch stehen (Entwurf Orte, 5.2 und E12): offene
    * Aufgaben (möglicher Ort oder Gang-Ort, nicht gelöscht), künftige Termine,
-   * offene Besorgungen, offene Sendungen (Händler oder Abholort) und laufende
-   * Serien: deren Prototyp nennt den Ort ohne Fremdschlüssel, gerechnete
-   * Vorkommen haben keine Zeile (endgültig gelöscht fiele er dort still weg).
+   * offene Besorgungen (an diesem Ort oder dort bestellt), offene Sendungen
+   * (Händler oder Abholort) und laufende Serien: deren Prototyp nennt den Ort
+   * ohne Fremdschlüssel, gerechnete Vorkommen haben keine Zeile (endgültig
+   * gelöscht fiele er dort still weg).
    */
   private async placeUsage(
     workspaceId: string,
@@ -140,11 +141,13 @@ export class TrashService {
               (SELECT count(*)::int FROM events e
                 WHERE e.workspace_id = sh.workspace_id AND e.place_id = sh.id
                   AND e.deleted_at IS NULL AND e.ends_at > now()) AS events,
-              (SELECT count(DISTINCT pi.id)::int
-                 FROM procurement_item_shops pis
-                 JOIN procurement_items pi ON pi.id = pis.item_id
-                WHERE pis.shop_id = sh.id AND pi.deleted_at IS NULL
-                  AND pi.acquired_at IS NULL) AS items,
+              (SELECT count(*)::int FROM procurement_items pi
+                WHERE pi.workspace_id = sh.workspace_id AND pi.deleted_at IS NULL
+                  AND pi.acquired_at IS NULL
+                  AND (EXISTS (SELECT 1 FROM procurement_item_shops pis
+                                WHERE pis.item_id = pi.id AND pis.shop_id = sh.id)
+                       OR (pi.ordered_shop_id = sh.id
+                           AND pi.ordered_at >= pi.listed_at))) AS items,
               (SELECT count(*)::int FROM shipments sp
                 WHERE sp.workspace_id = sh.workspace_id AND sp.deleted_at IS NULL
                   AND sp.done_at IS NULL

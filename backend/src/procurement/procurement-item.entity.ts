@@ -22,7 +22,8 @@ import { Shop } from './shop.entity'
  * unterwegs, bereit und zurück ergeben sich aus den Sendungen. `listedAt`
  * hält fest, wann der Artikel (wieder) auf die Liste kam — erledigte Pakete
  * von davor zählen nicht mehr, sonst gälte «Milch» nach dem Wieder-Auflisten
- * sofort wieder als besorgt.
+ * sofort wieder als besorgt. Ebenso «bestellt» (`orderedAt`, seit 22.12.2026):
+ * eine Bestellung von vor dem letzten «auf die Liste» zählt nicht mehr.
  */
 @Entity('procurement_items')
 @Unique('ux_procurement_items_workspace_id_id', ['workspaceId', 'id'])
@@ -33,6 +34,7 @@ import { Shop } from './shop.entity'
 @Check('ck_procurement_items_name_length', `length(btrim(name)) BETWEEN 1 AND 200`)
 @Check('ck_procurement_items_quantity_length', `quantity IS NULL OR length(quantity) <= 50`)
 @Check('ck_procurement_items_note_length', `note IS NULL OR length(note) <= 2000`)
+@Check('ck_procurement_items_ordered', `ordered_shop_id IS NULL OR ordered_at IS NOT NULL`)
 export class ProcurementItem extends SoftDeletableEntity {
   @Column({ type: 'uuid' })
   workspaceId: string
@@ -56,6 +58,21 @@ export class ProcurementItem extends SoftDeletableEntity {
 
   @Column({ type: 'timestamptz', default: () => 'now()' })
   listedAt: Date
+
+  /**
+   * «Bestellt» ohne Sendung, seit wann (Migration `1788690000000-OrderedItems`).
+   * Zählt nur, solange `orderedAt >= listedAt` (siehe `isOrderRelevant`).
+   */
+  @Column({ type: 'timestamptz', nullable: true })
+  orderedAt: Date | null
+
+  /**
+   * Wo bestellt. Schlichte Spalte: Der zusammengesetzte Fremdschlüssel mit
+   * `ON DELETE SET NULL (ordered_shop_id)` steht nur in der Migration (wie
+   * bei `Shipment.shopId`).
+   */
+  @Column({ type: 'uuid', nullable: true })
+  orderedShopId: string | null
 
   /** «Kein bestimmter Ort · nicht mehr fragen» (Vervollständigen); CHECK in der Migration. */
   @Column({ type: 'text', array: true, default: () => "'{}'" })

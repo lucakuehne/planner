@@ -143,6 +143,8 @@ export const ACTIVITY_ACTION_LABELS: Record<string, string> = {
   acquired: 'besorgt',
   unacquired: 'nicht mehr besorgt',
   relisted: 'wieder auf die Liste gesetzt',
+  ordered: 'als bestellt markiert',
+  unordered: 'nicht mehr bestellt',
   // Besorgen: Sendungen
   split: 'aufgeteilt',
   merged: 'zusammengeführt',
@@ -209,6 +211,7 @@ const NOT_NEEDED_VALUE_LABELS: Record<string, string> = {
 /** Zustände eines Artikels auf der Einkaufsliste, im Klartext. */
 export const ITEM_STATE_LABELS: Record<string, string> = {
   OPEN: 'offen',
+  ORDERED: 'bestellt',
   ON_THE_WAY: 'unterwegs',
   READY: 'abholbereit',
   ACQUIRED: 'besorgt',

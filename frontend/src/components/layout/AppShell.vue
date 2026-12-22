@@ -7,6 +7,7 @@ import {
   ListChecks,
   LogOut,
   Menu,
+  Package,
   Pencil,
   Search,
   Settings,
@@ -141,6 +142,10 @@ onBeforeUnmount(closeNewEntry)
 const unconfigureNewEntry = configureNewEntry({
   navigate: (location) => void router.push(location),
   dictationHasCards: () => dictation.hasCards.value,
+  dictationAvailable: () =>
+    dictation.status.data.value?.enabled !== false ||
+    dictation.hasCards.value ||
+    dictation.hasText.value,
 })
 onBeforeUnmount(unconfigureNewEntry)
 onMounted(() => {
@@ -248,12 +253,21 @@ function isTagActive(tagId: string): boolean {
 
 /**
  * Besorgen ist kein Bereich im Sinne von `AREAS` (keine Tags, keine
- * Ansichten), hat aber mehrere Routen: Liste, Sendungen und Ladenmodus
- * heissen alle `besorgen…`.
+ * Ansichten), hat aber zwei Routen: Liste und Ladenmodus heissen beide
+ * `besorgen…`.
  */
 const isProcurementActive = computed(
   () => typeof route.name === 'string' && route.name.startsWith('besorgen'),
 )
+
+/**
+ * Sendungen: seit 22.12.2026 ein eigener Bereich (vorher ein Reiter von
+ * Besorgen). Am Computer ein Eintrag in der Seitenleiste neben «Besorgen»;
+ * auf dem Handy bleibt die Bodenleiste, wie sie ist, und «Sendungen» steht
+ * im «Mehr». Dort markiert sich «Mehr» selbst, solange man in den Sendungen
+ * ist, sonst stünde in der Bodenleiste nichts als aktuell da.
+ */
+const isShipmentsActive = computed(() => route.name === 'sendungen')
 
 async function logout(): Promise<void> {
   // Wartende Offline-Haken gehören zur Sitzung: sie dürfen weder in die
@@ -361,9 +375,9 @@ async function logout(): Promise<void> {
           {{ AREA_LABELS[area] }}
         </RouterLink>
 
-        <!-- Besorgen: Einkaufsliste und Sendungen. Unterwegs gebraucht wie
-             kaum etwas sonst — deshalb in der Bodenleiste, wo vorher die Suche
-             stand (sie ist jetzt die Lupe in der Kopfzeile). -->
+        <!-- Besorgen: die Einkaufsliste. Unterwegs gebraucht wie kaum etwas
+             sonst — deshalb in der Bodenleiste, wo vorher die Suche stand (sie
+             ist jetzt die Lupe in der Kopfzeile). -->
         <RouterLink
           :to="{ name: 'besorgen' }"
           class="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-xs md:min-h-0 md:flex-none md:flex-row md:justify-start md:gap-2.5 md:rounded-md md:px-3 md:py-2 md:text-sm"
@@ -378,17 +392,38 @@ async function logout(): Promise<void> {
           Besorgen
         </RouterLink>
 
+        <!-- Sendungen: eigener Bereich, am Computer neben Besorgen. Auf dem
+             Telefon nicht in der Bodenleiste (sie hätte sonst sechs Plätze),
+             sondern im «Mehr». -->
+        <RouterLink
+          :to="{ name: 'sendungen' }"
+          class="hidden items-center gap-2.5 rounded-md px-3 py-2 text-sm md:flex"
+          :class="
+            isShipmentsActive
+              ? 'bg-accent font-medium text-foreground'
+              : 'text-muted-foreground hover:bg-accent/60'
+          "
+          :aria-current="isShipmentsActive ? 'page' : undefined"
+          data-testid="shipments-nav"
+        >
+          <Package class="size-4 shrink-0" aria-hidden="true" />
+          Sendungen
+        </RouterLink>
+
         <!-- Nur auf dem Telefon: alles Übrige. Auf breiten Bildschirmen steht
              es unten in der Seitenleiste. -->
         <button
           type="button"
-          class="relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-xs text-muted-foreground md:hidden"
+          class="relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-xs md:hidden"
+          :class="isShipmentsActive ? 'text-foreground' : 'text-muted-foreground'"
           :aria-expanded="showMore"
           aria-controls="mehr-blatt"
           @click="showMore = true"
         >
           <Menu class="size-5 shrink-0" aria-hidden="true" />
           Mehr
+          <!-- Nicht nur farblich: Bildschirmleser hören, dass man gerade dort ist. -->
+          <span v-if="isShipmentsActive" class="sr-only">(aktuell: Sendungen)</span>
           <span
             v-if="pending > 0"
             class="absolute right-[calc(50%-1rem)] top-1.5 size-2 rounded-full bg-primary"
@@ -623,6 +658,7 @@ async function logout(): Promise<void> {
           </RouterLink>
           <RouterLink
             v-for="entry in [
+              { name: 'sendungen', label: 'Sendungen', icon: Package, badge: 0 },
               {
                 name: 'benachrichtigungen',
                 label: 'Benachrichtigungen',
@@ -643,6 +679,8 @@ async function logout(): Promise<void> {
             :key="entry.name"
             :to="{ name: entry.name }"
             class="flex min-h-12 items-center gap-3 rounded-md px-3 text-base hover:bg-accent/60"
+            :class="route.name === entry.name && 'bg-accent font-medium'"
+            :aria-current="route.name === entry.name ? 'page' : undefined"
           >
             <component
               :is="entry.icon"

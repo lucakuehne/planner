@@ -15,6 +15,8 @@ import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger'
 import {
   acquireItemSchema,
   createProcurementItemSchema,
+  orderItemsResultSchema,
+  orderItemsSchema,
   itemSuggestionSchema,
   procurementItemFilterSchema,
   procurementItemListSchema,
@@ -22,6 +24,7 @@ import {
   procurementItemWriteResultSchema,
   updateProcurementItemSchema,
   type ItemSuggestionDto,
+  type OrderItemsResultDto,
   type ProcurementItemDto,
   type ProcurementItemFilter,
   type ProcurementItemListDto,
@@ -36,6 +39,7 @@ import { ItemsService } from './items.service'
 class CreateProcurementItemDto extends createZodDto(createProcurementItemSchema) {}
 class UpdateProcurementItemDto extends createZodDto(updateProcurementItemSchema) {}
 class AcquireItemDto extends createZodDto(acquireItemSchema) {}
+class OrderItemsDto extends createZodDto(orderItemsSchema) {}
 
 const suggestQuerySchema = z.string().trim().min(1).max(100)
 
@@ -121,6 +125,20 @@ export class ItemsController {
   @ApiNoContent('Artikel in den Papierkorb gelegt')
   async remove(@Auth() ctx: AuthContext, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
     await this.items.remove(ctx, id)
+  }
+
+  /**
+   * «Bestellt bei …» ohne Sendung bzw. «Wieder offen», für mehrere Artikel.
+   * Idempotent: es zählt nur der Zielzustand; `changedItemIds` nennt, was
+   * sich geändert hat (darauf zielt das Rückgängig).
+   */
+  @Post('order')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Artikel als bestellt markieren oder wieder offen setzen' })
+  @ApiZodBody(OrderItemsDto)
+  @ApiZodResponse(orderItemsResultSchema)
+  async order(@Auth() ctx: AuthContext, @Body() body: OrderItemsDto): Promise<OrderItemsResultDto> {
+    return this.items.order(ctx, body)
   }
 
   /** Abhaken bzw. zurücknehmen. Idempotent: es zählt nur der Zielzustand. */

@@ -100,8 +100,21 @@ export type ShipmentState = (typeof SHIPMENT_STATES)[number]
 export const SHIPMENT_DONE_VIA = ['MANUAL', 'TASK', 'EVENT'] as const
 export type ShipmentDoneVia = (typeof SHIPMENT_DONE_VIA)[number]
 
-/** Abgeleiteter Zustand eines Artikels auf der Einkaufsliste. */
-export const ITEM_STATES = ['OPEN', 'ON_THE_WAY', 'READY', 'ACQUIRED', 'RETURNING'] as const
+/**
+ * Abgeleiteter Zustand eines Artikels auf der Einkaufsliste.
+ *
+ * `ORDERED` («bestellt», seit 22.12.2026): bestellt, aber ohne verfolgte
+ * Sendung. Der Artikel bleibt auf der Liste, gilt aber nicht mehr als zu
+ * kaufen, bis man ihn abhakt oder wieder auf offen setzt.
+ */
+export const ITEM_STATES = [
+  'OPEN',
+  'ORDERED',
+  'ON_THE_WAY',
+  'READY',
+  'ACQUIRED',
+  'RETURNING',
+] as const
 export type ItemState = (typeof ITEM_STATES)[number]
 
 /** Die Reiter der Sendungsliste. `EXPECTED` umfasst auch die überfälligen. */

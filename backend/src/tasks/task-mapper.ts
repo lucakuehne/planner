@@ -249,12 +249,13 @@ export const TASK_SELECT = `
     WHERE sp.task_id = t.id AND sp.deleted_at IS NULL AND sp.done_at IS NULL)
     AS shipment_count,
   -- Artikel im Zustand OPEN, die den Laden an irgendeiner Stelle führen:
-  -- nicht besorgt, nicht unterwegs (offene IN-Sendung), nicht auf dem
-  -- Rückweg (offene Rücksendung). Sendungen im Papierkorb zählen nicht.
+  -- nicht besorgt, nicht bestellt, nicht unterwegs (offene IN-Sendung), nicht
+  -- auf dem Rückweg (offene Rücksendung). Sendungen im Papierkorb zählen nicht.
   CASE WHEN sh.id IS NULL THEN NULL ELSE (
     SELECT count(*) FROM procurement_items pi
      WHERE pi.workspace_id = t.workspace_id
        AND pi.deleted_at IS NULL AND pi.acquired_at IS NULL
+       AND NOT (pi.ordered_at IS NOT NULL AND pi.ordered_at >= pi.listed_at)
        AND EXISTS (SELECT 1 FROM procurement_item_shops pis
                     WHERE pis.item_id = pi.id AND pis.shop_id = sh.id)
        AND NOT EXISTS (SELECT 1 FROM shipment_items si

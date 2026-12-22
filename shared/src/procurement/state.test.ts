@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   allInboundDone,
+  isOrderRelevant,
   isShipmentLate,
   itemState,
   nextWalkRank,
@@ -205,6 +206,38 @@ describe('itemState (Wahrheitstafel)', () => {
         link({ direction: 'OUT', outKind: 'RETURN', doneAt: '2026-11-27T10:00:00.000Z' }),
       ]),
     ).toBe('ACQUIRED')
+  })
+})
+
+describe('itemState: bestellt ohne Sendung', () => {
+  const bestellt = { ...offen, orderedAt: '2026-11-22T10:00:00.000Z' }
+
+  it('ist bestellt, solange nichts anderes mehr sagt', () => {
+    expect(itemState(bestellt, [])).toBe('ORDERED')
+    expect(isOrderRelevant(bestellt)).toBe(true)
+  })
+
+  it('lässt besorgt, unterwegs, bereit und zurück vorgehen', () => {
+    const abgehakt = { ...bestellt, acquiredAt: '2026-11-25T10:00:00.000Z' }
+    expect(itemState(abgehakt, [])).toBe('ACQUIRED')
+    expect(itemState(bestellt, [link()])).toBe('ON_THE_WAY')
+    expect(itemState(bestellt, [link({ readyAt: '2026-11-26T10:00:00.000Z' })])).toBe('READY')
+    expect(itemState(abgehakt, [link({ direction: 'OUT', outKind: 'RETURN' })])).toBe('RETURNING')
+  })
+
+  it('ist nach dem Zurücknehmen des Hakens wieder bestellt', () => {
+    expect(itemState({ ...bestellt, acquiredAt: null }, [])).toBe('ORDERED')
+  })
+
+  it('zählt eine Bestellung von vor dem Wieder-Auflisten nicht', () => {
+    const alt = { ...offen, orderedAt: VORHER }
+    expect(isOrderRelevant(alt)).toBe(false)
+    expect(itemState(alt, [])).toBe('OPEN')
+  })
+
+  it('rechnet ohne das Feld wie bisher', () => {
+    expect(isOrderRelevant(offen)).toBe(false)
+    expect(itemState({ ...offen, orderedAt: null }, [])).toBe('OPEN')
   })
 })
 

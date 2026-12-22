@@ -4,22 +4,26 @@ import { isFocusProxy, primeKeyboard } from '@/composables/useKeyboardHandoff'
 import { isWideLayout } from '@/composables/useMediaQuery'
 import {
   entryRouteQuery,
-  readLastKind,
+  forgetLastKind,
   wantsKeyboard,
-  writeLastKind,
   type EntryKind,
   type NewEntryContext,
 } from '@/lib/new-entry'
 
 /**
  * «Neu erfassen» — modulweit, wie `useProcurementDialogs`
- * (`docs/spec-erfassen.md`, 5.3).
+ * (`docs/spec-erfassen.md`, 5.3 und 20).
  *
  * Ab `md` ist es ein Fenster: Jede Ansicht setzt nur diesen Zustand (über
  * «+ Neu»), gezeigt wird das Fenster einmal in der `AppShell`. Die Nummer
  * `id` dient dort als Schlüssel: jedes Öffnen beginnt frisch. Darunter
  * (Handy) ist es die Seite `/erfassen`; die Navigation dorthin gibt die
  * `AppShell` als Umgebung herein (`configureNewEntry`).
+ *
+ * **Immer zuerst das Diktat** (seit 22.12.2026): «+ Neu» und der runde Knopf
+ * öffnen das Diktat, die Formulare stehen unter «Manuell». Eine Art wird
+ * nicht mehr gemerkt. Ein Einstieg, der gezielt ein Formular will, gibt die
+ * Art mit (`openNewEntry('event', …)`); sie öffnet dann unter «Manuell».
  *
  * **Warum eine Umgebung statt `import { router }`:** Sonst lüde dieses Modul
  * `router/index.ts`, das `table.ts` lädt, das (lazy) `CaptureView` lädt, das
@@ -39,18 +43,19 @@ export interface NewEntryEnvironment {
   navigate(location: RouteLocationRaw): void
   /** Für `wantsKeyboard`. */
   dictationHasCards(): boolean
-}
-
-/** Was eine Ansicht als Vorgabe für den runden Knopf anmeldet. */
-export interface EntryDefaults {
-  kind: EntryKind | 'zuletzt'
-  context: NewEntryContext
+  /**
+   * `false`, wenn das Diktat bekanntermassen nicht eingerichtet ist (dann
+   * zeigt «Neu erfassen» gleich die Auswahl, und keine Tastatur soll
+   * aufblitzen). Fehlt die Angabe oder ist der Stand unbekannt: `true`.
+   */
+  dictationAvailable?(): boolean
 }
 
 const request = shallowRef<NewEntryRequest | null>(null)
 let counter = 0
 let environment: NewEntryEnvironment | null = null
-let defaults: (() => EntryDefaults) | null = null
+/** Der Kontext der Ansicht für den runden Knopf (Tag-Filter, Kalenderanker). */
+let defaults: (() => NewEntryContext) | null = null
 
 /**
  * `localStorage` oder `null`. Schon das Lesen der Eigenschaft wirft in
@@ -87,34 +92,39 @@ function activeElement(): HTMLElement | null {
   return active
 }
 
-/** Einmal in `AppShell.setup`; die Rückgabe meldet ab (Aushängen der Shell). */
+/**
+ * Einmal in `AppShell.setup`; die Rückgabe meldet ab (Aushängen der Shell).
+ * Räumt dabei die frühere Erinnerung an die zuletzt genutzte Art weg.
+ */
 export function configureNewEntry(env: NewEntryEnvironment): () => void {
   environment = env
+  forgetLastKind(newEntryStorage())
   return () => {
     if (environment === env) environment = null
   }
 }
 
 /**
- * Öffnen, **synchron im Klick**: `'zuletzt'` nimmt die zuletzt genutzte Art
- * (Vorgabe Aufgabe). Nur Touch und eine Art mit Tastatur: der
- * Fokus-Stellvertreter (iOS öffnet die Tastatur nur im Tipp selbst). Breit
- * das Fenster, schmal die Seite.
+ * Öffnen, **synchron im Klick**. Vorgabe ist das Diktat; eine Formular-Art
+ * öffnet unter «Manuell» mit diesem Formular, `'manual'` mit der Auswahl.
+ * Nur Touch und eine Art mit Tastatur: der Fokus-Stellvertreter (iOS öffnet
+ * die Tastatur nur im Tipp selbst). Breit das Fenster, schmal die Seite.
  */
-export function openNewEntry(kind: EntryKind | 'zuletzt', context: NewEntryContext = {}): void {
-  const resolved = kind === 'zuletzt' ? readLastKind(newEntryStorage()) : kind
+export function openNewEntry(kind: EntryKind = 'dictation', context: NewEntryContext = {}): void {
   const returnTo = activeElement()
   const wide = isWideLayout()
   if (!wide && !environment) return
-  if (touchOnly() && wantsKeyboard(resolved, environment?.dictationHasCards() ?? false)) {
+  const shown =
+    kind === 'dictation' && environment?.dictationAvailable?.() === false ? 'manual' : kind
+  if (touchOnly() && wantsKeyboard(shown, environment?.dictationHasCards() ?? false)) {
     primeKeyboard()
   }
   if (wide) {
     counter += 1
-    request.value = { id: counter, kind: resolved, context: { ...context }, returnTo }
+    request.value = { id: counter, kind, context: { ...context }, returnTo }
     return
   }
-  environment?.navigate({ name: 'erfassen', query: entryRouteQuery(resolved, context) })
+  environment?.navigate({ name: 'erfassen', query: entryRouteQuery(kind, context) })
 }
 
 export function closeNewEntry(): void {
@@ -122,29 +132,20 @@ export function closeNewEntry(): void {
 }
 
 /**
- * Nach einem angelegten Eintrag (bzw. beim Diktat: nach «Aufteilen»): diese
- * Art nimmt «zuletzt» das nächste Mal. Ein blosser Wechsel zählt nie.
- */
-export function rememberKind(kind: EntryKind): void {
-  writeLastKind(newEntryStorage(), kind)
-}
-
-/**
- * Die Vorgabe der Ansicht für den runden Knopf. Ein Getter, also beim Tipp
+ * Der Kontext der Ansicht für den runden Knopf. Ein Getter, also beim Tipp
  * gelesen (Kalenderanker und Tag-Filter stimmen). Die Rückgabe meldet ab,
  * aber nur, wenn es noch die eigene Anmeldung ist.
  */
-export function registerEntryDefaults(get: () => EntryDefaults): () => void {
+export function registerEntryDefaults(get: () => NewEntryContext): () => void {
   defaults = get
   return () => {
     if (defaults === get) defaults = null
   }
 }
 
-/** Runder Knopf: mit der angemeldeten Vorgabe, sonst `'zuletzt'` und `{}`. */
+/** Runder Knopf: das Diktat, mit dem angemeldeten Kontext (sonst keinem). */
 export function openFromDefaults(): void {
-  const current = defaults?.() ?? { kind: 'zuletzt', context: {} }
-  openNewEntry(current.kind, current.context)
+  openNewEntry('dictation', defaults?.() ?? {})
 }
 
 export function useNewEntry() {

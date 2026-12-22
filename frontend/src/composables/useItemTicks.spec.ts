@@ -30,6 +30,9 @@ function item(id: string, overrides: Partial<ProcurementItemDto> = {}): Procurem
     neededBy: null,
     acquiredAt: null,
     listedAt: '2026-11-30T10:00:00.000Z',
+    orderedAt: null,
+    orderedShopId: null,
+    orderedShopName: null,
     state: 'OPEN',
     mainShopId: 'coop',
     shops: [],
@@ -352,6 +355,32 @@ describe('Ueberlagerung', () => {
     )
     expect(shown[0]!.state).toBe('OPEN')
     expect(shown[0]!.acquiredAt).toBeNull()
+  })
+
+  it('zeigt ein wartendes Zuruecknehmen eines bestellten Artikels als bestellt', async () => {
+    const t = await setup()
+    const shown = t.overlayPendingTicks(
+      [
+        item('maus', {
+          acquiredAt: '2026-12-01T08:00:00.000Z',
+          orderedAt: '2026-11-30T12:00:00.000Z',
+          state: 'ACQUIRED',
+        }),
+      ],
+      [
+        {
+          itemId: 'maus',
+          workspaceId: 'w1',
+          acquired: false,
+          shopId: 'coop',
+          tickPosition: null,
+          tickedAt: '2026-12-01T09:00:00.000Z',
+          queuedAt: '2026-12-01T09:00:00.000Z',
+          attempts: 0,
+        },
+      ],
+    )
+    expect(shown[0]!.state).toBe('ORDERED')
   })
 
   it('laesst Serverdaten stehen, die schon dem Zielzustand entsprechen', async () => {

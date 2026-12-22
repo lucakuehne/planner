@@ -1,77 +1,72 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { ENTRY_LABELS, entryTabId as tabId, kindForKey, type EntryKind } from '@/lib/new-entry'
+import { ref, watch } from 'vue'
+import { ENTRY_LABELS, entryTabId as tabId, kindForKey, type EntryTab } from '@/lib/new-entry'
 
 /**
- * Der Art-Umschalter von «Neu erfassen»: Diktat · Termin · Aufgabe ·
- * Besorgung · Sendung (`docs/spec-erfassen.md`, 5.2). Ohne eingerichtetes
- * Diktat (und ohne Text oder Karten) vier Reiter.
+ * Die Reiter von «Neu erfassen»: **Diktat · Manuell**
+ * (`docs/spec-erfassen.md`, 5.2 und 20). Das Diktat steht zuerst und ist
+ * die Vorgabe; «Manuell» führt zur Auswahl Termin · Aufgabe · Besorgung ·
+ * Sendung (`ManualKindChooser`) und von dort ins Formular. Ohne
+ * eingerichtetes Diktat (und ohne Text oder Karten) blendet die Oberfläche
+ * die Reiter ganz aus und zeigt gleich die Auswahl.
+ *
+ * Bewusst schlicht: zwei kurze Reiter links mit Unterstrich, nicht über die
+ * ganze Breite gestreckt — die Formulare sollen nicht mehr gleich laut
+ * auftreten wie das Diktat.
  *
  * Reiter nach dem Muster «Tabs» mit **manueller Aktivierung**: Tab erreicht
- * nur einen Reiter, die Pfeiltasten bewegen nur den Fokus (umlaufend über
- * die sichtbaren, `Home` und `End` an die Enden), gewechselt wird erst mit
- * Enter, Leertaste oder Klick. Ein Wechsel tauscht den Inhalt aus, und
- * ausser dem Titel geht dabei alles verloren — eine versehentliche
- * Pfeiltaste soll das nicht auslösen.
+ * nur einen Reiter, die Pfeiltasten bewegen nur den Fokus (umlaufend,
+ * `Home` und `End` an die Enden), gewechselt wird erst mit Enter,
+ * Leertaste oder Klick. Ein Wechsel tauscht den Inhalt aus, und ausser dem
+ * Titel geht dabei alles verloren — eine versehentliche Pfeiltaste soll das
+ * nicht auslösen.
  *
  * Während ein Formular speichert oder das Diktat übernimmt, ist der
  * Umschalter gesperrt: ein Wechsel hängte das Formular aus, bevor es
  * «gespeichert» und «schliessen» melden kann.
- *
- * Bewusst als Reiter mit Unterstrich und nicht als Segmente: In der Sendung
- * steht darunter die Auswahl «Art der Sendung», und zwei gleich aussehende
- * Auswahlen übereinander wären eine zu viel. Unter 360 px Breite in zwei
- * Zeilen; unter `sm` mit 13 px Schrift und schmalem Rand, damit «Besorgung»
- * bei 360 bis 390 px in einen Fünftel passt.
  *
  * `panelId`: Id des Inhalts (`role="tabpanel"`); die Reiter zeigen mit
  * `aria-controls` darauf, der Inhalt mit `aria-labelledby` auf den gewählten
  * Reiter (`tabId`).
  */
 const props = defineProps<{
-  modelValue: EntryKind
+  modelValue: EntryTab
   panelId: string
-  /** Die sichtbaren Arten, in der Reihenfolge von `ENTRY_KINDS`. */
-  kinds: readonly EntryKind[]
+  /** Die sichtbaren Reiter, in der Reihenfolge von `ENTRY_TABS`. */
+  tabs: readonly EntryTab[]
   disabled?: boolean
 }>()
 const emit = defineEmits<{
   /** `keyboard`: mit Enter oder Leertaste gewählt (dann bleibt der Fokus im Umschalter). */
-  select: [kind: EntryKind, keyboard: boolean]
+  select: [tab: EntryTab, keyboard: boolean]
 }>()
 
 const root = ref<HTMLElement | null>(null)
-const buttons = new Map<EntryKind, HTMLButtonElement>()
+const buttons = new Map<EntryTab, HTMLButtonElement>()
 
 /** Der Reiter mit `tabindex="0"`: der gewählte, solange die Pfeiltasten ihn nicht weiterrücken. */
-const focusable = ref<EntryKind>(props.modelValue)
+const focusable = ref<EntryTab>(props.modelValue)
 watch(
   () => props.modelValue,
-  (kind) => {
-    focusable.value = kind
+  (tab) => {
+    focusable.value = tab
   },
 )
 
-const grid = computed(() =>
-  props.kinds.length >= 5
-    ? 'grid-cols-3 min-[360px]:grid-cols-5'
-    : 'grid-cols-2 min-[360px]:grid-cols-4',
-)
-
-function setButton(kind: EntryKind, element: unknown): void {
-  if (element instanceof HTMLButtonElement) buttons.set(kind, element)
-  else buttons.delete(kind)
+function setButton(tab: EntryTab, element: unknown): void {
+  if (element instanceof HTMLButtonElement) buttons.set(tab, element)
+  else buttons.delete(tab)
 }
 
-function onClick(kind: EntryKind, event: MouseEvent): void {
-  if (props.disabled || kind === props.modelValue) return
+function onClick(tab: EntryTab, event: MouseEvent): void {
+  if (props.disabled || tab === props.modelValue) return
   // Enter und Leertaste lösen bei einem Knopf einen Klick mit `detail === 0` aus.
-  emit('select', kind, event.detail === 0)
+  emit('select', tab, event.detail === 0)
 }
 
 function onKeydown(event: KeyboardEvent): void {
   if (event.isComposing || event.ctrlKey || event.altKey || event.metaKey) return
-  const next = kindForKey(focusable.value, event.key, props.kinds)
+  const next = kindForKey(focusable.value, event.key, props.tabs)
   if (!next) return
   event.preventDefault()
   focusable.value = next
@@ -97,35 +92,34 @@ defineExpose({ focusSelected, element: root })
 <template>
   <div
     ref="root"
-    class="grid border-b"
-    :class="grid"
+    class="flex gap-4 border-b"
     role="tablist"
-    aria-label="Was erfassen?"
+    aria-label="Wie erfassen?"
     data-testid="new-entry-kinds"
     @keydown="onKeydown"
     @focusout="onFocusOut"
   >
     <button
-      v-for="kind in kinds"
-      :id="tabId(panelId, kind)"
-      :key="kind"
-      :ref="(element) => setButton(kind, element)"
+      v-for="tab in tabs"
+      :id="tabId(panelId, tab)"
+      :key="tab"
+      :ref="(element) => setButton(tab, element)"
       type="button"
       role="tab"
       :aria-controls="panelId"
-      class="-mb-px h-11 border-b-2 px-0.5 text-[0.8125rem] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-disabled:cursor-not-allowed aria-disabled:opacity-60 sm:h-9 sm:px-2 sm:text-sm"
+      class="-mb-px h-11 border-b-2 px-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-disabled:cursor-not-allowed aria-disabled:opacity-60 sm:h-9"
       :class="
-        kind === modelValue
+        tab === modelValue
           ? 'border-primary font-medium text-foreground'
           : 'border-transparent text-muted-foreground hover:text-foreground'
       "
-      :aria-selected="kind === modelValue"
-      :aria-disabled="disabled && kind !== modelValue ? 'true' : undefined"
-      :tabindex="kind === focusable ? 0 : -1"
-      :data-testid="`new-entry-kind-${kind}`"
-      @click="onClick(kind, $event)"
+      :aria-selected="tab === modelValue"
+      :aria-disabled="disabled && tab !== modelValue ? 'true' : undefined"
+      :tabindex="tab === focusable ? 0 : -1"
+      :data-testid="`new-entry-kind-${tab}`"
+      @click="onClick(tab, $event)"
     >
-      {{ ENTRY_LABELS[kind] }}
+      {{ ENTRY_LABELS[tab] }}
     </button>
   </div>
 </template>

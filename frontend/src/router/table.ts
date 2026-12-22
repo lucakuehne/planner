@@ -177,17 +177,30 @@ export const routes: RouteRecordRaw[] = [
         },
       },
       { path: 'kalender', redirect: (to) => ({ name: 'termine-kalender', query: to.query }) },
-      // Besorgen: **eine** Route für Liste und Sendungen. Die Shell schlüsselt
-      // ihre Ansicht nach `meta.art ?? name`; mit gemeinsamem Namen bleibt die
-      // Ansicht beim Reiterwechsel eingehängt (Auswahl und Aufgeklapptes
-      // bleiben). Kein Bereich im Sinne von
-      // `AREAS` — keine Tags, keine Ansichtsumschaltung.
+      // Besorgen: nur noch die Einkaufsliste. Sendungen sind seit 22.12.2026
+      // ein eigener Bereich (`sendungen`, unten): Eine Sendung muss nicht zu
+      // einer Besorgung gehören und umgekehrt. Beides kein Bereich im Sinne
+      // von `AREAS` — keine Tags, keine Ansichtsumschaltung.
       {
-        path: 'besorgen/:reiter(liste|sendungen)?',
+        path: 'besorgen',
         name: 'besorgen',
         component: () => import('@/views/ProcurementView.vue'),
-        props: (to) => ({ reiter: to.params.reiter === 'sendungen' ? 'sendungen' : 'liste' }),
         meta: { title: 'Besorgen' },
+      },
+      // Die alten Reiter-Adressen (Lesezeichen, PWA, `?weiter=`): Die Liste
+      // hiess auch `/besorgen/liste`, die Sendungen `/besorgen/sendungen`. Die
+      // Abfrage (`?status=` der Sendungen) wandert mit. Ohne Namen wie die
+      // übrigen alten Adressen.
+      { path: 'besorgen/liste', redirect: (to) => ({ name: 'besorgen', query: to.query }) },
+      {
+        path: 'besorgen/sendungen',
+        redirect: (to) => ({ name: 'sendungen', query: to.query }),
+      },
+      {
+        path: 'sendungen',
+        name: 'sendungen',
+        component: () => import('@/views/ShipmentsView.vue'),
+        meta: { title: 'Sendungen' },
       },
       {
         path: 'besorgen/laden/:shopId',

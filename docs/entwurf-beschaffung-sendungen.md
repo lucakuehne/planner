@@ -1,5 +1,11 @@
 # Besorgen & Sendungen — Entwurf
 
+> **Hinweis (22.12.2026, `docs/spec-besorgen-sendungen.md`, Hinweis oben):** Sendungen sind ein
+> eigener Bereich (`/sendungen`), Besorgen ist nur noch die Einkaufsliste. Die Verknüpfung Artikel ↔
+> Sendung ist freiwillig: «Bestellt bei …» markiert ohne Sendung als **bestellt** (eigener Zustand,
+> `docs/spec-besorgen-sendungen.md`, zweiter Hinweis vom 22.12.2026 oben) und bietet «Paket als
+> Sendung verfolgen» nur an; das Folgende über «Bestellt bei Digitec» gilt nur mit diesem Haken.
+
 > **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, O1–O3):** «Laden» heisst
 > jetzt **«Ort»**; Tabelle und API-Pfade bleiben `shops`. Ein Ort ist **vor Ort** (Adresse mit «In
 > Karten öffnen») oder **online** (Website); PrepMyMeal ist online. Online-Orte stehen auf der

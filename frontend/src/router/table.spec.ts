@@ -200,34 +200,20 @@ describe('alte Adressen', () => {
 })
 
 describe('Besorgen', () => {
-  it('fuehrt Liste und Sendungen unter demselben Namen', () => {
-    // Gleicher Name heisst: die Shell haengt die Ansicht beim Reiterwechsel
-    // nicht neu ein, und ihr Zustand bleibt stehen.
+  it('zeigt unter /besorgen nur noch die Einkaufsliste, ohne Reiter-Prop', () => {
     const liste = router.resolve('/besorgen')
-    const sendungen = router.resolve('/besorgen/sendungen')
     expect(liste.name).toBe('besorgen')
-    expect(sendungen.name).toBe('besorgen')
-    expect(router.resolve('/besorgen/liste').name).toBe('besorgen')
-    expect(sendungen.params.reiter).toBe('sendungen')
     expect(liste.meta.title).toBe('Besorgen')
-  })
-
-  it('reicht den Reiter als Prop durch, fehlend = Liste', () => {
-    const record = (path: string) => {
-      const resolved = router.resolve(path)
-      const match = resolved.matched[resolved.matched.length - 1]!
-      const props = match.props.default as (to: typeof resolved) => Record<string, unknown>
-      return props(resolved)
-    }
-    expect(record('/besorgen')).toEqual({ reiter: 'liste' })
-    expect(record('/besorgen/liste')).toEqual({ reiter: 'liste' })
-    expect(record('/besorgen/sendungen')).toEqual({ reiter: 'sendungen' })
-  })
-
-  it('verlinkt den Sendungen-Reiter ueber den Namen', () => {
-    const ziel = router.resolve({ name: 'besorgen', params: { reiter: 'sendungen' } })
-    expect(ziel.fullPath).toBe('/besorgen/sendungen')
+    expect(liste.params).toEqual({})
     expect(router.resolve({ name: 'besorgen' }).fullPath).toBe('/besorgen')
+    const match = liste.matched[liste.matched.length - 1]!
+    expect(match.props.default).toBeFalsy()
+  })
+
+  it('leitet die alte Listenadresse auf /besorgen um, samt Abfrage', async () => {
+    const ziel = await landet('/besorgen/liste?x=1')
+    expect(ziel.name).toBe('besorgen')
+    expect(ziel.fullPath).toBe('/besorgen?x=1')
   })
 
   it('oeffnet den Ladenmodus mit der Laden-Id', () => {
@@ -245,9 +231,36 @@ describe('Besorgen', () => {
   })
 
   it('ist nicht oeffentlich', () => {
-    for (const path of ['/besorgen', '/besorgen/sendungen', '/besorgen/laden/x']) {
+    for (const path of ['/besorgen', '/besorgen/laden/x']) {
       expect(router.resolve(path).meta.public, path).toBeFalsy()
     }
+  })
+})
+
+describe('Sendungen', () => {
+  it('sind ein eigener Bereich unter /sendungen', () => {
+    const ziel = router.resolve('/sendungen')
+    expect(ziel.name).toBe('sendungen')
+    expect(ziel.meta.title).toBe('Sendungen')
+    expect(ziel.meta.public).toBeFalsy()
+    expect(ziel.meta.art).toBeUndefined()
+    expect(router.resolve({ name: 'sendungen' }).fullPath).toBe('/sendungen')
+  })
+
+  it('leiten die alte Adresse /besorgen/sendungen weiter, samt ?status=', async () => {
+    expect((await landet('/besorgen/sendungen')).fullPath).toBe('/sendungen')
+    const ziel = await landet('/besorgen/sendungen?status=READY')
+    expect(ziel.name).toBe('sendungen')
+    expect(ziel.fullPath).toBe('/sendungen?status=READY')
+  })
+
+  it('tragen den Reiter in der Abfrage', () => {
+    const ziel = router.resolve({ name: 'sendungen', query: { status: 'DONE' } })
+    expect(ziel.fullPath).toBe('/sendungen?status=DONE')
+  })
+
+  it('sind auch nach der Weiterleitung nicht oeffentlich', async () => {
+    expect((await landet('/besorgen/sendungen')).meta.public).toBeFalsy()
   })
 })
 

@@ -2,7 +2,12 @@
 import type { ProcurementItemDto } from '@planner/shared'
 import { Check, CloudOff } from 'lucide-vue-next'
 import { computed } from 'vue'
-import { ITEM_STATE_BADGES, formatPlainDateRelative, todayPlain } from './procurementFormat'
+import {
+  ITEM_STATE_BADGES,
+  formatPlainDateRelative,
+  orderedLine,
+  todayPlain,
+} from './procurementFormat'
 
 /**
  * Eine Zeile der Einkaufsliste: Haken, Name, Menge, «bis», Zustandsmarke.
@@ -10,6 +15,9 @@ import { ITEM_STATE_BADGES, formatPlainDateRelative, todayPlain } from './procur
  * `large` ist der Ladenmodus: mindestens 56 px hoch und ein grosser Haken,
  * damit man mit dem Korb in der einen und dem Telefon in der anderen Hand
  * trifft. Im Auswahlmodus wird der Haken zur Auswahl («Bestellt bei …»).
+ *
+ * Bestellt (`ORDERED`): zurückgenommen grau, mit «bestellt bei … · seit …»
+ * statt «bis»; der Haken macht ihn wie gewohnt zu besorgt.
  */
 const props = defineProps<{
   item: ProcurementItemDto
@@ -26,8 +34,14 @@ const emit = defineEmits<{ toggle: [acquired: boolean]; select: []; open: [] }>(
 
 const done = computed(() => props.item.acquiredAt !== null)
 const badge = computed(() => ITEM_STATE_BADGES[props.item.state])
+const ordered = computed(() => props.item.state === 'ORDERED')
+const orderText = computed(() => orderedLine(props.item))
 const isDue = computed(
-  () => props.item.neededBy !== null && !done.value && props.item.neededBy <= todayPlain(),
+  () =>
+    props.item.neededBy !== null &&
+    !done.value &&
+    !ordered.value &&
+    props.item.neededBy <= todayPlain(),
 )
 
 function onBox(): void {
@@ -89,7 +103,7 @@ function onRow(): void {
           class="break-words"
           :class="[
             large ? 'text-base' : 'text-sm',
-            done ? 'text-muted-foreground line-through' : '',
+            done ? 'text-muted-foreground line-through' : ordered ? 'text-muted-foreground' : '',
           ]"
         >
           {{ item.name }}
@@ -97,9 +111,10 @@ function onRow(): void {
         <span v-if="item.quantity" class="text-sm text-muted-foreground">{{ item.quantity }}</span>
       </span>
       <span
-        v-if="item.neededBy || badge || waiting || item.note"
+        v-if="item.neededBy || badge || orderText || waiting || item.note"
         class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"
       >
+        <span v-if="orderText" data-testid="item-ordered">{{ orderText }}</span>
         <span v-if="item.neededBy" :class="isDue ? 'font-medium text-destructive' : ''">
           bis {{ formatPlainDateRelative(item.neededBy) }}
         </span>

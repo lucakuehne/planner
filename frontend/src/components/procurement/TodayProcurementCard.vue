@@ -21,6 +21,9 @@ import { openItem, openShipment } from '@/composables/useProcurementDialogs'
  * überfällig sind oder abgeholt bzw. aufgegeben werden müssen, und Artikel,
  * die bald gebraucht werden, ohne dass ein Einkauf geplant ist.
  *
+ * Steht ein Paket darunter, heisst die Karte «Besorgen und Sendungen» und
+ * führt zusätzlich in den eigenen Bereich `/sendungen` (seit 22.12.2026).
+ *
  * Ohne Inhalt erscheint die Karte gar nicht: ein leerer Kasten «Besorgen» auf
  * jeder Heute-Seite wäre Rauschen.
  */
@@ -72,6 +75,17 @@ function hintText(hint: ProcurementHintDto): { lead: string; detail: string } {
   }
 }
 
+/**
+ * Ein Paket steht auf der Karte (als Hinweis oder als Abholen/Aufgeben an
+ * einem Ort, auch wenn ein Gang den Hinweis schon abdeckt): dann auch der
+ * Link zu den Sendungen.
+ */
+const hasShipmentHints = computed(
+  () =>
+    props.procurement.hints.some((hint) => hint.shipmentId !== null) ||
+    props.procurement.shopCards.some((card) => card.pickups + card.dropoffs > 0),
+)
+
 function openHint(hint: ProcurementHintDto): void {
   if (hint.shipmentId) openShipment(hint.shipmentId)
   else if (hint.itemId) openItem(hint.itemId)
@@ -81,13 +95,27 @@ function openHint(hint: ProcurementHintDto): void {
 <template>
   <section v-if="visible" class="mb-6" data-testid="today-procurement">
     <div class="mb-2 flex items-end justify-between gap-2">
-      <h3 class="text-sm font-medium">Besorgen</h3>
-      <RouterLink
-        :to="{ name: 'besorgen' }"
-        class="text-xs text-muted-foreground underline-offset-2 hover:underline"
-      >
-        Zur Liste
-      </RouterLink>
+      <h3 class="text-sm font-medium">
+        {{ hasShipmentHints ? 'Besorgen und Sendungen' : 'Besorgen' }}
+      </h3>
+      <span class="flex items-center gap-3">
+        <!-- Sendungen sind ein eigener Bereich: ein eigener Link, sobald hier
+             ein Paket steht. -->
+        <RouterLink
+          v-if="hasShipmentHints"
+          :to="{ name: 'sendungen' }"
+          class="text-xs text-muted-foreground underline-offset-2 hover:underline"
+          data-testid="today-shipments-link"
+        >
+          Zu den Sendungen
+        </RouterLink>
+        <RouterLink
+          :to="{ name: 'besorgen' }"
+          class="text-xs text-muted-foreground underline-offset-2 hover:underline"
+        >
+          Zur Liste
+        </RouterLink>
+      </span>
     </div>
     <Card>
       <RouterLink

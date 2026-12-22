@@ -11,8 +11,8 @@ import {
   type ShipmentEntryKind,
   type UpdateShipmentRequest,
 } from '@planner/shared'
-import { CalendarClock, ClipboardList, ExternalLink, Trash2, X } from 'lucide-vue-next'
-import { computed, reactive, ref, watch } from 'vue'
+import { CalendarClock, ClipboardList, ExternalLink, Link2, Trash2, X } from 'lucide-vue-next'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import {
   useCreateShipment,
   useDeleteShipment,
@@ -319,6 +319,22 @@ function adoptDraft(): void {
 }
 
 // ── Artikel ──────────────────────────────────────────────────────────────────
+
+/*
+ * Artikel sind freiwillig (seit 22.12.2026): Eine Sendung muss nicht zu
+ * einer Besorgung gehören. Der Abschnitt steht deshalb zuunterst und ist
+ * zu, solange keiner verknüpft ist; «Artikel verknüpfen» klappt ihn auf.
+ * Verknüpfte Artikel zeigt er immer.
+ */
+const itemsOpen = ref(false)
+const showItems = computed(() => form.items.length > 0 || itemsOpen.value)
+
+/** Aufklappen und gleich in die Auswahl der Artikel. */
+async function openItems(): Promise<void> {
+  itemsOpen.value = true
+  await nextTick()
+  document.getElementById('shipment-add-item')?.focus()
+}
 
 /** IN nimmt offene Artikel (bestellt), OUT besorgte (zurück oder verschenkt). */
 const candidates = computed<ProcurementItemDto[]>(() => {
@@ -1023,8 +1039,35 @@ const subtitle = computed(() => {
           {{ direction === 'IN' ? 'Abholen einplanen' : 'Abgeben einplanen' }}
         </label>
 
-        <!-- Artikel -->
-        <section class="space-y-2" aria-labelledby="shipment-items-title">
+        <FormField id="shipment-note" label="Notiz" :error="fieldErrors.note">
+          <textarea
+            id="shipment-note"
+            v-model="form.note"
+            rows="2"
+            class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm max-md:text-base"
+          />
+        </FormField>
+
+        <!-- Artikel: freiwillig. Ganz unten und zu, solange keiner verknüpft
+             ist; «Artikel verknüpfen» klappt die Auswahl auf. -->
+        <button
+          v-if="!showItems && candidates.length > 0"
+          type="button"
+          class="flex min-h-11 items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+          :aria-expanded="false"
+          data-testid="shipment-link-items"
+          @click="openItems"
+        >
+          <Link2 class="size-4" aria-hidden="true" />
+          Artikel verknüpfen
+        </button>
+        <section
+          v-if="showItems"
+          id="shipment-items"
+          class="space-y-2"
+          aria-labelledby="shipment-items-title"
+          data-testid="shipment-items"
+        >
           <h3 id="shipment-items-title" class="text-sm font-medium">
             Artikel <span class="font-normal text-muted-foreground">(optional)</span>
           </h3>
@@ -1079,15 +1122,6 @@ const subtitle = computed(() => {
             </select>
           </div>
         </section>
-
-        <FormField id="shipment-note" label="Notiz" :error="fieldErrors.note">
-          <textarea
-            id="shipment-note"
-            v-model="form.note"
-            rows="2"
-            class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm max-md:text-base"
-          />
-        </FormField>
 
         <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
       </form>

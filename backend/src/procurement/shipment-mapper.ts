@@ -77,6 +77,7 @@ interface ShipmentItemRow {
   quantity: string | null
   acquired_at: Date | null
   listed_at: Date
+  ordered_at: Date | null
 }
 
 /**
@@ -127,7 +128,7 @@ export async function loadShipmentDtos(
 
   const itemRows = await db.query<ShipmentItemRow[]>(
     `SELECT si.shipment_id, si.item_id, si.quantity_note,
-            i.name, i.quantity, i.acquired_at, i.listed_at
+            i.name, i.quantity, i.acquired_at, i.listed_at, i.ordered_at
        FROM shipment_items si
        JOIN procurement_items i ON i.id = si.item_id AND i.deleted_at IS NULL
       WHERE si.shipment_id = ANY($1::uuid[])
@@ -145,7 +146,7 @@ export async function loadShipmentDtos(
       quantity: row.quantity,
       quantityNote: row.quantity_note,
       state: itemState(
-        { acquiredAt: row.acquired_at, listedAt: row.listed_at },
+        { acquiredAt: row.acquired_at, listedAt: row.listed_at, orderedAt: row.ordered_at },
         links.get(row.item_id) ?? [],
       ),
     })
@@ -293,8 +294,10 @@ export async function loadItemStates(
   const result = new Map<string, ItemState>()
   if (itemIds.length === 0) return result
   const ids = [...new Set(itemIds)]
-  const rows = await db.query<Array<{ id: string; acquired_at: Date | null; listed_at: Date }>>(
-    `SELECT id, acquired_at, listed_at FROM procurement_items
+  const rows = await db.query<
+    Array<{ id: string; acquired_at: Date | null; listed_at: Date; ordered_at: Date | null }>
+  >(
+    `SELECT id, acquired_at, listed_at, ordered_at FROM procurement_items
       WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL`,
     [ids],
   )
@@ -302,7 +305,10 @@ export async function loadItemStates(
   for (const row of rows) {
     result.set(
       row.id,
-      itemState({ acquiredAt: row.acquired_at, listedAt: row.listed_at }, links.get(row.id) ?? []),
+      itemState(
+        { acquiredAt: row.acquired_at, listedAt: row.listed_at, orderedAt: row.ordered_at },
+        links.get(row.id) ?? [],
+      ),
     )
   }
   return result

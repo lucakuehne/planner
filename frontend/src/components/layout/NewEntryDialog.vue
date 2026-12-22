@@ -12,9 +12,10 @@ import { isOpenDialog } from '@/lib/focus-trap'
 /**
  * Das Fenster «Neu erfassen» am Computer und Tablet, ab `md`
  * (`docs/spec-erfassen.md`, 9): zentriert, mit Überschrift, Schliessen-X,
- * Umschalter Diktat · Termin · Aufgabe · Besorgung · Sendung und dem Inhalt
- * der Art (`EntrySurface`). Löst den früheren Diktat-Dialog ab; dessen
- * Escape-Logik und die Anpassung an die iPad-Tastatur stehen hier.
+ * den Reitern Diktat · Manuell und dem Inhalt (`EntrySurface`; unter
+ * «Manuell» die Auswahl Termin · Aufgabe · Besorgung · Sendung und das
+ * Formular). Löst den früheren Diktat-Dialog ab; dessen Escape-Logik und
+ * die Anpassung an die iPad-Tastatur stehen hier.
  *
  * - **Höhe:** immer fest, beim Diktat wie bei den Formularen (das Diktat
  *   springt nicht zwischen Feld und Prüfliste, Formulare scrollen innen).
@@ -26,7 +27,7 @@ import { isOpenDialog } from '@/lib/focus-trap'
  *   Art (Diktat-Feld, Zeile, mit feinem Zeiger auch ins Formular), sonst auf
  *   die Überschrift. Hält der Fokus-Stellvertreter die iPad-Tastatur, geht
  *   sie ans Feld über. Beim Schliessen zurück auf «+ Neu».
- * - **Escape** hängt am Dokument (alle fünf Arten): nur, wenn dieses Fenster
+ * - **Escape** hängt am Dokument (Diktat, Auswahl, Formulare): nur, wenn dieses Fenster
  *   oben liegt, der Fokus im Fenster, in den Meldungen oder auf `body` steht,
  *   nie während einer Komposition und nie, wenn ein Feld die Taste schon
  *   verbraucht hat.

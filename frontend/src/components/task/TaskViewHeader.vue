@@ -35,9 +35,10 @@ const { activeTag } = props.state
       <!-- Aufgaben und Termine trennt die Seitenleiste; hier wird nur noch die
            Darstellung gewechselt — der Filter bleibt dabei erhalten. -->
       <ViewSwitch art="aufgaben" />
-      <!-- «+ Neu» wählt Aufgabe vor; der Tag-Filter geht mit, sonst verschwände
-           die neue Aufgabe gleich aus der Ansicht. -->
-      <NewEntryButton kind="task" :context="{ tagId: state.tagId.value || null }" />
+      <!-- «+ Neu» öffnet das Diktat; der Tag-Filter geht mit (eine Aufgabe
+           unter «Manuell» bekommt ihn), sonst verschwände sie gleich aus der
+           Ansicht. -->
+      <NewEntryButton :context="{ tagId: state.tagId.value || null }" />
     </div>
   </header>
 </template>

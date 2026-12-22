@@ -5,8 +5,7 @@ import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import EntrySurface from '@/components/entry/EntrySurface.vue'
 import { claimKeyboard, keyboardPrimed } from '@/composables/useKeyboardHandoff'
 import { finePointer, topModalDialog } from '@/composables/useModalFocus'
-import { newEntryStorage } from '@/composables/useNewEntry'
-import { entryFromQuery, readLastKind } from '@/lib/new-entry'
+import { entryFromQuery } from '@/lib/new-entry'
 
 /**
  * Die Seite «Neu erfassen» (`/erfassen`; `docs/spec-erfassen.md`, 3.2, 11
@@ -24,7 +23,9 @@ import { entryFromQuery, readLastKind } from '@/lib/new-entry'
  * App (Tieflink, neuer Tab) führt Zurück nach «Aktuell».
  *
  * Die Adresse trägt Art, Tag-Filter und Kalenderanker (`?art=`, `?tag=`,
- * `?datum=`); `?karte=` (offene Details) gilt nur bis zum Neuladen.
+ * `?datum=`); `?karte=` (offene Details) gilt nur bis zum Neuladen. Ohne
+ * (gültige) Art beginnt die Seite mit dem Diktat; `?art=manuell` zeigt die
+ * Auswahl unter «Manuell», `?art=termin` usw. gleich das Formular.
  *
  * Während des Speicherns bleibt die Seite stehen (Knopf und Escape tun
  * nichts, Browser-Zurück wird abgewiesen): Sonst verschwände sie, bevor
@@ -34,7 +35,7 @@ const route = useRoute()
 const router = useRouter()
 
 const fromQuery = entryFromQuery(route.query)
-const initialKind = fromQuery.kind ?? readLastKind(newEntryStorage())
+const initialKind = fromQuery.kind ?? 'dictation'
 const context = fromQuery.context
 
 const heading = ref<HTMLElement | null>(null)
