@@ -3,6 +3,8 @@ import { DICTATION_MAX_TEXT_CHARS, DICTATION_TEXT_COUNTER_FROM } from '@planner/
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import Button from '@/components/ui/Button.vue'
 import { injectDictation } from '@/composables/useDictation'
+import { useKeepAboveKeyboard } from '@/composables/useKeepAboveKeyboard'
+import { keyboardLikelyUp, useKeyboardInset } from '@/composables/useKeyboardInset'
 import { voiceSupported } from '@/composables/useDictationVoice'
 import { showNotice } from '@/composables/useNotices'
 import type { DictationSection } from '@/lib/dictation-drafts'
@@ -165,6 +167,30 @@ const placeholder = computed(() =>
     : 'Einfach alles diktieren: Termine, Aufgaben, Einkäufe, Pakete …',
 )
 const inDialog = computed(() => props.layout === 'dialog')
+
+/*
+ * Über der Bildschirmtastatur bleiben (24.12.2026, `docs/spec-erfassen.md`,
+ * 21): Auf der Seite `/erfassen` klebt die Knopfzeile mit offener Tastatur
+ * unten über ihr, und das grosse Feld schrumpft auf den sichtbaren Rest. In
+ * der Prüfliste («+ Noch etwas diktieren») und im Fenster rollt
+ * `useKeepAboveKeyboard` die Knöpfe beim Fokussieren über die Tastatur.
+ */
+const actions = ref<HTMLElement | null>(null)
+const { inset, viewportHeight } = useKeyboardInset()
+const pageKeyboard = computed(
+  () => props.layout === 'page' && !props.compact && keyboardLikelyUp(inset.value),
+)
+useKeepAboveKeyboard(field, actions, { skip: () => pageKeyboard.value })
+/** Platz über dem Feld (Kopf mit Reitern) und darunter (Hinweise, Knöpfe). */
+const PAGE_CHROME_PX = 240
+const pageFieldStyle = computed(() =>
+  pageKeyboard.value && viewportHeight.value
+    ? { flex: 'none', height: `${Math.max(96, viewportHeight.value - PAGE_CHROME_PX)}px` }
+    : undefined,
+)
+const actionsStyle = computed(() =>
+  pageKeyboard.value ? { bottom: `${inset.value}px` } : undefined,
+)
 /**
  * Mindesthöhe des grossen Felds: im Dialog höher, ausser bei wenig Höhe
  * (Telefon quer ist ab 768 px breit und landet im Dialog).
@@ -385,7 +411,7 @@ function remove(): void {
     :class="
       compact
         ? 'space-y-2'
-        : ['flex flex-auto flex-col gap-2 overflow-y-auto', inDialog ? 'min-h-0' : 'min-h-36']
+        : ['flex flex-auto flex-col gap-2', inDialog ? 'min-h-0 overflow-y-auto' : 'min-h-36']
     "
   >
     <template v-if="parsing || queued">
@@ -444,6 +470,7 @@ function remove(): void {
         :aria-describedby="platformHint ? `${id}-hint` : undefined"
         class="block w-full resize-none rounded-md border border-input bg-background px-3 py-2 text-base placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         :class="[tooLong && 'border-destructive', fieldSize]"
+        :style="pageFieldStyle"
         @input="onInput"
         @keydown="onKeydown"
       />
@@ -535,7 +562,15 @@ function remove(): void {
         </Button>
       </div>
 
-      <div v-if="!compact || section || showVoice" class="flex shrink-0 items-center gap-2">
+      <!-- Auf der Seite mit offener Tastatur klebt die Zeile unten über ihr. -->
+      <div
+        v-if="!compact || section || showVoice"
+        ref="actions"
+        class="flex shrink-0 items-center gap-2"
+        :class="pageKeyboard && 'sticky z-10 -mx-4 border-t bg-background px-4 py-2'"
+        :style="actionsStyle"
+        data-testid="dictation-actions"
+      >
         <Button
           v-if="removable && section"
           variant="ghost"

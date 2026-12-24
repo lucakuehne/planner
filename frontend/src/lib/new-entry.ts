@@ -221,12 +221,17 @@ export function entryFromQuery(query: Record<string, unknown>): {
 /**
  * Soll beim Öffnen die Bildschirmtastatur aufgehen (Fokus-Stellvertreter)?
  * Bei Aufgabe, Besorgung und Sendung ja (der Stellvertreter hält die
- * Tastatur, `focusTarget` gibt sie an das Titelfeld weiter), beim Diktat nur
- * ohne Prüfliste (Textfeld), beim Termin und bei der Auswahl unter
- * «Manuell» nie (der Fokus geht nicht in ein Feld).
+ * Tastatur, `focusTarget` gibt sie an das Titelfeld weiter). Beim Termin
+ * und bei der Auswahl unter «Manuell» nie (der Fokus geht nicht in ein Feld).
+ *
+ * **Beim Diktat nie** (seit 24.12.2026, `docs/spec-erfassen.md`, 21): Auf
+ * dem iPhone verdeckte die Tastatur sonst Mikrofon und «Aufteilen», und
+ * meist spricht man ohnehin. Wer tippen will, tippt ins Feld. Am Computer
+ * fokussiert `focusTarget` das Feld trotzdem (feiner Zeiger, keine
+ * Bildschirmtastatur). `dictationHasCards` bleibt für die Aufrufer stehen.
  */
-export function wantsKeyboard(kind: EntryKind, dictationHasCards: boolean): boolean {
-  if (kind === 'dictation') return !dictationHasCards
+export function wantsKeyboard(kind: EntryKind, _dictationHasCards: boolean): boolean {
+  if (kind === 'dictation') return false
   return kind !== 'event' && kind !== 'manual'
 }
 

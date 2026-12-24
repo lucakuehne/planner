@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { resumeScrollLock, suspendScrollLockForNavigation } from '@/composables/useScrollLock'
 import { tagQueryGuard } from '@/lib/features'
 import { useSessionStore } from '@/stores/session'
+import { isNarrowScreen, narrowViewRedirect } from './routes'
 import { routes } from './table'
 
 /**
@@ -65,6 +66,13 @@ router.beforeEach(async (to) => {
 // Ohne Tags in der Oberfläche fällt ein Tag-Filter aus alten Adressen weg
 // (`lib/features.ts`) — er wäre sonst unsichtbar wirksam. Der Hash bleibt.
 router.beforeEach(tagQueryGuard)
+
+// Auf dem Handy gibt es das Kanban der Aufgaben nicht (`NARROW_HIDDEN_VIEWS`):
+// Lesezeichen, die PWA und gemerkte Links führen dort in die Liste.
+router.beforeEach((to) => {
+  const target = narrowViewRedirect(to.meta, isNarrowScreen())
+  return target ? { name: target, query: to.query, hash: to.hash, replace: true } : true
+})
 
 // Ein Fenster kann über einen Seitenwechsel offen bleiben (Android-Zurück,
 // Meldung «Prüfen», Link aus einem Dialog). Die Scroll-Sperre löst sich

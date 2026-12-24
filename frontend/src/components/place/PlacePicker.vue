@@ -1,17 +1,25 @@
 <script setup lang="ts">
-import { MAX_TASK_PLACES, type ShopKind, type TaskPlaceDto } from '@planner/shared'
+import {
+  MAX_TASK_PLACES,
+  type PlaceSearchHitDto,
+  type ShopKind,
+  type TaskPlaceDto,
+} from '@planner/shared'
 import { Check, Globe, MapPin, Plus, Search, X } from 'lucide-vue-next'
 import { computed, nextTick, ref } from 'vue'
 import { useCreateShop, useShops } from '@/api/queries'
 import Button from '@/components/ui/Button.vue'
 import Input from '@/components/ui/Input.vue'
+import { fieldsFromHit } from '@/lib/place-search'
 import { orderPlaces, PLACE_KIND_LABELS, recentPlaceIds, rememberPlaces } from '@/lib/places'
+import PlaceSearchHits from './PlaceSearchHits.vue'
 
 /**
  * Die möglichen Orte einer Aufgabe (`docs/entwurf-orte-reihenfolge-nachfragen.md`,
  * 7.1): Marken der gewählten Orte mit ×, daneben «+ Ort». Die Auswahl hat eine
- * Suche, zuletzt benutzte Orte zuerst und «+ Neuer Ort» mit Name und Art; auf
- * dem Handy als eigene Seite mit grossen Zeilen.
+ * Suche, zuletzt benutzte Orte zuerst und «+ Neuer Ort» mit Name, Art und
+ * (vor Ort) Adresse; beim Namen sucht die Ortssuche in OpenStreetMap
+ * (`docs/spec-ortssuche.md`). Auf dem Handy als eigene Seite mit grossen Zeilen.
  *
  * Ein Ort macht keinen Termin und keinen Einkaufsgang. Ein Ort im Papierkorb
  * bleibt gewählt und erscheint grau (`known`).
@@ -91,12 +99,14 @@ function remove(id: string): void {
 const creating = ref(false)
 const newName = ref('')
 const newKind = ref<ShopKind>('STORE')
+const newAddress = ref('')
 const error = ref('')
 
 function startCreate(): void {
   creating.value = true
   newName.value = query.value.trim()
   newKind.value = 'STORE'
+  newAddress.value = ''
   error.value = ''
   void nextTick(() => document.getElementById(`${props.id}-neu`)?.focus())
 }
@@ -108,13 +118,34 @@ async function create(): Promise<void> {
     return
   }
   try {
-    const shop = await createShop.mutateAsync({ name, kind: newKind.value })
+    const address = newKind.value === 'STORE' ? newAddress.value.trim() || null : null
+    const shop = await createShop.mutateAsync({ name, kind: newKind.value, address })
     if (!full.value) model.value = [...model.value, shop.id]
     creating.value = false
     query.value = ''
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : 'Der Ort liess sich nicht anlegen.'
   }
+}
+
+const searchHits = ref<InstanceType<typeof PlaceSearchHits> | null>(null)
+
+/** Enter im Namen: zuerst ein vorgewählter Treffer, sonst anlegen. */
+function onNewNameKeydown(event: KeyboardEvent): void {
+  if (searchHits.value?.onKeydown(event)) return
+  if (event.key === 'Enter' && !event.isComposing) {
+    event.preventDefault()
+    void create()
+  }
+}
+
+/** Ein Treffer der Ortssuche: Name und Adresse übernehmen (der Name bleibt änderbar). */
+function pickHit(hit: PlaceSearchHitDto): void {
+  const fields = fieldsFromHit(hit)
+  newName.value = fields.name
+  newAddress.value = fields.address
+  newKind.value = 'STORE'
+  error.value = ''
 }
 </script>
 
@@ -223,8 +254,11 @@ async function create(): Promise<void> {
             v-model="newName"
             class="min-w-0 flex-1"
             placeholder="Name des Orts"
+            autocomplete="off"
             :invalid="Boolean(error)"
-            @keydown.enter.prevent="create"
+            :aria-controls="searchHits?.open ? searchHits.listboxId : undefined"
+            :aria-activedescendant="searchHits?.activeId"
+            @keydown="onNewNameKeydown"
           />
           <select
             v-model="newKind"
@@ -235,6 +269,21 @@ async function create(): Promise<void> {
             <option value="ONLINE">{{ PLACE_KIND_LABELS.ONLINE }}</option>
           </select>
         </div>
+        <PlaceSearchHits
+          ref="searchHits"
+          :text="newName"
+          :active="newKind === 'STORE'"
+          @pick="pickHit"
+        />
+        <Input
+          v-if="newKind === 'STORE'"
+          :id="`${id}-neu-adresse`"
+          v-model="newAddress"
+          placeholder="Adresse (freiwillig)"
+          aria-label="Adresse des Orts"
+          autocomplete="off"
+          @keydown.enter.prevent="create"
+        />
         <div class="flex gap-2">
           <Button type="button" size="sm" :loading="createShop.isPending.value" @click="create">
             Anlegen

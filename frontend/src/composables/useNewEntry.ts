@@ -108,7 +108,8 @@ export function configureNewEntry(env: NewEntryEnvironment): () => void {
  * Öffnen, **synchron im Klick**. Vorgabe ist das Diktat; eine Formular-Art
  * öffnet unter «Manuell» mit diesem Formular, `'manual'` mit der Auswahl.
  * Nur Touch und eine Art mit Tastatur: der Fokus-Stellvertreter (iOS öffnet
- * die Tastatur nur im Tipp selbst). Breit das Fenster, schmal die Seite.
+ * die Tastatur nur im Tipp selbst); das Diktat gehört seit 24.12.2026 nicht
+ * mehr dazu (`wantsKeyboard`). Breit das Fenster, schmal die Seite.
  */
 export function openNewEntry(kind: EntryKind = 'dictation', context: NewEntryContext = {}): void {
   const returnTo = activeElement()

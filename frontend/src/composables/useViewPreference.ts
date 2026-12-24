@@ -6,6 +6,7 @@ import {
   isNarrowScreen,
   isViewOf,
   storedViewOf,
+  viewShownOn,
   type Area,
   type View,
 } from '@/router/routes'
@@ -24,6 +25,10 @@ import {
  *
  * Gespeichert wird im Browser, also **je Gerät**: am Handy die Terminliste,
  * am Computer der Kalender, ohne dass das eine das andere überschreibt.
+ *
+ * Eine Ansicht, die es auf dem Handy nicht gibt (das Kanban der Aufgaben,
+ * `NARROW_HIDDEN_VIEWS`), bleibt gespeichert, zählt auf schmalem Bildschirm
+ * aber nicht: Links führen dann in die Vorgabe des Bereichs (die Liste).
  */
 const STORAGE_KEY = 'planner.ansicht'
 
@@ -86,14 +91,27 @@ watch(
   { deep: true },
 )
 
+/** Die gemerkte Ansicht, falls es sie auf diesem Bildschirm gibt, sonst die Vorgabe. */
+function shownViewOf(area: Area): View {
+  const narrow = isNarrowScreen()
+  const view = preference[area]
+  return viewShownOn(area, view, narrow) ? view : defaultViewOf(area, narrow)
+}
+
 export function useViewPreference() {
   return {
-    /** Die zuletzt benutzte Ansicht eines Bereichs. */
-    viewOf: (area: Area): View => preference[area],
+    /** Die zuletzt benutzte Ansicht eines Bereichs (auf dem Handy nie das Kanban). */
+    viewOf: (area: Area): View => shownViewOf(area),
     /** Das Ziel für einen Seitenleisten-Eintrag. */
-    routeNameFor: (area: Area): string => `${area}-${preference[area]}`,
+    routeNameFor: (area: Area): string => `${area}-${shownViewOf(area)}`,
     remember: (area: Area, view: View): void => {
-      if (isViewOf(area, view)) preference[area] = view
+      if (!isViewOf(area, view)) return
+      // Am Handy landet ein gemerktes Kanban in der Liste (Umleitung): das
+      // überschreibt die Wahl vom breiten Bildschirm nicht.
+      const narrow = isNarrowScreen()
+      const hidden = !viewShownOn(area, preference[area], narrow)
+      if (narrow && hidden && view === defaultViewOf(area, narrow)) return
+      preference[area] = view
     },
   }
 }

@@ -35,6 +35,17 @@ export const VIEWS_BY_AREA: Record<Area, readonly View[]> = {
   termine: ['liste', 'kalender'],
 }
 
+/**
+ * Ansichten, die es auf schmalen Bildschirmen (unter `md`) nicht gibt
+ * (24.12.2026). Das Kanban-Board der Aufgaben bringt auf dem Handy wenig:
+ * eine Spalte passt auf den Bildschirm, das Ziehen zwischen Spalten ist
+ * fummelig. Der Umschalter blendet es aus, `/aufgaben/kanban` führt auf dem
+ * Handy in die Liste (`narrowViewRedirect`); am Computer bleibt alles gleich.
+ */
+export const NARROW_HIDDEN_VIEWS: Partial<Record<Area, readonly View[]>> = {
+  aufgaben: ['kanban'],
+}
+
 export const AREA_LABELS: Record<Area, string> = {
   aufgaben: 'Aufgaben',
   termine: 'Termine',
@@ -70,6 +81,32 @@ export function isNarrowScreen(): boolean {
 /** Die Vorgabeansicht eines Bereichs — auf dem Handy eine andere als am Computer. */
 export function defaultViewOf(area: Area, narrow: boolean = isNarrowScreen()): View {
   return (narrow ? undefined : WIDE_DEFAULT_VIEW[area]) ?? VIEWS_BY_AREA[area][0]!
+}
+
+/** Gibt es diese Ansicht auf diesem Bildschirm? (Am Handy ohne Kanban.) */
+export function viewShownOn(area: Area, view: View, narrow: boolean): boolean {
+  return (
+    VIEWS_BY_AREA[area].includes(view) && !(narrow && NARROW_HIDDEN_VIEWS[area]?.includes(view))
+  )
+}
+
+/** Die Ansichten des Umschalters auf diesem Bildschirm. */
+export function viewsShownOn(area: Area, narrow: boolean): readonly View[] {
+  return VIEWS_BY_AREA[area].filter((view) => viewShownOn(area, view, narrow))
+}
+
+/**
+ * Wohin eine Bereichsroute auf diesem Bildschirm führt: `null`, wenn sie so
+ * bleibt; sonst der Name der Vorgabeansicht (am Handy `aufgaben-kanban` →
+ * `aufgaben-liste`).
+ */
+export function narrowViewRedirect(
+  meta: { art?: Area; ansicht?: View },
+  narrow: boolean,
+): string | null {
+  if (!meta.art || !meta.ansicht) return null
+  if (viewShownOn(meta.art, meta.ansicht, narrow)) return null
+  return `${meta.art}-${defaultViewOf(meta.art, narrow)}`
 }
 
 export function isArea(value: unknown): value is Area {

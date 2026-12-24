@@ -398,6 +398,7 @@ function finishClose(): void {
         ]
       "
       :style="onPage ? { bottom: keyboardUp ? `${inset}px` : '0px' } : undefined"
+      :data-keyboard-footer="onPage ? '' : undefined"
     >
       <p v-if="dictation.commitError.value" class="text-sm text-destructive" role="alert">
         {{ dictation.commitError.value }}

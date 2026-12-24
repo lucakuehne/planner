@@ -73,6 +73,7 @@ import type {
   UpdateUserSettingsRequest,
   UserSettingsDto,
   WorkspaceDto,
+  PlaceSearchResponseDto,
 } from '@planner/shared'
 import { VOICE_MIN_SECONDS } from '@planner/shared'
 import {
@@ -86,6 +87,7 @@ import {
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 import { api, toApiError } from './client'
 import { qk } from './queryKeys'
+import { placeSearchWanted } from '@/lib/place-search'
 
 /**
  * Abfragen und Mutationen an einer Stelle.
@@ -1308,6 +1310,33 @@ export function useShops() {
   return useQuery({
     queryKey: qk.procurement.shops(),
     queryFn: async (): Promise<ShopDto[]> => unwrap(await api.GET('/api/v1/procurement/shops')),
+  })
+}
+
+/**
+ * Ortssuche über OpenStreetMap (`docs/spec-ortssuche.md`). `query` ist
+ * schon entprellt (`usePlaceSearch`); unter drei Zeichen fragt nichts.
+ * Zehn Minuten frisch, wie der Zwischenspeicher des Servers.
+ */
+export function usePlaceSearchQuery(
+  query: MaybeRefOrGetter<string>,
+  /** «Genauer suchen» (Nominatim auf dem Server); beim Tippen `false`. */
+  explicit: MaybeRefOrGetter<boolean> = false,
+) {
+  return useQuery({
+    queryKey: computed(() => qk.placeSearch(toValue(query), toValue(explicit))),
+    queryFn: async ({ signal }): Promise<PlaceSearchResponseDto> =>
+      unwrap(
+        await api.GET('/api/v1/places/search', {
+          params: {
+            query: toValue(explicit) ? { q: toValue(query), explicit: '1' } : { q: toValue(query) },
+          },
+          signal,
+        }),
+      ),
+    enabled: computed(() => placeSearchWanted(toValue(query))),
+    staleTime: 10 * 60_000,
+    retry: false,
   })
 }
 

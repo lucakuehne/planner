@@ -118,6 +118,14 @@ const rawSchema = z.object({
     .min(0)
     .max(1440)
     .default(DICTATION_VOICE_DEFAULT_DAILY_MINUTES),
+
+  /**
+   * Ortssuche beim Anlegen eines Orts (OpenStreetMap: Photon, Rückfall
+   * Nominatim; `docs/spec-ortssuche.md`). Ohne Schlüssel; es geht nur der
+   * getippte Suchtext an den Dienst. `false` schaltet sie ab (dann tippt man
+   * Name und Adresse selbst).
+   */
+  PLACE_SEARCH_ENABLED: z.enum(['true', 'false']).default('true'),
 })
 
 export type RawEnv = z.infer<typeof rawSchema>
@@ -162,6 +170,8 @@ export interface AppConfig {
   trash: { retentionDays: number }
   automation: AutomationLimits
   jobs: { enabled: boolean }
+  /** Ortssuche über OpenStreetMap (ohne Schlüssel). */
+  placeSearch: { enabled: boolean }
 
   /** Diktat-Erfassung: nur mit Schlüssel aktiv. Der Schlüssel verlässt den Server nie. */
   dictation: {
@@ -259,6 +269,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     trash: { retentionDays: e.TRASH_RETENTION_DAYS },
     automation: resolveAutomationLimits(env as Record<string, string | undefined>),
     jobs: { enabled: e.JOBS_ENABLED === 'true' },
+    placeSearch: { enabled: e.PLACE_SEARCH_ENABLED === 'true' },
 
     dictation: {
       enabled: e.ANTHROPIC_API_KEY !== '',

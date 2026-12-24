@@ -1,7 +1,13 @@
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-router'
 import { describe, expect, it, vi } from 'vitest'
 import { routes } from './table'
-import { defaultViewOf, storedViewOf, VIEWS_BY_AREA } from './routes'
+import {
+  defaultViewOf,
+  narrowViewRedirect,
+  storedViewOf,
+  viewsShownOn,
+  VIEWS_BY_AREA,
+} from './routes'
 
 /**
  * Die Routentabelle.
@@ -311,5 +317,23 @@ describe('Vervollständigen', () => {
     expect(ziel.meta.title).toBe('Vervollständigen')
     expect(ziel.meta.vollseite).toBe(true)
     expect(ziel.meta.public).toBeFalsy()
+  })
+})
+
+describe('Kein Kanban am Handy (24.12.2026)', () => {
+  it('blendet das Kanban der Aufgaben nur schmal aus', () => {
+    expect(viewsShownOn('aufgaben', true)).toEqual(['liste', 'kalender'])
+    expect(viewsShownOn('aufgaben', false)).toEqual(['liste', 'kanban', 'kalender'])
+    expect(viewsShownOn('termine', true)).toEqual(['liste', 'kalender'])
+  })
+
+  it('leitet /aufgaben/kanban schmal in die Liste, breit nicht', () => {
+    const kanban = router.resolve('/aufgaben/kanban')
+    expect(kanban.name).toBe('aufgaben-kanban')
+    expect(narrowViewRedirect(kanban.meta, true)).toBe('aufgaben-liste')
+    expect(narrowViewRedirect(kanban.meta, false)).toBeNull()
+    expect(narrowViewRedirect(router.resolve('/aufgaben/liste').meta, true)).toBeNull()
+    expect(narrowViewRedirect(router.resolve('/termine/kalender').meta, true)).toBeNull()
+    expect(narrowViewRedirect(router.resolve('/besorgen').meta, true)).toBeNull()
   })
 })

@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import type { ShopDto, ShopKind } from '@planner/shared'
+import type { PlaceSearchHitDto, ShopDto, ShopKind } from '@planner/shared'
 import { computed, nextTick, ref } from 'vue'
 import { useCreateShop } from '@/api/queries'
 import Button from '@/components/ui/Button.vue'
+import PlaceSearchHits from '@/components/place/PlaceSearchHits.vue'
 import Input from '@/components/ui/Input.vue'
 import { ambiguousShopOf, draftShopValueForName, newShopNameOf } from '@/lib/dictation-forms'
+import { fieldsFromHit } from '@/lib/place-search'
 import { PLACE_KIND_LABELS } from '@/lib/places'
 
 /**
@@ -21,6 +23,9 @@ import { PLACE_KIND_LABELS } from '@/lib/places'
  * nichts an: der Wert heisst dann `new:<Name>`, angelegt wird erst beim
  * Übernehmen. Ein mehrdeutiger Laden aus dem Diktat steht als
  * `ambiguous:{…}` da, bis man einen wählt.
+ *
+ * Ausserhalb des Entwurfsmodus sucht der Name eines neuen Vor-Ort-Orts in
+ * OpenStreetMap (`docs/spec-ortssuche.md`); ein Treffer füllt Name und Adresse.
  */
 const props = defineProps<{
   id: string
@@ -43,6 +48,7 @@ const creating = ref(false)
 const newName = ref('')
 /** Art des neuen Orts — wählbar, ausser bei Abhol- und Abgabeorten. */
 const newPlaceKind = ref<ShopKind>('STORE')
+const newAddress = ref('')
 const error = ref('')
 const createShop = useCreateShop()
 
@@ -87,6 +93,7 @@ function onChange(event: Event): void {
   if (value === NEW) {
     creating.value = true
     error.value = ''
+    newAddress.value = ''
     newPlaceKind.value = props.storeOnly ? 'STORE' : (props.newKind ?? 'STORE')
     newName.value = newShopNameOf(model.value) ?? ambiguousShopOf(model.value)?.query ?? ''
     // Die Auswahl springt zurück, bis der neue Laden wirklich existiert.
@@ -112,7 +119,8 @@ async function create(): Promise<void> {
   }
   try {
     const kind = props.storeOnly ? 'STORE' : newPlaceKind.value
-    const shop = await createShop.mutateAsync({ name, kind })
+    const address = kind === 'STORE' ? newAddress.value.trim() || null : null
+    const shop = await createShop.mutateAsync({ name, kind, address })
     model.value = shop.id
     creating.value = false
     newName.value = ''
@@ -121,9 +129,34 @@ async function create(): Promise<void> {
   }
 }
 
+/** Ein Treffer der Ortssuche: Name und Adresse übernehmen. */
+function pickHit(hit: PlaceSearchHitDto): void {
+  const fields = fieldsFromHit(hit)
+  newName.value = fields.name
+  newAddress.value = fields.address
+  newPlaceKind.value = 'STORE'
+  error.value = ''
+}
+
+const searchHits = ref<InstanceType<typeof PlaceSearchHits> | null>(null)
+
+/** Enter im Namen: zuerst ein vorgewählter Treffer, sonst anlegen. */
+function onNewNameKeydown(event: KeyboardEvent): void {
+  if (searchHits.value?.onKeydown(event)) return
+  if (event.key === 'Enter' && !event.isComposing) {
+    event.preventDefault()
+    void create()
+  }
+}
+
+const searchActive = computed(
+  () => creating.value && !props.draftMode && (props.storeOnly || newPlaceKind.value === 'STORE'),
+)
+
 function cancel(): void {
   creating.value = false
   newName.value = ''
+  newAddress.value = ''
   error.value = ''
 }
 </script>
@@ -158,8 +191,11 @@ function cancel(): void {
         v-model="newName"
         class="min-w-0 flex-1"
         placeholder="Name des Orts"
+        autocomplete="off"
         :invalid="Boolean(error)"
-        @keydown.enter.prevent="create"
+        :aria-controls="searchHits?.open ? searchHits.listboxId : undefined"
+        :aria-activedescendant="searchHits?.activeId"
+        @keydown="onNewNameKeydown"
       />
       <select
         v-if="!storeOnly && !draftMode"
@@ -170,10 +206,24 @@ function cancel(): void {
         <option value="STORE">{{ PLACE_KIND_LABELS.STORE }}</option>
         <option value="ONLINE">{{ PLACE_KIND_LABELS.ONLINE }}</option>
       </select>
-      <Button size="sm" :loading="!draftMode && createShop.isPending.value" @click="create">
-        {{ draftMode ? 'Übernehmen' : 'Anlegen' }}
-      </Button>
-      <Button size="sm" variant="ghost" @click="cancel">Abbrechen</Button>
+      <!-- Treffer und Adresse vor den Knöpfen: auf dem Handy sieht man sie vor «Anlegen». -->
+      <div v-if="searchActive" class="w-full space-y-2">
+        <PlaceSearchHits ref="searchHits" :text="newName" @pick="pickHit" />
+        <Input
+          :id="`${id}-neu-adresse`"
+          v-model="newAddress"
+          placeholder="Adresse (freiwillig)"
+          aria-label="Adresse des Orts"
+          autocomplete="off"
+          @keydown.enter.prevent="create"
+        />
+      </div>
+      <div class="flex gap-2">
+        <Button size="sm" :loading="!draftMode && createShop.isPending.value" @click="create">
+          {{ draftMode ? 'Übernehmen' : 'Anlegen' }}
+        </Button>
+        <Button size="sm" variant="ghost" @click="cancel">Abbrechen</Button>
+      </div>
       <p v-if="draftMode" class="w-full text-xs text-muted-foreground">
         Wird erst beim Übernehmen der Karte angelegt.
       </p>

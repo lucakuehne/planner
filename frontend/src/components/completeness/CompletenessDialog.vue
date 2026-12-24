@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import CompletenessFlow from '@/components/completeness/CompletenessFlow.vue'
 import type { CompletenessRequest } from '@/composables/useCompleteness'
+import { keyboardLikelyUp, useKeyboardInset } from '@/composables/useKeyboardInset'
 import { topModalDialog, useModalFocus } from '@/composables/useModalFocus'
 
 /**
@@ -16,6 +17,22 @@ const emit = defineEmits<{ close: [] }>()
 const panel = ref<HTMLElement | null>(null)
 const flow = ref<InstanceType<typeof CompletenessFlow> | null>(null)
 let pressedOnBackdrop = false
+
+/*
+ * Bildschirmtastatur offen (iPad, Telefon quer, «Antwort sagen»): oben
+ * ausrichten und die Höhe auf den sichtbaren Ausschnitt begrenzen wie bei
+ * «Neu erfassen», sonst blieben «Senden» und «Abbrechen» unter der Tastatur.
+ */
+const { inset, viewportHeight, offsetTop } = useKeyboardInset()
+const keyboardUp = computed(() => keyboardLikelyUp(inset.value))
+const backdropStyle = computed(() =>
+  keyboardUp.value ? { paddingTop: `${16 + offsetTop.value}px` } : undefined,
+)
+const panelStyle = computed(() =>
+  keyboardUp.value && viewportHeight.value
+    ? { height: `min(40rem, ${Math.max(0, viewportHeight.value - 32)}px)` }
+    : undefined,
+)
 
 useModalFocus(panel, {
   initialFocus: (root) => root.querySelector<HTMLElement>('[data-completeness-heading]'),
@@ -49,7 +66,9 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 
 <template>
   <div
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+    class="fixed inset-0 z-50 flex justify-center bg-black/40 p-4"
+    :class="keyboardUp ? 'items-start' : 'items-center'"
+    :style="backdropStyle"
     @pointerdown="onBackdropPointerDown"
     @click="onBackdropClick"
   >
@@ -59,6 +78,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
       role="dialog"
       aria-modal="true"
       aria-label="Vervollständigen"
+      :style="panelStyle"
       tabindex="-1"
       data-testid="completeness-dialog"
     >

@@ -239,8 +239,8 @@ describe('wantsKeyboard', () => {
     }
   })
 
-  it('beim Diktat nur ohne Prüfliste', () => {
-    expect(wantsKeyboard('dictation', false)).toBe(true)
+  it('beim Diktat nie (24.12.2026: die Tastatur verdeckte Mikrofon und «Aufteilen»)', () => {
+    expect(wantsKeyboard('dictation', false)).toBe(false)
     expect(wantsKeyboard('dictation', true)).toBe(false)
   })
 

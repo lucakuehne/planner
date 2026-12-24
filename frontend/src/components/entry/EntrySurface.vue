@@ -140,7 +140,9 @@ function formField(): HTMLElement | null {
 
 /**
  * Das Feld für den ersten Fokus, ohne selbst zu fokussieren
- * (`docs/spec-erfassen.md`, 9.2): Diktat ohne Karten das Textfeld; in der
+ * (`docs/spec-erfassen.md`, 9.2 und 21): Diktat ohne Karten das Textfeld,
+ * aber nur mit feinem Zeiger (auf dem Handy ginge sonst die Tastatur auf und
+ * verdeckte Mikrofon und «Aufteilen»); in der
  * Auswahl mit feinem Zeiger der Knopf der zuletzt offenen (sonst ersten)
  * Art; im Formular das erste Feld, aber nur mit feinem Zeiger oder wenn der
  * Stellvertreter die Tastatur hält. `null`: die Überschrift.
@@ -148,7 +150,9 @@ function formField(): HTMLElement | null {
 function focusTarget(): HTMLElement | null {
   const root = contentRoot.value
   if (!root) return null
-  if (activeKind.value === 'dictation') return dictation.hasCards.value ? null : fieldIn(root)
+  if (activeKind.value === 'dictation') {
+    return dictation.hasCards.value || !finePointer() ? null : fieldIn(root)
+  }
   if (activeKind.value === 'manual') {
     return finePointer() ? (chooserRef.value?.button(lastForm.value) ?? null) : null
   }

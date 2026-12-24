@@ -82,6 +82,14 @@ export const qk = {
   // Besorgen: Läden, Einkaufsliste, Sendungen. Ein gemeinsames Präfix, weil
   // fast jede Handlung mehrere davon betrifft (ein erhaltenes Paket ändert
   // Sendung, Artikel und Ladenmodus).
+  /**
+   * Ortssuche (OpenStreetMap über den Server). Bewusst nicht unter
+   * `procurement`: jede Änderung beim Besorgen entwertet jenes Präfix, die
+   * Treffer der Suche ändern sich dadurch aber nicht.
+   */
+  placeSearch: (q: string, explicit = false) =>
+    ['place-search', q, explicit ? 'genau' : 'tippen'] as const,
+
   procurement: {
     all: ['procurement'] as const,
     shops: () => [...qk.procurement.all, 'shops'] as const,

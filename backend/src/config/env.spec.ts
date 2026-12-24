@@ -66,6 +66,14 @@ describe('loadConfig', () => {
     expect(loadConfig({ ...base, RULE_MAX_CASCADE_DEPTH: '5' }).automation.maxCascadeDepth).toBe(5)
   })
 
+  it('schaltet die Ortssuche per PLACE_SEARCH_ENABLED (Vorgabe an)', () => {
+    expect(loadConfig({ ...base }).placeSearch.enabled).toBe(true)
+    expect(loadConfig({ ...base, PLACE_SEARCH_ENABLED: 'false' }).placeSearch.enabled).toBe(false)
+    expect(() => loadConfig({ ...base, PLACE_SEARCH_ENABLED: 'ja' })).toThrow(
+      /PLACE_SEARCH_ENABLED/,
+    )
+  })
+
   describe('Diktat-Erfassung', () => {
     // Erfunden; die echte .env liest dieser Test nie (loadConfig bekommt ein eigenes Objekt).
     const FAKE_KEY = 'sk-ant-test-nicht-echt'

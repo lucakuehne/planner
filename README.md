@@ -17,12 +17,12 @@ Als Nächstes kommt Stufe 2: Zeitblöcke per Drag&Drop, Split-Ansicht, Kapazitä
 
 Die beiden Bereiche sind gleichwertig, aber nicht gleichartig — deshalb haben sie **nicht dieselben Ansichten**:
 
-| Bereich      | Ansichten                              |
-| ------------ | -------------------------------------- |
-| **Aufgaben** | Liste · Kanban · Kalender              |
-| **Termine**  | Liste · Kalender (Tag / Woche / Monat) |
+| Bereich      | Ansichten                               |
+| ------------ | --------------------------------------- |
+| **Aufgaben** | Liste · Kanban (nur ab `md`) · Kalender |
+| **Termine**  | Liste · Kalender (Tag / Woche / Monat)  |
 
-Eine Aufgabe hat einen Status und wandert durch ihn hindurch; ein Termin hat einen Zeitpunkt. Ein Board für Termine hätte keine Spalten, die etwas bedeuten. Die **Terminliste** (seit Dezember 2026) zeigt die Termine ab heute nach Tagen gruppiert, in Abschnitten zu vier Wochen («Weitere 4 Wochen laden», Vergangenes über «Vergangene Termine zeigen»); sie liest dieselben Kalenderfenster wie der Kalender, Serien sind dort schon expandiert. **Vorgabe je Gerät:** auf dem Handy (unter `md`) die Liste, am Computer der Kalender; die Wahl merkt sich jedes Gerät selbst (`docs/spec-terminliste.md`). Welche Ansichten ein Bereich hat, steht an genau einer Stelle: `VIEWS_BY_AREA` in `frontend/src/router/routes.ts`. Daraus entstehen die Routen **und** der Umschalter; eine vierte Ansicht kostet dort einen Eintrag.
+Eine Aufgabe hat einen Status und wandert durch ihn hindurch; ein Termin hat einen Zeitpunkt. Ein Board für Termine hätte keine Spalten, die etwas bedeuten. Die **Terminliste** (seit Dezember 2026) zeigt die Termine ab heute nach Tagen gruppiert, in Abschnitten zu vier Wochen («Weitere 4 Wochen laden», Vergangenes über «Vergangene Termine zeigen»); sie liest dieselben Kalenderfenster wie der Kalender, Serien sind dort schon expandiert. **Vorgabe je Gerät:** auf dem Handy (unter `md`) die Liste, am Computer der Kalender; die Wahl merkt sich jedes Gerät selbst (`docs/spec-terminliste.md`). Welche Ansichten ein Bereich hat, steht an genau einer Stelle: `VIEWS_BY_AREA` in `frontend/src/router/routes.ts`. Daraus entstehen die Routen **und** der Umschalter; eine vierte Ansicht kostet dort einen Eintrag. **Kein Kanban auf dem Handy** (seit 24.12.2026): `NARROW_HIDDEN_VIEWS` blendet es unter `md` im Umschalter aus, und `/aufgaben/kanban` führt dort in die Liste; ein am Computer gemerktes Kanban bleibt gespeichert.
 
 Neues entsteht an einem Ort, «Neu erfassen». Hauptweg ist das **Diktat** (sprechen oder schreiben); es steht immer zuerst. Daneben liegt der unauffällige Reiter **«Manuell»** mit der Auswahl Termin · Aufgabe · Besorgung · Sendung und dann dem vollen Formular, «‹ Andere Art» führt zurück (seit 22.12.2026; eine zuletzt genutzte Art wird nicht mehr gemerkt). Am Computer und Tablet öffnet der Knopf **«+ Neu»** in den Kopfzeilen der Hauptansichten (Aktuell, Aufgaben, Termine, Besorgen, Sendungen) das Fenster «Neu erfassen», auf dem Handy führt der runde Knopf auf die Seite «Neu erfassen» (`/erfassen`, `?art=manuell` für die Auswahl). Der Kalendertag geht an einen Termin unter «Manuell» mit, der Tag-Filter nur, solange Tags sichtbar sind (`docs/spec-erfassen.md`, 20). Daneben bleibt der Klick in einen Zeitslot des Kalenders. Das Diktat kann auch Bestehendes verschieben, ändern, erledigen und löschen; die Prüfliste zeigt vorher und nachher, «Rückgängig» nimmt Änderungen zurück (`docs/spec-diktat-aendern.md`).
 
@@ -90,6 +90,8 @@ Im Betrieb läuft **ein Container**: das Backend liefert neben der API auch die 
 Jeder Push auf `main` prüft den Stand (Typen, Lint, Unit- und API-Tests), baut das Image nach `ghcr.io` und schreibt danach den Stack mit festem Image-Tag in den Branch `deploy`. Portainer fragt diesen Branch regelmässig ab und rollt Änderungen selbst aus; ein Rollback ist ein `git revert` im Branch `deploy`. Die App ist nur über den Reverse Proxy erreichbar: entweder in dessen Docker-Netz oder über einen Port, der nur auf `127.0.0.1` lauscht.
 
 Einrichtung von GitHub, Token, Portainer, Reverse Proxy und alle Umgebungsvariablen: **[docs/betrieb.md](docs/betrieb.md)**.
+
+Die Ortssuche beim Anlegen eines Orts fragt vom Server aus OpenStreetMap (Photon; Nominatim nur auf «Genauer suchen»), ohne Schlüssel; nur der getippte Suchtext geht hinaus. Abschalten mit `PLACE_SEARCH_ENABLED=false` (Vorgabe `true`; Einzelheiten in [docs/betrieb.md](docs/betrieb.md), Abschnitt «Ortssuche»).
 
 ## Befehle
 

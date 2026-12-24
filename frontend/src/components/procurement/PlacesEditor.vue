@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import type { ShopDto, ShopKind } from '@planner/shared'
-import { ExternalLink, Globe, MapPin, Plus, Trash2 } from 'lucide-vue-next'
-import { computed, reactive, ref, watch } from 'vue'
+import type { PlaceSearchHitDto, ShopDto, ShopKind } from '@planner/shared'
+import { ExternalLink, Globe, MapPin, Plus, Search, Trash2 } from 'lucide-vue-next'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useCreateShop, useDeleteShop, useShops, useUpdateShop } from '@/api/queries'
 import Button from '@/components/ui/Button.vue'
+import PlaceSearchHits from '@/components/place/PlaceSearchHits.vue'
 import Input from '@/components/ui/Input.vue'
 import { showNotice } from '@/composables/useNotices'
+import { fieldsFromHit } from '@/lib/place-search'
 import { mapsUrl, normalizeWebsite, PLACE_KIND_LABELS, websiteError } from '@/lib/places'
 
 /**
@@ -13,6 +15,11 @@ import { mapsUrl, normalizeWebsite, PLACE_KIND_LABELS, websiteError } from '@/li
  * 2.1 und 7.6): Name, Art (vor Ort oder online), Adresse mit «In Karten
  * öffnen», Website, übliche Dauer eines Einkaufs. In den Einstellungen und aus
  * Besorgen («Orte verwalten»).
+ *
+ * Beim neuen Ort sucht der Name in OpenStreetMap (`docs/spec-ortssuche.md`):
+ * Ein Treffer füllt Name und Adresse. Beim Bearbeiten öffnet «Adresse suchen»
+ * ein eigenes Suchfeld (das Adressfeld selbst speichert beim Verlassen und
+ * sucht nicht); ein Treffer setzt die Adresse und speichert.
  *
  * Gespeichert wird je Zeile, sobald man sie verlässt — eine Liste mit einem
  * einzigen «Speichern» am Ende verlöre bei einem Namenskonflikt alle anderen
@@ -232,6 +239,66 @@ async function add(): Promise<void> {
   }
 }
 
+/** Neuer Ort: ein Treffer füllt Name und Adresse. */
+function pickNew(hit: PlaceSearchHitDto): void {
+  const fields = fieldsFromHit(hit)
+  fresh.name = fields.name
+  fresh.address = fields.address
+  fresh.kind = 'STORE'
+  newError.value = ''
+}
+
+const newHits = ref<InstanceType<typeof PlaceSearchHits> | null>(null)
+
+/*
+ * Bestehender Ort: «Adresse suchen» öffnet ein eigenes Suchfeld. Das
+ * Adressfeld speichert beim Verlassen und bei Enter; suchte es selbst, würde
+ * der Suchtext («Coop Uster») als Adresse gespeichert.
+ */
+const addressSearchFor = ref<string | null>(null)
+const addressQuery = ref('')
+/** In `v-for` ist die Vorlagen-Referenz eine Liste; offen ist höchstens eine Suche. */
+const addressHits = ref<Array<InstanceType<typeof PlaceSearchHits>>>([])
+
+function openAddressSearch(shop: ShopDto): void {
+  addressSearchFor.value = shop.id
+  addressQuery.value = shop.name
+  void nextTick(() => {
+    const input = document.getElementById(`shop-address-search-${shop.id}`)
+    if (input instanceof HTMLInputElement) {
+      input.focus()
+      input.select()
+    }
+  })
+}
+
+function closeAddressSearch(shop: ShopDto): void {
+  addressSearchFor.value = null
+  addressQuery.value = ''
+  void nextTick(() => document.getElementById(`shop-address-${shop.id}`)?.focus())
+}
+
+function onAddressSearchKeydown(shop: ShopDto, event: KeyboardEvent): void {
+  if (addressHits.value[0]?.onKeydown(event)) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    closeAddressSearch(shop)
+  } else if (event.key === 'Enter') {
+    // Enter ohne vorgewählten Treffer speichert nichts: Es ist ein Suchfeld.
+    event.preventDefault()
+  }
+}
+
+/** Ein Treffer setzt die Adresse und speichert gleich. */
+function pickAddress(shop: ShopDto, hit: PlaceSearchHitDto): void {
+  const draft = drafts.get(shop.id)
+  if (!draft) return
+  draft.address = fieldsFromHit(hit).address
+  addressSearchFor.value = null
+  addressQuery.value = ''
+  void save(shop)
+}
+
 function counts(shop: ShopDto): string {
   const parts: string[] = []
   if (shop.openItemCount > 0) parts.push(`${shop.openItemCount} Artikel offen`)
@@ -328,9 +395,20 @@ const SELECT =
 
         <div class="grid gap-2 sm:grid-cols-2">
           <div v-if="draft.kind === 'STORE'" class="min-w-0 space-y-1">
-            <label :for="`shop-address-${shop.id}`" class="block text-xs text-muted-foreground">
-              Adresse
-            </label>
+            <div class="flex items-center justify-between gap-2">
+              <label :for="`shop-address-${shop.id}`" class="block text-xs text-muted-foreground">
+                Adresse
+              </label>
+              <button
+                v-if="addressSearchFor !== shop.id"
+                type="button"
+                class="inline-flex min-h-8 items-center gap-1 rounded-md px-1 text-xs text-primary underline-offset-2 hover:underline max-md:min-h-11"
+                @click="openAddressSearch(shop)"
+              >
+                <Search class="size-3" aria-hidden="true" />
+                Adresse suchen
+              </button>
+            </div>
             <Input
               :id="`shop-address-${shop.id}`"
               v-model="draft.address"
@@ -339,6 +417,33 @@ const SELECT =
               @blur="save(shop)"
               @keydown.enter.prevent="save(shop)"
             />
+            <div
+              v-if="addressSearchFor === shop.id"
+              class="space-y-1 rounded-md border border-dashed p-2"
+            >
+              <div class="flex items-center gap-2">
+                <Input
+                  :id="`shop-address-search-${shop.id}`"
+                  v-model="addressQuery"
+                  class="min-w-0 flex-1"
+                  placeholder="Suchen, z.B. «Coop Uster»"
+                  :aria-label="`Adresse für ${shop.name} suchen`"
+                  autocomplete="off"
+                  :aria-controls="addressHits[0]?.open ? addressHits[0].listboxId : undefined"
+                  :aria-activedescendant="addressHits[0]?.activeId"
+                  @keydown="onAddressSearchKeydown(shop, $event)"
+                />
+                <Button type="button" size="sm" variant="ghost" @click="closeAddressSearch(shop)">
+                  Abbrechen
+                </Button>
+              </div>
+              <PlaceSearchHits
+                ref="addressHits"
+                :text="addressQuery"
+                field="address"
+                @pick="pickAddress(shop, $event)"
+              />
+            </div>
           </div>
           <div class="min-w-0 space-y-1">
             <label :for="`shop-web-${shop.id}`" class="block text-xs text-muted-foreground">
@@ -389,7 +494,16 @@ const SELECT =
       <div class="flex flex-wrap items-end gap-2">
         <div class="min-w-0 flex-[2_1_10rem] space-y-1">
           <label for="shop-new-name" class="block text-xs text-muted-foreground">Name</label>
-          <Input id="shop-new-name" v-model="fresh.name" :invalid="Boolean(newError)" />
+          <Input
+            id="shop-new-name"
+            v-model="fresh.name"
+            :invalid="Boolean(newError)"
+            :placeholder="fresh.kind === 'STORE' ? 'z.B. Coop Uster – sucht mit' : undefined"
+            autocomplete="off"
+            :aria-controls="newHits?.open ? newHits.listboxId : undefined"
+            :aria-activedescendant="newHits?.activeId"
+            @keydown="newHits?.onKeydown($event)"
+          />
         </div>
         <div class="space-y-1">
           <label for="shop-new-kind" class="block text-xs text-muted-foreground">Art</label>
@@ -403,6 +517,12 @@ const SELECT =
           <Input id="shop-new-min" v-model="fresh.minutes" type="number" placeholder="60" />
         </div>
       </div>
+      <PlaceSearchHits
+        ref="newHits"
+        :text="fresh.name"
+        :active="fresh.kind === 'STORE'"
+        @pick="pickNew"
+      />
       <div class="grid gap-2 sm:grid-cols-2">
         <div v-if="fresh.kind === 'STORE'" class="min-w-0 space-y-1">
           <label for="shop-new-address" class="block text-xs text-muted-foreground">Adresse</label>

@@ -126,20 +126,21 @@ Pflicht (der Stack startet ohne sie nicht):
 
 Optional (Vorgabe in Klammern):
 
-| Variable                                                  | Bedeutung                                                                                                                                      |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PLANNER_HTTP_PORT` (`8080`)                              | Nur `docker-compose.yml`: Host-Port, auf den der Proxy zeigt                                                                                   |
-| `PLANNER_HTTP_BIND` (`127.0.0.1`)                         | Nur `docker-compose.yml`: Host-Adresse des Ports. `0.0.0.0` macht die App ohne TLS aus dem Internet erreichbar (siehe Abschnitt 4)             |
-| `ANTHROPIC_API_KEY` (leer)                                | Schlüssel für die Diktat-Erfassung; leer = Diktat aus. Empfehlungen in `.env.example`                                                          |
-| `DICTATION_MODEL`, `DICTATION_DAILY_LIMIT`                | Modell und Tageslimit des Diktats (`claude-sonnet-5-5`, `50`)                                                                                  |
-| `DEEPGRAM_API_KEY` (leer)                                 | Mikrofon-Knopf im Diktat (Deepgram); leer = kein Mikrofon. Schlüssel mit Rolle **Member** anlegen, sonst 403 (Abschnitt «Diktat mit Mikrofon») |
-| `DICTATION_VOICE_MAX_SECONDS` (`300`)                     | Höchstdauer einer Aufnahme mit dem Mikrofon, in Sekunden (30 bis 3600)                                                                         |
-| `DICTATION_VOICE_DAILY_MINUTES` (`60`)                    | Mikrofon-Minuten pro Zürcher Tag, ganze Installation (0 bis 1440; `0` sperrt das Mikrofon)                                                     |
-| `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_TTL`, `INVITATION_TTL` | Gültigkeitsdauern (`15m`, `30d`, `7d`)                                                                                                         |
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`  | Web-Push. Der Versand ist noch nicht gebaut; leer lassen                                                                                       |
-| `TRASH_RETENTION_DAYS` (`30`)                             | Aufbewahrung im Papierkorb                                                                                                                     |
-| `MAX_UPLOAD_BYTES` (`26214400`)                           | Obergrenze für Dateianhänge (vorbereitet, Anhänge sind noch nicht gebaut)                                                                      |
-| `JOBS_ENABLED` (`true`)                                   | Hintergrundarbeit der Automatisierung                                                                                                          |
+| Variable                                                  | Bedeutung                                                                                                                                                |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PLANNER_HTTP_PORT` (`8080`)                              | Nur `docker-compose.yml`: Host-Port, auf den der Proxy zeigt                                                                                             |
+| `PLANNER_HTTP_BIND` (`127.0.0.1`)                         | Nur `docker-compose.yml`: Host-Adresse des Ports. `0.0.0.0` macht die App ohne TLS aus dem Internet erreichbar (siehe Abschnitt 4)                       |
+| `ANTHROPIC_API_KEY` (leer)                                | Schlüssel für die Diktat-Erfassung; leer = Diktat aus. Empfehlungen in `.env.example`                                                                    |
+| `DICTATION_MODEL`, `DICTATION_DAILY_LIMIT`                | Modell und Tageslimit des Diktats (`claude-sonnet-5-5`, `50`)                                                                                            |
+| `DEEPGRAM_API_KEY` (leer)                                 | Mikrofon-Knopf im Diktat (Deepgram); leer = kein Mikrofon. Schlüssel mit Rolle **Member** anlegen, sonst 403 (Abschnitt «Diktat mit Mikrofon»)           |
+| `DICTATION_VOICE_MAX_SECONDS` (`300`)                     | Höchstdauer einer Aufnahme mit dem Mikrofon, in Sekunden (30 bis 3600)                                                                                   |
+| `DICTATION_VOICE_DAILY_MINUTES` (`60`)                    | Mikrofon-Minuten pro Zürcher Tag, ganze Installation (0 bis 1440; `0` sperrt das Mikrofon)                                                               |
+| `PLACE_SEARCH_ENABLED` (`true`)                           | Ortssuche beim Anlegen eines Orts über OpenStreetMap (Photon; Nominatim nur auf «Genauer suchen»), ohne Schlüssel; `false` = aus (Abschnitt «Ortssuche») |
+| `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_TTL`, `INVITATION_TTL` | Gültigkeitsdauern (`15m`, `30d`, `7d`)                                                                                                                   |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`  | Web-Push. Der Versand ist noch nicht gebaut; leer lassen                                                                                                 |
+| `TRASH_RETENTION_DAYS` (`30`)                             | Aufbewahrung im Papierkorb                                                                                                                               |
+| `MAX_UPLOAD_BYTES` (`26214400`)                           | Obergrenze für Dateianhänge (vorbereitet, Anhänge sind noch nicht gebaut)                                                                                |
+| `JOBS_ENABLED` (`true`)                                   | Hintergrundarbeit der Automatisierung                                                                                                                    |
 
 E-Mail (SMTP) ist bewusst nicht vorgesehen und fehlt im Stack.
 
@@ -173,6 +174,16 @@ Das Mikrofon geht nur in einem sicheren Kontext (HTTPS oder `localhost`). Am Com
 Während der Aufnahme nicht sperren und nicht die App wechseln: Das beendet die Aufnahme (mit Meldung, der Text bleibt).
 
 **Tests** erreichen Deepgram nie: Die vitest-Konfigurationen erzwingen `DEEPGRAM_API_KEY=''`, und der Token-Client hat dieselbe Falle wie das Diktat (`backend/src/dictation/voice/deepgram-network-guard.spec.ts`).
+
+### Ortssuche (OpenStreetMap)
+
+Beim Anlegen eines Orts vor Ort (und beim Bearbeiten der Adresse) kann man suchen: «Coop Uster» tippen, einen Treffer wählen, Name und Adresse sind ausgefüllt (`docs/spec-ortssuche.md`). Der Server fragt beim Tippen `GET https://photon.komoot.io/api/`; nur wenn man ohne Treffer «Genauer suchen» wählt, `https://nominatim.openstreetmap.org/search` (nur Schweiz; die Nominatim-Regeln verbieten Suche beim Tippen). Kein Schlüssel, keine Kosten.
+
+- **Datenschutz:** Es geht nur der getippte Suchtext hinaus, vom Server aus (nicht vom Gerät), mit dem generischen User-Agent `Planner-selfhosted/1.0`. Keine Angaben zur Person oder zum Arbeitsbereich; der Suchtext steht nicht im Server-Log. Beim Ort eines Termins (freier Text wie «bei Anna») und bei Besorgungen im Vervollständigen wird erst nach «Als Ort speichern» bzw. «(vor Ort)» gesucht.
+- **Rücksicht auf die freien Dienste:** Ergebnisse 10 Minuten im Speicher, Nominatim höchstens eine Anfrage pro Sekunde und nach 429/403/5xx 10 Minuten Pause (oder so lange, wie `Retry-After` sagt), Antworten höchstens 1 MB, höchstens 60 Aufrufe pro Minute für die ganze Installation, 5 Sekunden Zeitlimit. Darüber gibt es eine leere Liste mit Hinweis.
+- **Ausgehende Verbindung:** Der Container braucht HTTPS nach aussen (`photon.komoot.io`, `nominatim.openstreetmap.org`). Ohne kommt «Die Ortssuche ist gerade nicht erreichbar»; man tippt dann wie früher selbst.
+- **Abschalten:** `PLACE_SEARCH_ENABLED=false`; die Oberfläche zeigt dann keine Treffer.
+- **Tests** erreichen die Dienste nie: Der Client hat dieselbe Falle wie das Diktat (`backend/src/place-search/place-search-client.spec.ts`).
 
 ## 4. Reverse Proxy
 

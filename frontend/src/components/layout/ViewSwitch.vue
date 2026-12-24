@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
+import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useViewPreference } from '@/composables/useViewPreference'
-import { VIEWS_BY_AREA, VIEW_LABELS, type Area } from '@/router/routes'
+import { VIEW_LABELS, viewsShownOn, type Area } from '@/router/routes'
 
 /**
  * Umschalter zwischen den Ansichten eines Bereichs.
@@ -19,13 +20,17 @@ import { VIEWS_BY_AREA, VIEW_LABELS, type Area } from '@/router/routes'
  * Welche Ansichten ein Bereich hat, entscheidet `VIEWS_BY_AREA`. Hat er nur
  * eine, erscheint der Umschalter gar nicht — ein einzelner, immer gedrückter
  * Knopf ist kein Umschalter, sondern eine Behauptung, es gäbe eine Wahl.
+ *
+ * Auf dem Handy (unter `md`) fehlen die Ansichten aus `NARROW_HIDDEN_VIEWS`
+ * (das Kanban der Aufgaben).
  */
 const props = defineProps<{ art: Area }>()
 
 const route = useRoute()
 const preference = useViewPreference()
 
-const views = computed(() => VIEWS_BY_AREA[props.art])
+const narrow = useMediaQuery('(max-width: 767px)')
+const views = computed(() => viewsShownOn(props.art, narrow.value))
 
 // Gelernt wird aus der Route, nicht aus dem Klick — dann merkt sich der
 // Bereich auch, was über ein Lesezeichen oder eine getippte Adresse kam.

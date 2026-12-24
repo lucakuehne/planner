@@ -1247,3 +1247,49 @@ beim Diktat.
 `lib/new-entry.spec.ts` (Reiter, `tabOf`, `isFormKind`, `forgetLastKind`, `availableKind` →
 Auswahl, `wantsKeyboard('manual')`, `?art=manuell`), `composables/useNewEntry.spec.ts` (Vorgabe
 Diktat, runder Knopf immer Diktat, alte Schlüssel weg).
+
+## 21. Handy-Feinschliff: keine Tastatur beim Öffnen, Knöpfe über der Tastatur (24.12.2026)
+
+Beim Test auf dem iPhone ging mit «+ Neu» bzw. dem runden Knopf sofort die Tastatur auf: Das
+Diktatfeld bekam den Fokus (über den Fokus-Stellvertreter), und Mikrofon und «Aufteilen» lagen
+unter der Tastatur.
+
+### 21.1 Kein Autofokus ins Diktatfeld auf Touch-Geräten
+
+- `wantsKeyboard('dictation', …)` ist immer `false`: Beim Diktat wird der Fokus-Stellvertreter nie
+  mehr vorbereitet (Seite `/erfassen` und Fenster, auch iPad). Aufgabe, Besorgung und Sendung
+  unter «Manuell» behalten ihn.
+- `EntrySurface.focusTarget()` gibt das Diktatfeld nur mit feinem Zeiger (`finePointer()`) zurück.
+  Ohne feinen Zeiger geht der erste Fokus auf die Überschrift «Neu erfassen» (Bildschirmleser sagen
+  die Seite an, keine Tastatur). Am Computer bleibt der Autofokus.
+- Nach einer Aufnahme fokussiert nur der feine Zeiger das Feld (unverändert, 2.4).
+
+### 21.2 Tippt man selbst ins Feld: Knöpfe über der Tastatur
+
+- **Seite `/erfassen`, grosses Feld:** Mit offener Tastatur (`useKeyboardInset`, `inset` über
+  100 px) klebt die Knopfzeile (Mikrofon, «Aufteilen») unten über der Tastatur (`sticky`, `bottom`
+  = `inset`, wie die Leiste «n übernehmen» der Prüfliste), und das Feld schrumpft auf die Höhe des
+  sichtbaren Ausschnitts minus 240 px (Kopf mit Reitern, Hinweise, Knöpfe; mindestens 96 px).
+  Ohne Tastatur gilt das bisherige Layout. Der Rahmen des Felds scrollt auf der Seite nicht mehr
+  selbst (sonst wäre `sticky` an ihm statt am Dokument festgemacht).
+- **Prüfliste («+ Noch etwas diktieren», wartende Texte), Fenster und «Antwort sagen» im
+  Vervollständigen-Durchgang:** `useKeepAboveKeyboard(feld, knöpfe)` rollt beim Fokussieren und
+  wenn sich die Tastatur ändert (`visualViewport` `resize`) die Seite (oder den scrollenden
+  Vorfahren) so weit, dass die Knöpfe ganz über der Tastatur stehen. Leisten mit
+  `data-keyboard-footer` (die klebende Leiste der Prüfliste) zählen als verdeckt. Beim eigenen
+  Scrollen wird nicht zurückgezogen. Kann der scrollende Vorfahre nicht weiter, rollt der Rest
+  die Seite (`splitOverlap`). Auf der Seite `/erfassen` mit klebender Knopfzeile rollt er nicht
+  (`skip`), sonst rückte jeder Fokus den Text um den Abstand weiter.
+- **Fenster «Vervollständigen» ab `md` (iPad, Telefon quer):** wie «Neu erfassen» mit offener
+  Tastatur oben ausgerichtet (`paddingTop` 16 px + `offsetTop`), Höhe auf den sichtbaren
+  Ausschnitt minus 32 px begrenzt; so bleiben «Senden» und «Abbrechen» von «Antwort sagen»
+  erreichbar.
+- Kein `interactive-widget=resizes-content` im Viewport-Meta: Android würde dann das Layout
+  verkleinern und die Bodenleiste über die Tastatur heben; `visualViewport` deckt beide Systeme ab.
+
+### 21.3 Tests
+
+`lib/new-entry.spec.ts` (`wantsKeyboard('dictation', …)` immer `false`),
+`composables/useKeepAboveKeyboard.spec.ts` (`keyboardOverlap`: sichtbar, verdeckt, gerollter
+Ausschnitt, klebende Leiste; `splitOverlap`). Das Verhalten der Tastatur selbst ist nur auf einem echten iPhone
+prüfbar (siehe Browser-Checkliste der Übergabe).

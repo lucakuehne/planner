@@ -63,8 +63,9 @@ describe('Terminliste (12.2026)', () => {
     // Wahl und darf die Liste am Handy nicht verdraengen.
     const handy = await ladeMit({ aufgaben: 'kanban', termine: 'kalender' }, true)
     expect(handy.viewOf('termine')).toBe('liste')
-    // Die Wahl bei den Aufgaben bleibt.
-    expect(handy.viewOf('aufgaben')).toBe('kanban')
+    // Die Wahl bei den Aufgaben bleibt gespeichert; am Handy gibt es das
+    // Kanban aber nicht (24.12.2026), dort gilt die Liste.
+    expect(handy.viewOf('aufgaben')).toBe('liste')
   })
 
   it('behaelt eine Wahl aus Fassung 2 — auch den Kalender am Handy', async () => {
@@ -78,5 +79,35 @@ describe('Terminliste (12.2026)', () => {
     const preference = await ladeMit({}, true)
     preference.remember('termine', 'kalender')
     expect(preference.routeNameFor('termine')).toBe('termine-kalender')
+  })
+})
+
+describe('Kein Kanban am Handy (24.12.2026)', () => {
+  it('führt ein gemerktes Kanban am Handy in die Liste, am Computer bleibt es', async () => {
+    const handy = await ladeMit({ version: 2, aufgaben: 'kanban' }, true)
+    expect(handy.viewOf('aufgaben')).toBe('liste')
+    expect(handy.routeNameFor('aufgaben')).toBe('aufgaben-liste')
+    const computer = await ladeMit({ version: 2, aufgaben: 'kanban' }, false)
+    expect(computer.routeNameFor('aufgaben')).toBe('aufgaben-kanban')
+  })
+
+  it('behält den Kalender der Aufgaben am Handy', async () => {
+    const handy = await ladeMit({ version: 2, aufgaben: 'kalender' }, true)
+    expect(handy.routeNameFor('aufgaben')).toBe('aufgaben-kalender')
+  })
+})
+
+describe('Kanban bleibt gemerkt (24.12.2026)', () => {
+  it('überschreibt ein gemerktes Kanban nicht mit der Liste der Umleitung am Handy', async () => {
+    const preference = await ladeMit({ version: 2, aufgaben: 'kanban' }, true)
+    preference.remember('aufgaben', 'liste')
+    vi.stubGlobal('window', { ...window, matchMedia: () => ({ matches: false }) })
+    expect(preference.routeNameFor('aufgaben')).toBe('aufgaben-kanban')
+  })
+
+  it('merkt sich am Handy eine andere Ansicht trotzdem', async () => {
+    const preference = await ladeMit({ version: 2, aufgaben: 'kanban' }, true)
+    preference.remember('aufgaben', 'kalender')
+    expect(preference.routeNameFor('aufgaben')).toBe('aufgaben-kalender')
   })
 })

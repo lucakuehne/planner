@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import type { CompletenessEntityType, ShopKind } from '@planner/shared'
+import type { CompletenessEntityType, PlaceSearchHitDto, ShopKind } from '@planner/shared'
 import { Check, Globe, MapPin, Plus, Search, X } from 'lucide-vue-next'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useCreateShop, useShops } from '@/api/queries'
 import Button from '@/components/ui/Button.vue'
+import PlaceSearchHits from '@/components/place/PlaceSearchHits.vue'
 import Input from '@/components/ui/Input.vue'
+import { fieldsFromHit } from '@/lib/place-search'
 import { orderPlaces, recentPlaceIds } from '@/lib/places'
 
 /**
@@ -18,6 +20,10 @@ import { orderPlaces, recentPlaceIds } from '@/lib/places'
  * - Ein Termin hat **ein** Feld für Suche und freien Text: ein Tipp auf einen
  *   Ort nimmt ihn, Enter ohne genauen Treffer übernimmt den Text als freien
  *   Ort («bei Anna»). In die Ortsliste kommt er nur über «Als Ort speichern».
+ * - Gibt es den getippten Namen nicht als Ort, zeigt die Ortssuche Treffer
+ *   aus OpenStreetMap (`docs/spec-ortssuche.md`; beim Termin und bei
+ *   Besorgungen erst nach «Als Ort speichern» bzw. «vor Ort»): ein Tipp
+ *   legt den Ort vor Ort mit Name und Adresse an und wählt ihn.
  */
 const props = defineProps<{ type: CompletenessEntityType; busy: boolean }>()
 const emit = defineEmits<{
@@ -55,6 +61,34 @@ const exactMatch = computed(() => {
   return (shops.data.value ?? []).find((shop) => shop.name.toLowerCase() === wanted) ?? null
 })
 
+/*
+ * Ortssuche (OpenStreetMap): bei Aufgaben beim Tippen, beim Termin und bei
+ * Besorgungen erst nach «Als Ort speichern» bzw. «Neuer Ort … (vor Ort)».
+ * Sonst ginge freier Text eines Termins («bei Anna») hinaus, und bei einem
+ * Online-Shop kämen Filialen.
+ */
+const addressSearch = ref(false)
+const searchHits = ref<InstanceType<typeof PlaceSearchHits> | null>(null)
+watch(typed, (now) => {
+  if (!now) addressSearch.value = false
+})
+const searchActive = computed(
+  () =>
+    Boolean(typed.value) &&
+    !exactMatch.value &&
+    !props.busy &&
+    !createShop.isPending.value &&
+    (addressSearch.value || (!single.value && !isItem.value)),
+)
+
+function onSearchKeydown(event: KeyboardEvent): void {
+  if (searchHits.value?.onKeydown(event)) return
+  if (event.key === 'Enter' && !event.isComposing) {
+    event.preventDefault()
+    onEnter()
+  }
+}
+
 function nameOf(id: string): string {
   return (
     (shops.data.value ?? []).find((shop) => shop.id === id)?.name ?? createdNames.value[id] ?? '…'
@@ -85,7 +119,8 @@ function onEnter(): void {
     query.value = ''
     return
   }
-  if (single.value) emit('free', typed.value)
+  if (addressSearch.value) void create('STORE')
+  else if (single.value) emit('free', typed.value)
   else void create('STORE')
 }
 
@@ -96,6 +131,32 @@ async function create(kind: ShopKind): Promise<void> {
   error.value = ''
   try {
     const shop = await createShop.mutateAsync({ name, kind })
+    createdNames.value = { ...createdNames.value, [shop.id]: shop.name }
+    query.value = ''
+    pick(shop.id)
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : 'Der Ort liess sich nicht anlegen.'
+  }
+}
+
+/** Ein Treffer der Ortssuche: als Vor-Ort-Ort mit Adresse anlegen (oder den gleichnamigen nehmen). */
+async function createFromHit(hit: PlaceSearchHitDto): Promise<void> {
+  const fields = fieldsFromHit(hit)
+  error.value = ''
+  const existing = (shops.data.value ?? []).find(
+    (shop) => shop.name.toLowerCase() === fields.name.toLowerCase(),
+  )
+  if (existing) {
+    query.value = ''
+    if (single.value || !selected.value.includes(existing.id)) pick(existing.id)
+    return
+  }
+  try {
+    const shop = await createShop.mutateAsync({
+      name: fields.name,
+      kind: 'STORE',
+      address: fields.address || null,
+    })
     createdNames.value = { ...createdNames.value, [shop.id]: shop.name }
     query.value = ''
     pick(shop.id)
@@ -146,7 +207,10 @@ async function create(kind: ShopKind): Promise<void> {
         :placeholder="single ? 'Ort suchen oder frei eingeben' : 'Ort suchen oder neu anlegen'"
         :aria-label="single ? 'Ort suchen oder frei eingeben' : 'Ort suchen'"
         data-testid="completeness-place-search"
-        @keydown.enter.prevent="onEnter"
+        autocomplete="off"
+        :aria-controls="searchHits?.open ? searchHits.listboxId : undefined"
+        :aria-activedescendant="searchHits?.activeId"
+        @keydown="onSearchKeydown"
       />
     </div>
 
@@ -172,8 +236,29 @@ async function create(kind: ShopKind): Promise<void> {
       </button>
 
       <template v-if="typed && !exactMatch">
+        <!-- Neuer Ort vor Ort mit Suche: ohne Adresse speichern oder zurück. -->
+        <template v-if="addressSearch">
+          <button
+            type="button"
+            class="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-dashed px-3 text-sm hover:bg-accent disabled:opacity-50"
+            :disabled="busy || createShop.isPending.value"
+            data-testid="completeness-place-no-address"
+            @click="create('STORE')"
+          >
+            <Plus class="size-3.5" aria-hidden="true" />
+            «{{ typed }}» ohne Adresse speichern
+          </button>
+          <button
+            type="button"
+            class="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm text-muted-foreground hover:bg-accent disabled:opacity-50"
+            :disabled="busy"
+            @click="addressSearch = false"
+          >
+            Zurück
+          </button>
+        </template>
         <!-- Termin: zuerst der freie Text, die Ortsliste nur ausdrücklich. -->
-        <template v-if="single">
+        <template v-else-if="single">
           <button
             type="button"
             class="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-dashed px-3 text-sm hover:bg-accent disabled:opacity-50"
@@ -187,7 +272,7 @@ async function create(kind: ShopKind): Promise<void> {
             type="button"
             class="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm text-muted-foreground hover:bg-accent disabled:opacity-50"
             :disabled="busy || createShop.isPending.value"
-            @click="create('STORE')"
+            @click="addressSearch = true"
           >
             <Plus class="size-3.5" aria-hidden="true" />
             Als Ort speichern
@@ -201,7 +286,7 @@ async function create(kind: ShopKind): Promise<void> {
             type="button"
             class="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-dashed px-3 text-sm hover:bg-accent disabled:opacity-50"
             :disabled="busy || createShop.isPending.value"
-            @click="create(kind)"
+            @click="kind === 'STORE' ? (addressSearch = true) : create(kind)"
           >
             <Plus class="size-3.5" aria-hidden="true" />
             Neuer Ort «{{ typed }}» ({{ kind === 'ONLINE' ? 'online' : 'vor Ort' }})
@@ -219,6 +304,7 @@ async function create(kind: ShopKind): Promise<void> {
         </button>
       </template>
     </div>
+    <PlaceSearchHits ref="searchHits" :text="query" :active="searchActive" @pick="createFromHit" />
     <p v-if="options.length === 0 && !typed" class="text-sm text-muted-foreground">
       {{
         single

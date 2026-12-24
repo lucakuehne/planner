@@ -30,6 +30,7 @@ import { qk } from '@/api/queryKeys'
 import DictationVoiceButton from '@/components/dictation/DictationVoiceButton.vue'
 import Button from '@/components/ui/Button.vue'
 import { useDictationVoice, voiceSupported } from '@/composables/useDictationVoice'
+import { useKeepAboveKeyboard } from '@/composables/useKeepAboveKeyboard'
 import {
   answeredFields,
   dictationKindOf,
@@ -88,6 +89,9 @@ const result = shallowRef<DictationParseResponse | null>(null)
 let pending: { parseId: string; text: string } | null = null
 const textEl = ref<HTMLTextAreaElement | null>(null)
 const openEl = ref<HTMLButtonElement | null>(null)
+/** «Senden» und «Abbrechen»: beim Tippen über der Bildschirmtastatur halten. */
+const actionsEl = ref<HTMLElement | null>(null)
+useKeepAboveKeyboard(textEl, actionsEl)
 const cardEl = ref<HTMLElement | null>(null)
 const placeholder = computed(() => voiceAnswerPlaceholder(props.entry.entityType, props.field))
 
@@ -353,7 +357,7 @@ const liveText = computed(() =>
       <p v-if="voice.notice.value" class="text-sm text-muted-foreground" role="status">
         {{ voice.notice.value.text }}
       </p>
-      <div class="flex gap-2">
+      <div ref="actionsEl" class="flex gap-2">
         <Button
           type="submit"
           variant="outline"

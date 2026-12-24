@@ -22,6 +22,7 @@ import { EventsModule } from './events/events.module'
 import { HealthController } from './health/health.controller'
 import { JobsModule } from './jobs/jobs.module'
 import { NotificationsModule } from './notifications/notifications.module'
+import { PlaceSearchModule } from './place-search/place-search.module'
 import { ProcurementModule } from './procurement/procurement.module'
 import { RealtimeModule } from './realtime/realtime.module'
 import { SettingsModule } from './settings/settings.module'
@@ -66,6 +67,7 @@ import { WorkspacesModule } from './workspaces/workspaces.module'
     CompletenessModule,
     TemplatesModule,
     ProcurementModule,
+    PlaceSearchModule,
     DictationModule,
     DictationVoiceModule,
     NotificationsModule,
