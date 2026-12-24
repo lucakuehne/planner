@@ -227,7 +227,7 @@ export class TaskSeriesService {
         }),
         sortOrder,
         seriesId: series.id,
-        seriesOccurrenceStart: occurrenceStart,
+        seriesOccurrenceStart: await this.freeOccurrenceKey(manager, series.id, occurrenceStart),
       }),
     )
 
@@ -256,6 +256,34 @@ export class TaskSeriesService {
       )
     }
     return successor
+  }
+
+  /**
+   * Der Schlüssel der neuen Instanz (`ux_tasks_series_occurrence`).
+   *
+   * Gerechnet wird ab dem Tag des Abhakens. Zwei Instanzen, die am selben Tag
+   * erledigt werden, ergeben deshalb dasselbe Datum — zu Recht, aber der
+   * Schlüssel darf je Serie nur einmal vorkommen. Ist er vergeben, rückt er um
+   * Millisekunden weiter: Der Kalendertag, an dem der Wocheneinkauf einrastet,
+   * bleibt gleich, und das sichtbare Datum steht in `earliest_start_at`.
+   *
+   * Aufgaben im Papierkorb zählen mit, obwohl der Index sie auslässt: Sonst
+   * scheiterte ihr Wiederherstellen am inzwischen neu vergebenen Schlüssel.
+   */
+  private async freeOccurrenceKey(
+    manager: EntityManager,
+    seriesId: string,
+    occurrenceStart: Date,
+  ): Promise<Date> {
+    const rows = await manager.query<Array<{ key: Date }>>(
+      `SELECT series_occurrence_start AS key FROM tasks
+        WHERE series_id = $1 AND series_occurrence_start >= $2`,
+      [seriesId, occurrenceStart],
+    )
+    const taken = new Set(rows.map((row) => row.key.getTime()))
+    let key = occurrenceStart.getTime()
+    while (taken.has(key)) key += 1
+    return new Date(key)
   }
 
   /**

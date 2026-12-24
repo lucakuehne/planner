@@ -305,6 +305,31 @@ describe('Eltern mit Wiederholung', () => {
     expect(await openInstances(parent)).toHaveLength(1)
   })
 
+  it('Folgeaufgabe mit Schritten schliesst sich am selben Tag: wieder genau eine offene', async () => {
+    const { parent, steps } = await withSteps('Wäsche', ['Füllen', 'Falten'], { parent: WEEKLY })
+    for (const step of steps) await done(step)
+    const second = (await openInstances(parent))[0]!.id
+
+    // Die Folgeaufgabe bekommt ihren eigenen Ablauf und wird noch heute fertig.
+    const first = (await newTask('Füllen', { parentTaskId: second })).id as string
+    const last = (await newTask('Falten', { parentTaskId: second })).id as string
+    await link(last, first)
+    await done(first)
+    await done(last)
+    expect(await stateOf(second)).toEqual(AUTO)
+    const open = await openInstances(parent)
+    expect(open).toHaveLength(1)
+    expect(open[0]!.id).not.toBe(second)
+
+    // Rückgängig am letzten Schritt: Die zweite ist wieder die einzige offene.
+    await reopened(last)
+    expect(await stateOf(second)).toEqual(OPEN)
+    expect((await openInstances(parent)).map((task) => task.id)).toEqual([second])
+    await done(last)
+    expect(await stateOf(second)).toEqual(AUTO)
+    expect(await openInstances(parent)).toHaveLength(1)
+  })
+
   it('Nachfolger in Gebrauch: 409, der Schritt bleibt erledigt bzw. im Papierkorb', async () => {
     const { parent, steps } = await withSteps('Wäsche', ['Füllen', 'Falten', 'Bügeln'], {
       parent: WEEKLY,

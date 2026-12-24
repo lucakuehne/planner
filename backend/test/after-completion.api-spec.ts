@@ -158,6 +158,83 @@ describe('Abhaken', () => {
   })
 })
 
+/*
+ * «6 Wochen nach dem Abhaken» ergibt am selben Tag für jede Instanz dasselbe
+ * Datum. Das darf weder das Abhaken noch «Rückgängig» stören.
+ */
+describe('Mehrere Instanzen am selben Tag', () => {
+  async function abhaken(id: string): Promise<void> {
+    const response = await luca.client.post(`/tasks/${id}/complete`, {})
+    expect(response.status, JSON.stringify(response.body)).toBe(201)
+  }
+
+  async function oeffnen(id: string): Promise<void> {
+    const response = await luca.client.post(`/tasks/${id}/reopen`)
+    expect(response.status, JSON.stringify(response.body)).toBe(201)
+  }
+
+  async function einzigeOffene() {
+    const offen = await offeneAufgaben()
+    expect(offen).toHaveLength(1)
+    return offen[0]!
+  }
+
+  it('jedes Abhaken erzeugt genau eine Folgeaufgabe mit demselben Datum', async () => {
+    const erste = await wiederkehrend()
+    await abhaken(erste.id)
+    const zweite = await einzigeOffene()
+    await abhaken(zweite.id)
+    const dritte = await einzigeOffene()
+    await abhaken(dritte.id)
+    const vierte = await einzigeOffene()
+
+    expect(new Set([erste.id, zweite.id, dritte.id, vierte.id]).size).toBe(4)
+    // Gezählt wird ab dem Abhaken, und das war jedes Mal heute.
+    expect(dritte.earliestStartAt).toBe(zweite.earliestStartAt)
+    expect(vierte.earliestStartAt).toBe(zweite.earliestStartAt)
+  })
+
+  it('«Rückgängig» an der zweiten Instanz: danach wieder genau eine Folgeaufgabe', async () => {
+    const erste = await wiederkehrend()
+    await abhaken(erste.id)
+    const zweite = await einzigeOffene()
+    await abhaken(zweite.id)
+
+    await oeffnen(zweite.id)
+    expect((await einzigeOffene()).id).toBe(zweite.id)
+    await abhaken(zweite.id)
+    expect((await einzigeOffene()).id).not.toBe(zweite.id)
+  })
+
+  it('«Rückgängig» an der ersten Instanz: danach wieder genau eine Folgeaufgabe', async () => {
+    const erste = await wiederkehrend()
+    await abhaken(erste.id)
+    const zweite = await einzigeOffene()
+    await abhaken(zweite.id)
+
+    await oeffnen(erste.id)
+    expect((await einzigeOffene()).id).toBe(erste.id)
+    await abhaken(erste.id)
+    expect([erste.id, zweite.id]).not.toContain((await einzigeOffene()).id)
+  })
+
+  it('eine erledigte Instanz kommt auch danach aus dem Papierkorb zurück', async () => {
+    const erste = await wiederkehrend()
+    await abhaken(erste.id)
+    const zweite = await einzigeOffene()
+    await abhaken(zweite.id)
+    const dritte = await einzigeOffene()
+
+    // Während die zweite im Papierkorb liegt, entsteht eine weitere.
+    expect((await luca.client.delete(`/tasks/${zweite.id}`)).status).toBe(204)
+    await abhaken(dritte.id)
+    const vierte = await einzigeOffene()
+    const zurueck = await luca.client.post(`/trash/tasks/${zweite.id}/restore`)
+    expect(zurueck.status, JSON.stringify(zurueck.body)).toBe(201)
+    expect((await einzigeOffene()).id).toBe(vierte.id)
+  })
+})
+
 describe('Wieder öffnen', () => {
   // Der Klick bedeutet „doch noch nicht fertig" und soll nicht nebenbei eine
   // zweite offene Aufgabe hinterlassen.
