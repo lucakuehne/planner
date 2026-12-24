@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { NEUTRAL_COLOR, type TaskDto } from '@planner/shared'
+import { isOverdue, NEUTRAL_COLOR, type TaskDto } from '@planner/shared'
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, GripVertical } from 'lucide-vue-next'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useTasks } from '@/api/queries'
@@ -27,10 +27,14 @@ import {
  *
  * Sortiert nach Deadline, Aufgaben ganz ohne Datum zuletzt — das Dringende
  * oben. Das erledigt der Server (`dueDate` sortiert `NULLS LAST`); bei gleicher
- * Frist gilt die eigene Reihenfolge.
+ * Frist gilt die eigene Reihenfolge. Ein Schritt ohne eigene Frist zeigt die
+ * seiner Elternaufgabe und steht an deren Stelle.
  *
- * Nur Aufgaben der obersten Ebene: eine Unteraufgabe wird über ihre
- * Elternaufgabe geplant, und einzeln aufgezählt verdoppelte sie die Liste.
+ * Aufgaben der obersten Ebene; Schritte werden über ihre Elternaufgabe
+ * geplant. Ausnahme ist ein Ablauf (Schritte, die aufeinander warten): Dort
+ * stehen statt der Elternaufgabe die Schritte, die jetzt an der Reihe sind,
+ * mit dem Titel der Elternaufgabe darunter (`forPlanning`, entscheidet der
+ * Server; `docs/entwurf-mehrteilige-aufgaben.md`, 7.4).
  *
  * Ein Klick öffnet die Aufgabe, ein Zug in eine Stunde legt einen Zeitblock
  * an. Das Anlegen selbst macht die Ansicht — dort laufen auch die übrigen
@@ -52,7 +56,7 @@ const emit = defineEmits<{
 
 const tasks = useTasks(() => ({
   includeCompleted: false,
-  topLevelOnly: true,
+  forPlanning: true,
   ...(props.tagId ? { tagIds: [props.tagId] } : {}),
   sort: 'dueDate',
   limit: 200,
@@ -98,6 +102,11 @@ function onPointerDown(event: PointerEvent, task: TaskDto): void {
     return
   }
   drag.start(event, task)
+}
+
+/** Die Frist der Elternaufgabe, solange der Schritt keine eigene hat. */
+function parentDeadline(task: TaskDto): string | null {
+  return task.latestEndAt ? null : (task.parent?.latestEndAt ?? null)
 }
 
 function onClick(task: TaskDto): void {
@@ -268,6 +277,23 @@ function toggle(): void {
             />
             <span class="min-w-0 flex-1">
               <span class="block truncate">{{ task.title }}</span>
+              <span v-if="task.parent" class="block truncate text-xs text-muted-foreground">
+                {{ task.parent.title }}
+              </span>
+              <span
+                v-if="parentDeadline(task)"
+                class="block truncate text-xs text-muted-foreground"
+                :class="
+                  isOverdue(new Date(parentDeadline(task)!), new Date())
+                    ? 'font-medium text-destructive'
+                    : ''
+                "
+                data-testid="planning-parent-deadline"
+              >
+                {{
+                  isOverdue(new Date(parentDeadline(task)!), new Date()) ? 'überfällig, ' : ''
+                }}Aufgabe bis {{ formatDeadline(parentDeadline(task)!) }}
+              </span>
               <span
                 v-if="task.latestEndAt || task.estimatedDurationMinutes"
                 class="flex flex-wrap gap-x-2 text-xs text-muted-foreground"
@@ -300,6 +326,9 @@ function toggle(): void {
       :style="{ left: `${drag.pointer.value.x + 8}px`, top: `${drag.pointer.value.y + 8}px` }"
     >
       <span class="block truncate">{{ drag.dragging.value.title }}</span>
+      <span v-if="drag.dragging.value.parent" class="block truncate text-xs text-muted-foreground">
+        {{ drag.dragging.value.parent.title }}
+      </span>
       <span class="block text-xs text-muted-foreground">
         {{
           ghostSlot ||

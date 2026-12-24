@@ -449,7 +449,7 @@ describe('Aufbewahren und Anzeigen', () => {
     const [trace] = traceOf([{ entryId: id(1), draft: draftOf(TASK), modelEntry: TASK }])
     const rows = sampleRows(sampleCardOf(trace!, new Map()), ctx.today)
     expect(rows.find((row) => row.field === 'steps')).toMatchObject({
-      label: 'Unteraufgaben',
+      label: 'Schritte',
       proposed: 'Velo putzen, Post holen',
     })
   })

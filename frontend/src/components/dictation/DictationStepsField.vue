@@ -6,8 +6,8 @@ import Button from '@/components/ui/Button.vue'
 import { hasStep, removeRow, renameRow, syncRows, type StepRow } from '@/lib/dictation-steps'
 
 /**
- * Die Unteraufgaben einer Diktat-Karte: ändern, weglassen, ergänzen. Ein
- * geleertes Feld entfernt den Punkt; «Hinzufügen» (oder Enter) hängt einen an.
+ * Die Schritte einer Diktat-Karte: ändern, weglassen, ergänzen. Ein
+ * geleertes Feld entfernt den Schritt; «Hinzufügen» (oder Enter) hängt einen an.
  * Angelegt werden sie erst mit «Übernehmen».
  */
 const model = defineModel<string[]>({ required: true })
@@ -142,20 +142,20 @@ onBeforeUnmount(() => {
 
 <template>
   <fieldset ref="root" class="min-w-0 space-y-2" data-testid="dictation-steps">
-    <legend class="text-xs text-muted-foreground">{{ props.label ?? 'Unteraufgaben' }}</legend>
+    <legend class="text-xs text-muted-foreground">{{ props.label ?? 'Schritte' }}</legend>
     <div v-for="(row, index) in rows" :key="row.id" class="flex items-center gap-1">
       <input
         :value="row.text"
         :class="INPUT"
         :maxlength="DICTATION_STEP_TITLE_MAX"
-        :aria-label="`Unteraufgabe ${index + 1}`"
+        :aria-label="`Schritt ${index + 1}`"
         @change="change(row, $event)"
         @keydown.enter.prevent="confirm(row, index, $event)"
       />
       <button
         type="button"
         class="flex size-11 shrink-0 items-center justify-center rounded-md hover:bg-accent"
-        :aria-label="`Unteraufgabe «${row.text}» entfernen`"
+        :aria-label="`Schritt «${row.text}» entfernen`"
         @click="remove(row, index)"
       >
         <X class="size-4" aria-hidden="true" />
@@ -167,8 +167,8 @@ onBeforeUnmount(() => {
         v-model="added"
         :class="INPUT"
         :maxlength="DICTATION_STEP_TITLE_MAX"
-        placeholder="Unteraufgabe ergänzen"
-        aria-label="Unteraufgabe ergänzen"
+        placeholder="Schritt ergänzen"
+        aria-label="Schritt ergänzen"
         :aria-describedby="notice ? `${uid}-notice` : undefined"
         enterkeyhint="done"
         @keydown.enter.prevent="addAndStay"

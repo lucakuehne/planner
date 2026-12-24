@@ -7,6 +7,7 @@ import {
   suggestLatestStart,
   type PlanSlot,
   type ShipmentDirection,
+  type StepFlowDto,
   type StatusCategory,
   type TaskDto,
   type TaskPlaceDto,
@@ -49,6 +50,9 @@ export interface TaskRow {
   status_color: string
   status_category: StatusCategory
   assignee_display_name: string | null
+  parent_title: string | null
+  parent_category: StatusCategory | null
+  parent_latest_end_at: Date | null
 
   subtask_count: string
   open_subtask_count: string
@@ -83,6 +87,8 @@ export interface TaskRelations {
   places: Map<string, TaskPlaceDto[]>
   blockedBy: Map<string, TaskRefDto[]>
   blocks: Map<string, TaskRefDto[]>
+  /** Nur Abläufe; eine Checkliste fehlt. */
+  stepFlow: Map<string, StepFlowDto>
 }
 
 export function toTaskDto(row: TaskRow, relations: TaskRelations, now: Date): TaskDto {
@@ -97,6 +103,15 @@ export function toTaskDto(row: TaskRow, relations: TaskRelations, now: Date): Ta
     id: row.id,
     color: row.color,
     parentTaskId: row.parent_task_id,
+    parent:
+      row.parent_task_id !== null && row.parent_title !== null && row.parent_category !== null
+        ? {
+            id: row.parent_task_id,
+            title: row.parent_title,
+            statusCategory: row.parent_category,
+            latestEndAt: iso(row.parent_latest_end_at),
+          }
+        : null,
     title: row.title,
     descriptionMd: row.description_md,
 
@@ -173,6 +188,7 @@ export function toTaskDto(row: TaskRow, relations: TaskRelations, now: Date): Ta
     blocks: relations.blocks.get(row.id) ?? [],
     subtaskCount: Number(row.subtask_count),
     openSubtaskCount: Number(row.open_subtask_count),
+    stepFlow: relations.stepFlow.get(row.id) ?? null,
     commentCount: Number(row.comment_count),
 
     // Ueberfaellig heisst nur: die exklusive Grenze ist erreicht. Bewusst
@@ -219,6 +235,9 @@ export const TASK_SELECT = `
   s.color    AS status_color,
   s.category AS status_category,
   au.display_name AS assignee_display_name,
+  par.title     AS parent_title,
+  pars.category AS parent_category,
+  par.latest_end_at AS parent_latest_end_at,
   (SELECT count(*) FROM tasks c WHERE c.parent_task_id = t.id AND c.deleted_at IS NULL)
     AS subtask_count,
   (SELECT count(*) FROM tasks c
@@ -280,4 +299,33 @@ export const TASK_JOINS = `
   JOIN statuses s ON s.id = t.status_id
   LEFT JOIN users au ON au.id = t.assignee_user_id
   LEFT JOIN shops sh ON sh.id = t.shop_id AND sh.deleted_at IS NULL
+  LEFT JOIN tasks par ON par.id = t.parent_task_id
+  LEFT JOIN statuses pars ON pars.id = par.status_id
 `
+
+/**
+ * «Ist ein Ablauf»: Zwischen zwei Schritten der Aufgabe `t` besteht eine
+ * Abhängigkeit, beide nicht gelöscht. `t` ist der Alias der Elternaufgabe.
+ */
+export function hasStepEdgeSql(t: string): string {
+  return `EXISTS (SELECT 1 FROM task_dependencies sd
+                   JOIN tasks sa ON sa.id = sd.task_id
+                   JOIN tasks sb ON sb.id = sd.blocked_by_task_id
+                  WHERE sa.parent_task_id = ${t}.id AND sa.deleted_at IS NULL
+                    AND sb.parent_task_id = ${t}.id AND sb.deleted_at IS NULL)`
+}
+
+/** «Hat einen offenen Schritt». */
+export function hasOpenStepSql(t: string): string {
+  return `EXISTS (SELECT 1 FROM tasks so JOIN statuses sos ON sos.id = so.status_id
+                  WHERE so.parent_task_id = ${t}.id AND so.deleted_at IS NULL
+                    AND sos.category NOT IN ('DONE', 'CANCELLED'))`
+}
+
+/** «Wartet»: ein offener, nicht gelöschter Blocker, ob Geschwister oder nicht. */
+export function hasOpenBlockerSql(t: string): string {
+  return `EXISTS (SELECT 1 FROM task_dependencies bd
+                   JOIN tasks bt ON bt.id = bd.blocked_by_task_id AND bt.deleted_at IS NULL
+                   JOIN statuses bs ON bs.id = bt.status_id
+                  WHERE bd.task_id = ${t}.id AND bs.category NOT IN ('DONE', 'CANCELLED'))`
+}

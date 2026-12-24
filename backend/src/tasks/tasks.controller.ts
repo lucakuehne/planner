@@ -60,7 +60,7 @@ export class TasksController {
   }
 
   @Get(':id/subtasks')
-  @ApiOperation({ summary: 'Unteraufgaben auflisten' })
+  @ApiOperation({ summary: 'Schritte auflisten' })
   @ApiZodResponse(taskSchema, { isArray: true })
   async subtasks(
     @Auth() ctx: AuthContext,
@@ -94,7 +94,7 @@ export class TasksController {
    * Abschliessen.
    *
    * Antwortet mit 409 und `code: OPEN_SUBTASKS`, wenn noch offene
-   * Unteraufgaben existieren — damit die Oberfläche fragen kann, statt
+   * Schritte existieren — damit die Oberfläche fragen kann, statt
    * stillschweigend mitzuschliessen.
    */
   @Post(':id/complete')

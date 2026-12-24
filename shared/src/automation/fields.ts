@@ -56,7 +56,7 @@ const TASK_FIELDS: readonly ConditionField[] = [
   { key: 'estimatedDurationMinutes', type: 'number', label: 'Geschätzte Dauer' },
   { key: 'actualDurationMinutes', type: 'number', label: 'Tatsächliche Dauer' },
   { key: 'plannedMinutes', type: 'number', label: 'Eingeplante Zeit' },
-  { key: 'openSubtaskCount', type: 'number', label: 'Offene Unteraufgaben' },
+  { key: 'openSubtaskCount', type: 'number', label: 'Offene Schritte' },
   { key: 'isOverdue', type: 'boolean', label: 'Überfällig' },
   { key: 'tagIds', type: 'idList', label: 'Tags' },
 ]

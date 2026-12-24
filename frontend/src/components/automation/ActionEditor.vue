@@ -182,7 +182,7 @@ const selectClass = 'h-9 rounded-md border border-input bg-background px-2 text-
           class="size-4"
           @change="patch({ asSubtaskOfTrigger: ($event.target as HTMLInputElement).checked })"
         />
-        als Unteraufgabe der auslösenden Aufgabe
+        als Schritt der auslösenden Aufgabe
       </label>
       <p v-if="modelValue.type === 'CREATE_EVENT'" class="text-xs text-muted-foreground">
         Legt keinen Termin an, sondern einen Vorschlag: er öffnet sich als normaler Termin-Dialog im

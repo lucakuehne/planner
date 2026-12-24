@@ -158,6 +158,7 @@ onMounted(() => input.value?.focus())
                 {{ task.title }}
               </span>
               <span class="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+                <span v-if="task.parent" class="truncate">{{ task.parent.title }}</span>
                 <TaskTags v-if="TAGS_ENABLED" :color="task.color" :tag-ids="task.tagIds" />
                 <span v-if="task.latestEndAt" class="shrink-0">
                   bis {{ formatDeadline(task.latestEndAt) }}

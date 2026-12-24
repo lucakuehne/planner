@@ -7,6 +7,7 @@ import { TAGS_ENABLED } from '@/lib/features'
 import type { BoardColumn } from '@/composables/useBoardColumns'
 import { formatDeadline } from '@/composables/useFormat'
 import { livePlacesFirst, placesSummary } from '@/lib/places'
+import { blockerTitles, currentBlockers, stepsSummary } from '@/lib/steps'
 import { MOVE_COMMAND_LABELS, type MoveCommand } from '@/lib/task-order'
 
 /**
@@ -23,7 +24,7 @@ import { MOVE_COMMAND_LABELS, type MoveCommand } from '@/lib/task-order'
  * bereits vollständig, ohne dass jemand ARIA dafür schreibt.
  *
  * Kein Abhak-Knopf: „Erledigt" ist hier eine Spalte. Ein zweiter Weg mit
- * **anderem** Verhalten — Abhaken schliesst Unteraufgaben mit und fragt nach
+ * **anderem** Verhalten — Abhaken schliesst Schritte mit und fragt nach
  * der Ist-Dauer, ein Statuswechsel nicht — wäre eine Falle, keine Bequemlichkeit.
  */
 const props = defineProps<{
@@ -56,8 +57,8 @@ function onTitleKeydown(event: KeyboardEvent): void {
   emit('reorder', command)
 }
 
-const isBlocked = computed(() => props.task.blockedBy.some((b) => b.statusCategory !== 'DONE'))
-const blockerTitles = computed(() => props.task.blockedBy.map((b) => b.title).join(', '))
+const openBlockers = computed(() => currentBlockers(props.task))
+const steps = computed(() => stepsSummary(props.task))
 const placeLine = computed(() => placesSummary(props.task.places))
 const firstPlace = computed(() => livePlacesFirst(props.task.places)[0])
 
@@ -133,11 +134,13 @@ function onSelect(event: Event): void {
             <span class="truncate">{{ placeLine }}</span>
           </span>
 
-          <span v-if="task.subtaskCount > 0">
-            {{ task.subtaskCount - task.openSubtaskCount }}/{{ task.subtaskCount }}
-          </span>
+          <span v-if="steps" class="min-w-0 truncate" :title="steps">{{ steps }}</span>
 
-          <span v-if="isBlocked" class="text-warning-foreground" :title="blockerTitles">
+          <span
+            v-if="openBlockers.length"
+            class="text-warning-foreground"
+            :title="blockerTitles(openBlockers)"
+          >
             blockiert
           </span>
         </div>

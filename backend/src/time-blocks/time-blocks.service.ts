@@ -20,6 +20,7 @@ export interface TimeBlockRow {
   starts_at: Date
   ends_at: Date
   title: string
+  parent_title: string | null
   /** Farbe des ersten Tags der Aufgabe; bei einem Serienblock immer `null`. */
   task_color: string | null
   /** Die Tags des Serienprototyps — nur beim Serienast gesetzt. */
@@ -43,6 +44,7 @@ export const TIME_BLOCK_SELECT = `
   b.id, b.workspace_id, b.task_id, b.series_id, b.series_occurrence_start, b.starts_at, b.ends_at,
   b.created_at, b.updated_at,
   COALESCE(t.title, rs.prototype->>'title') AS title,
+  par.title AS parent_title,
   ${tagColorSql('TASK', 't.id')} AS task_color,
   CASE WHEN rs.id IS NULL THEN NULL
        ELSE ARRAY(SELECT jsonb_array_elements_text(COALESCE(rs.prototype->'tagIds', '[]'::jsonb)))
@@ -53,6 +55,7 @@ export const TIME_BLOCK_SELECT = `
 export const TIME_BLOCK_JOINS = `
   FROM time_blocks b
   LEFT JOIN tasks t ON t.id = b.task_id
+  LEFT JOIN tasks par ON par.id = t.parent_task_id
   LEFT JOIN recurrence_series rs ON rs.id = b.series_id
   LEFT JOIN statuses s ON s.id = t.status_id
 `
@@ -275,6 +278,7 @@ export function toDto(row: TimeBlockRow, color: string | null): TimeBlockDto {
     startsAt: row.starts_at.toISOString(),
     endsAt: row.ends_at.toISOString(),
     title: row.title,
+    parentTitle: row.parent_title,
     color,
     // Eine Serieninstanz kennt kein „erledigt" — dafür gibt es den
     // Terminstatus, und der hängt an der Instanz, nicht am Block.

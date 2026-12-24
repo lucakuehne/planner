@@ -20,6 +20,7 @@ import { suggestedActualMinutes } from '@/composables/useCompletion'
 import { completionFactsOf, useCompletionNotices } from '@/composables/useCompletionNotices'
 import { formatDeadline, formatDuration } from '@/composables/useFormat'
 import { placesInOrder, placesSummary } from '@/lib/places'
+import { blockerTitles, currentBlockers, stepsSummary, waitingText } from '@/lib/steps'
 import { MOVE_COMMAND_LABELS, type MoveCommand } from '@/lib/task-order'
 
 /**
@@ -27,7 +28,7 @@ import { MOVE_COMMAND_LABELS, type MoveCommand } from '@/lib/task-order'
  *
  * Der Abhak-Knopf ist die häufigste Handlung, deshalb liegt er links und ist
  * gross genug für den Daumen. Zwei Rückfragen können dabei auftreten: offene
- * Unteraufgaben und eine Statussperre aus Abhängigkeiten — beide werden hier
+ * Schritte und eine Statussperre aus Abhängigkeiten — beide werden hier
  * beantwortet, nicht in einem eigenen Dialog.
  */
 const props = defineProps<{
@@ -130,16 +131,19 @@ const complete = useCompleteTask()
 const reopen = useReopenTask()
 const { announceCompletion } = useCompletionNotices()
 
-const question = ref<
-  null | { kind: 'subtasks'; count: number } | { kind: 'blocked'; message: string }
->(null)
+/** Rückfrage oder Meldung unter der Zeile, mit dem Text des Servers. */
+const question = ref<null | { kind: 'subtasks' | 'blocked' | 'failed'; message: string }>(null)
 const actualMinutes = ref('')
 const askDuration = ref(false)
 
 const isDone = computed(
   () => props.task.statusCategory === 'DONE' || props.task.statusCategory === 'CANCELLED',
 )
-const isBlocked = computed(() => props.task.blockedBy.some((b) => b.statusCategory !== 'DONE'))
+const openBlockers = computed(() => currentBlockers(props.task))
+const isBlocked = computed(() => openBlockers.value.length > 0)
+/** Ein Schritt wartet auf andere («nach: Planen»); sonst heisst es «blockiert durch». */
+const waiting = computed(() => (props.task.parentTaskId ? waitingText(props.task) : null))
+const steps = computed(() => stepsSummary(props.task))
 
 /** «Waschstrasse Hinwil +1» (Entwurf Orte, 7.2); Online nur mit Weltkugel. */
 const placeLine = computed(() => placesSummary(props.task.places, props.currentPlaceId))
@@ -152,9 +156,21 @@ const website = computed(
       ?.websiteUrl,
 )
 
+function showFailure(error: unknown, fallback: string): void {
+  question.value = {
+    kind: 'failed',
+    message: error instanceof ApiError ? error.message : fallback,
+  }
+}
+
 async function toggle(): Promise<void> {
   if (isDone.value) {
-    await reopen.mutateAsync(props.task.id)
+    question.value = null
+    try {
+      await reopen.mutateAsync(props.task.id)
+    } catch (error) {
+      showFailure(error, 'Die Aufgabe konnte nicht wieder geöffnet werden.')
+    }
     return
   }
   // Gefragt wird nur, wenn es etwas zu vergleichen gibt — die Regel dazu
@@ -180,7 +196,7 @@ async function send(extra: Record<string, unknown>): Promise<void> {
   // Pakete nicht mehr, und der Hinweis spräche von null Paketen.
   const before = completionFactsOf(props.task)
   try {
-    await complete.mutateAsync({
+    const after = await complete.mutateAsync({
       id: props.task.id,
       ...(actualMinutes.value ? { actualDurationMinutes: Number(actualMinutes.value) } : {}),
       ...extra,
@@ -188,17 +204,16 @@ async function send(extra: Record<string, unknown>): Promise<void> {
     question.value = null
     askDuration.value = false
     actualMinutes.value = ''
-    announceCompletion(before)
+    announceCompletion(before, after)
   } catch (error) {
-    if (error instanceof ApiError && error.status === 409) {
-      const body = error as unknown as { fieldErrors: Record<string, string> }
-      void body
-      question.value = error.message.includes('Unteraufgaben')
-        ? { kind: 'subtasks', count: props.task.openSubtaskCount }
-        : { kind: 'blocked', message: error.message }
-      return
+    const code = error instanceof ApiError ? error.code : undefined
+    if (error instanceof ApiError && code === 'OPEN_SUBTASKS') {
+      question.value = { kind: 'subtasks', message: error.message }
+    } else if (error instanceof ApiError && code === 'BLOCKED_BY_DEPENDENCY') {
+      question.value = { kind: 'blocked', message: error.message }
+    } else {
+      showFailure(error, 'Die Aufgabe konnte nicht abgeschlossen werden.')
     }
-    question.value = { kind: 'blocked', message: 'Die Aufgabe konnte nicht abgeschlossen werden.' }
   }
 }
 </script>
@@ -256,9 +271,24 @@ async function send(extra: Record<string, unknown>): Promise<void> {
         @click="emit('edit', task)"
       >
         <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <span class="text-sm" :class="isDone ? 'text-muted-foreground line-through' : ''">
+          <span
+            class="text-sm"
+            :class="[
+              isDone ? 'text-muted-foreground line-through' : '',
+              waiting ? 'text-muted-foreground' : '',
+            ]"
+          >
             {{ task.title }}
           </span>
+        </div>
+
+        <!-- Ein Schritt steht hier allein: wozu er gehört. -->
+        <div
+          v-if="task.parent"
+          class="mt-0.5 truncate text-xs text-muted-foreground"
+          data-testid="task-parent"
+        >
+          {{ task.parent.title }}
         </div>
 
         <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
@@ -311,12 +341,11 @@ async function send(extra: Record<string, unknown>): Promise<void> {
             {{ formatDuration(task.plannedMinutes) }} eingeplant
           </span>
 
-          <span v-if="task.subtaskCount > 0">
-            {{ task.subtaskCount - task.openSubtaskCount }}/{{ task.subtaskCount }} Unteraufgaben
-          </span>
+          <span v-if="steps" class="min-w-0 truncate" data-testid="task-steps">{{ steps }}</span>
 
-          <span v-if="isBlocked" class="text-warning-foreground">
-            blockiert durch {{ task.blockedBy.map((b) => b.title).join(', ') }}
+          <span v-if="waiting" class="min-w-0 break-words">{{ waiting }}</span>
+          <span v-else-if="isBlocked" class="text-warning-foreground">
+            blockiert durch {{ blockerTitles(openBlockers) }}
           </span>
 
           <span v-if="task.commentCount > 0">{{ task.commentCount }} Kommentare</span>
@@ -405,20 +434,25 @@ async function send(extra: Record<string, unknown>): Promise<void> {
       </form>
     </div>
 
-    <!-- Rückfrage: offene Unteraufgaben -->
+    <!-- Rückfrage: offene Schritte -->
     <Alert v-if="question?.kind === 'subtasks'" variant="warning" class="mx-3 mb-3">
-      <p>Diese Aufgabe hat {{ question.count }} offene Unteraufgaben.</p>
+      <p>{{ question.message }}</p>
       <div class="mt-2 flex flex-wrap gap-2">
         <Button size="sm" @click="send({ completeSubtasks: true })">Alle mit abschliessen</Button>
         <Button size="sm" variant="ghost" @click="cancel">Abbrechen</Button>
       </div>
     </Alert>
 
-    <!-- Rückfrage: Statussperre aus Abhängigkeiten -->
-    <Alert v-if="question?.kind === 'blocked'" variant="warning" class="mx-3 mb-3">
+    <!-- Rückfrage: Statussperre aus Abhängigkeiten. Andere Fehler zeigen nur die Meldung. -->
+    <Alert v-else-if="question" variant="warning" class="mx-3 mb-3">
       <p>{{ question.message }}</p>
       <div class="mt-2 flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" @click="send({ overrideDependencyLock: true })">
+        <Button
+          v-if="question.kind === 'blocked'"
+          size="sm"
+          variant="outline"
+          @click="send({ overrideDependencyLock: true })"
+        >
           Trotzdem abschliessen
         </Button>
         <Button size="sm" variant="ghost" @click="cancel">Abbrechen</Button>

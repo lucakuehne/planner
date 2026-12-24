@@ -912,12 +912,12 @@ export function sectionHeading(section: DictationSection, now: Date): string | n
 
 // ── Auswahl unter Kandidaten ─────────────────────────────────────────────────
 
-/** So viele Unteraufgaben nennt der Zusatz, die übrigen nur als Zahl. */
+/** So viele Schritte nennt der Zusatz, die übrigen nur als Zahl. */
 const DETAIL_STEPS = 2
 
 /**
  * Zusatz je Aufgabe, deren Kurzbezeichnung mehrfach vorkommt («Aufgabe Ferien
- * vorbereiten» zweimal): Aufgabe darüber, Tag, Orte und offene Unteraufgaben.
+ * vorbereiten» zweimal): Aufgabe darüber, Tag, Orte und offene Schritte.
  */
 export function targetDetails(
   candidates: readonly DictationTargetCandidate[],
@@ -930,15 +930,15 @@ export function targetDetails(
       const { parent, openSteps = [], places = [] } = before
       const more = openSteps.length - DETAIL_STEPS
       const parts = [
-        parent ? `Unteraufgabe von «${parent.title}»` : null,
+        parent ? `Schritt von «${parent.title}»` : null,
         places.length > 0 ? `Ort: ${places.map((place) => place.name).join(', ')}` : null,
-        // Bei einer Unteraufgabe sind es die der Aufgabe darüber.
+        // Bei einem Schritt sind es die der Aufgabe darüber.
         !parent && openSteps.length > 0
-          ? `Unteraufgaben: ${openSteps.slice(0, DETAIL_STEPS).join(', ')}${more > 0 ? ` und ${more} weitere` : ''}`
+          ? `Schritte: ${openSteps.slice(0, DETAIL_STEPS).join(', ')}${more > 0 ? ` und ${more} weitere` : ''}`
           : null,
         before.estimatedMinutes ? `Dauer ${before.estimatedMinutes} Min.` : null,
       ].filter((part) => part !== null)
-      return [[entityId, parts.join(' · ') || 'ohne Orte und Unteraufgaben']]
+      return [[entityId, parts.join(' · ') || 'ohne Orte und Schritte']]
     }),
   )
 }

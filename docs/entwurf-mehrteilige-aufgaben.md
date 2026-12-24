@@ -1,7 +1,7 @@
 # Mehrteilige Aufgaben (Abläufe und Vorhaben), Diktate aufbewahren — Entwurf
 
 Stand: Donnerstag, 24.12.2026, erste Fassung. **P0 (Diktate aufbewahren) ist gebaut**, Abweichungen
-in Abschnitt 15; P1 bis P4 sind noch nicht gebaut. **Vorgezogen und gebaut** sind Unteraufgaben im
+in Abschnitt 15, ebenso **P1 (Schritte-Grundlage)**, Abschnitt 17; P2 bis P4 sind noch nicht gebaut. **Vorgezogen und gebaut** sind Unteraufgaben im
 Diktat ohne Reihenfolge und Wartezeit (Feld `steps`, Abschnitt 16); P4 baut darauf auf. Grundlage ist der Code von Commit d7bea00 («Erfassen per Diktat zuerst; Sendungen als
 eigener Bereich; Zustand ‹bestellt›»). Der parallel laufende, noch nicht committete Bau
 «Handy-Feinschliff, Ortssuche» berührt dieses Thema nicht; wo er Dateien ändert (Einstellungen,
@@ -667,4 +667,75 @@ hat aber nicht geklappt. Er hat dies alles als eigene Aufgaben erkannt.» Bewill
 - **Auffangnetz statt neuer Anleitung:** Der Server kennt die offenen Aufgaben, die KI nicht. Stimmt der
   Titel genau und ist sonst nichts gesagt, wird daraus die Änderungskarte; sonst hilft der Knopf «Zu
   ‹Titel› hinzufügen». Weicht der Titel ab, bleibt es eine neue Aufgabe: Raten wäre schlimmer.
-- In der Oberfläche heissen die Punkte wie im Aufgabendialog **«Unteraufgaben»**; «Schritte» kommt mit P1.
+- In der Oberfläche heissen die Punkte seit P1 überall **«Schritte»**, auch in der Prüfliste, in
+  Meldungen und in aufbewahrten Diktaten. Die Anleitung an die KI und die Messfälle sagen weiterhin
+  «Unteraufgaben»: Im Diktat gilt beides.
+
+---
+
+## 17. P1 wie gebaut (24.12.2026)
+
+Migration `1788710000000-CompletedBySteps`. **Ablauf** heisst eine Aufgabe mit mindestens einer
+Abhängigkeit («Blockiert von») zwischen zwei ihrer Schritte, **Checkliste** eine ohne. **Bereit** ist ein
+offener Schritt ohne offenen Blocker, auch wenn dieser kein Geschwister ist. Reine Logik in
+`shared/src/tasks/steps.ts`, Texte der Oberfläche in `frontend/src/lib/steps.ts`.
+
+**Selbstabschluss (6.7)**
+
+- **Eigene Spalte** `tasks.completed_by_steps` statt einer Marke in der Aktivität: Sie entscheidet, ob
+  das Wiederöffnen eines Schritts die Elternaufgabe mit öffnet. Von Hand Geschlossenes bleibt zu;
+  Abschlüsse von vor der Migration gelten als von Hand gemacht.
+- **Nur «erledigt» schliesst.** Wird der letzte offene Schritt gelöscht oder abgebrochen, bleibt die
+  Elternaufgabe offen. Ebenso, wenn sie selbst noch auf etwas Offenes wartet.
+- **Offenes darunter öffnet sie wieder**, wenn sie sich selbst geschlossen hat: Schritt wieder
+  geöffnet, neu angelegt, umgehängt oder aus dem Papierkorb geholt.
+- Ein Helfer für alle Wege (`settleParentWithin`), in der Transaktion des Schritts. Gesperrt wird
+  immer zuerst die Elternaufgabe, dann der Schritt (`task-lock.ts`), auch im Diktat.
+- **Gang als Schritt:** Erledigt seine Sendung ihn oder nimmt «doch nicht erledigt» das zurück, zieht
+  die Elternaufgabe nach wie beim Häkchen. Ein eigener Hinweis dazu fehlt; «Rückgängig» an der
+  Sendung nimmt beides zurück. Umbauten am Status-Set schliessen keine Elternaufgabe ab.
+- **Umsortieren** sperrt jetzt ebenfalls zuerst die Aufgabe, dann die Reihenfolge ihrer Gruppe. Sonst
+  verklemmte es sich mit einem gleichzeitigen Statuswechsel. Offen bleibt der seltene Fall, dass eine
+  Gruppe eben neu verteilt wird.
+- **Mittleren Schritt löschen:** Seine Abhängigkeiten fallen weg, der nächste Schritt wartet dann auf
+  niemanden mehr; ein Hinweis im Aufgabendialog sagt es. Bleibt keine Abhängigkeit übrig, ist die
+  Aufgabe wieder eine Checkliste und schliesst sich nicht selbst. Ob das Löschen die Lücke
+  überbrücken soll (C wartet dann auf A), ist nicht entschieden.
+- **Nach «Rückgängig»** steht die Elternaufgabe auf dem ersten offenen Status, auch wenn sie vorher
+  «In Arbeit» war, wie bei jedem Wiederöffnen.
+- **Wiederholung:** Beim Selbstabschluss entsteht genau eine Folgeaufgabe, wie bisher ohne Schritte
+  (P3). Das Wiederöffnen legt sie in den Papierkorb, solange sie unberührt ist; sonst bleibt alles, wie
+  es ist, und eine Meldung nennt den Grund (`SUCCESSOR_IN_USE`).
+- **Behoben nebenbei:** Eine wiederkehrende Aufgabe über Statusfeld oder Board wieder zu öffnen
+  scheiterte an der offenen Folgeaufgabe (500); jetzt wird diese wie beim Häkchen weggeräumt.
+- **Erledigte Instanz nachträglich «abgebrochen»:** Die Folgeaufgabe bleibt, und die Serie läuft mit ihr
+  weiter. Die abgebrochene Aufgabe tritt dafür aus der Serie aus.
+- **Unverändert:** Wer eine wiederkehrende Aufgabe über Statusfeld oder Board auf «erledigt» stellt,
+  bekommt keine Folgeaufgabe; das macht nur das Häkchen (und der Selbstabschluss).
+
+**Oberfläche (7.1 bis 7.5)**
+
+- **Schritt-Dialog:** Der Aufgabendialog öffnet sich ein zweites Mal über dem ersten, oben «Zurück zu
+  ‹…›». Ungespeichertes an der Elternaufgabe bleibt stehen, Ungespeichertes am Schritt verfällt wie bei
+  jedem Schliessen. Direkt geöffnet (Aktuell, Zu planen, Suche) steht «Schritt von ‹…›», ohne Link.
+- **Felder folgen dem Server**, solange man sie nicht anfasst, und «Speichern» schickt nur Geändertes
+  (`frontend/src/lib/task-form.ts`). Sonst überschriebe ein Dialog, der mit einem älteren Stand aufging,
+  neuere Werte oder öffnete eine Aufgabe wieder, die sich inzwischen selbst geschlossen hat.
+- **Kein Ziehen** im Panel (7.1 irrt), nur hoch/runter und Alt + ↑/↓.
+- **Rückwärts zeigende Abhängigkeit:** Der Hinweis bleibt, bis sie behoben ist, und hat einen Knopf
+  «Abhängigkeit lösen». Ohne ihn käme man nicht weiter, weil die umgekehrte einen Kreis ergäbe.
+- **Kopf ohne «aktiv»:** «4 Schritte · noch 35 min»; fehlen Dauern, «noch mindestens 35 min, 1 ohne
+  Dauer»; ohne jede Dauer nur die Anzahl.
+- **Liste und Board** zeigen wie bisher nur die oberste Ebene (7.2 nennt eingerückte Schritte «wie
+  heute», es gab sie aber nie). Der Titel der Elternaufgabe steht bei einem Schritt in «Aktuell», «Zu
+  planen», Suche, Kalender, Briefing, Ladenmodus und bei den Vorschlägen von «Blockiert von»; «nach: ‹…›»
+  im Aufgabendialog und im Ladenmodus. Sind alle offenen Schritte blockiert, heisst
+  es «Kein Schritt bereit»; sind alle erledigt, wieder «3/3 Schritte».
+- **«Zu planen»** (`forPlanning`): Sind alle offenen Schritte eines Ablaufs blockiert, erscheint weder
+  er noch ein Schritt; sind alle erledigt und er selbst noch offen, erscheint er wieder. Ein Schritt ohne
+  eigene Frist zeigt die der Elternaufgabe («Aufgabe bis ‹…›») und steht an deren Stelle in der Liste.
+- **«Aktuell»** lässt blockierte Schritte weg (heute, morgen, überfällig), ebenso das Morgen-Briefing, das
+  daraus entsteht. Das Kalenderfenster zeigt sie.
+- **Meldung** «Alle Schritte erledigt», «‹Umzug› ist abgeschlossen.», mit «Rückgängig» (öffnet den Schritt und
+  damit die Aufgabe). Im Diktat gilt dessen eigenes «Rückgängig».
+- Ein abgebrochener Blocker blockiert auch in der Anzeige nicht mehr, wie schon auf dem Server.

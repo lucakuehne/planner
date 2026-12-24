@@ -107,6 +107,15 @@ export class Task extends SoftDeletableEntity {
   completedAt: Date | null
 
   /**
+   * Selbstabschluss: Die Aufgabe hat sich mit ihrem letzten Schritt selbst
+   * abgeschlossen. `true` nur, solange sie erledigt ist — wer `completed_at`
+   * setzt oder leert, schreibt hier `false`; nur
+   * `TasksService.settleParentWithin` schreibt `true`.
+   */
+  @Column({ type: 'boolean', default: false })
+  completedBySteps: boolean
+
+  /**
    * Die Serie, aus der diese Aufgabe hervorgegangen ist.
    *
    * Anders als bei Terminen sind Aufgaben-Instanzen **echte Zeilen**: eine

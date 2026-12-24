@@ -218,9 +218,9 @@ export const DICTATION_FLAG_TEXTS: Record<DictationFlagCode, string> = {
   SHIFT_ROUNDED: 'auf ganze Tage gerundet',
   PLACES_ERRAND: 'Ein Einkaufsgang hat genau einen Ort',
   PLACES_TOO_MANY: 'Höchstens 10 Orte je Aufgabe',
-  STEPS_TOO_MANY: `Höchstens ${DICTATION_MAX_STEPS} Unteraufgaben auf einmal`,
-  STEPS_EXIST: 'Diese Unteraufgaben gibt es schon',
-  STEPS_MEANT: 'Betrifft die ganze Aufgabe, genannt war nur eine Unteraufgabe',
+  STEPS_TOO_MANY: `Höchstens ${DICTATION_MAX_STEPS} Schritte auf einmal`,
+  STEPS_EXIST: 'Diese Schritte gibt es schon',
+  STEPS_MEANT: 'Betrifft die ganze Aufgabe, genannt war nur ein Schritt',
 }
 
 /** Graue Hinweise ohne Wertung. */
@@ -241,7 +241,7 @@ export const DICTATION_HINT_TEXTS: Record<DictationHintCode, string> = {
   SERIES_ONLY_THIS: 'Nur dieser Termin; die ganze Serie im Kalender ändern',
   STEPS_REPEATED: 'Zweimal genannt, kommt nur einmal dazu',
   STEPS_KNOWN: 'Gibt es schon, kommt nicht nochmals dazu',
-  STEPS_TO_PARENT: 'Ist selbst eine Unteraufgabe; Neues kommt zur Aufgabe darüber',
+  STEPS_TO_PARENT: 'Ist selbst ein Schritt; Neues kommt zur Aufgabe darüber',
   TASK_EXISTS: 'Diese Aufgabe gibt es schon: wird ergänzt statt neu angelegt',
   LEFT_OUT: 'Kommt nicht mit',
 }

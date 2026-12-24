@@ -1270,9 +1270,9 @@ describe('targetDetails', () => {
       candidate('d', 'Aufgabe Ferien buchen', { openSteps: ['Hotel'] }),
     ])
     expect(Object.fromEntries(details)).toEqual({
-      a: 'Unteraufgaben: Pass, Koffer und 1 weitere',
-      b: 'Unteraufgabe von «Umzug»',
-      c: 'ohne Orte und Unteraufgaben',
+      a: 'Schritte: Pass, Koffer und 1 weitere',
+      b: 'Schritt von «Umzug»',
+      c: 'ohne Orte und Schritte',
     })
   })
 })

@@ -18,6 +18,7 @@ import {
   type WriteContext,
 } from '../activity/change-feed.service'
 import type { AuthContext } from '../auth/auth-context'
+import { lockTasksWithParents } from '../tasks/task-lock'
 import { loadItemLinks } from './shipment-mapper'
 
 /**
@@ -29,8 +30,8 @@ import { loadItemLinks } from './shipment-mapper'
  * selbst) zu hängen. Arbeitet deshalb mit rohem SQL statt über
  * `TasksService`/`EventsService`.
  *
- * **Sperr-Reihenfolge**, überall gleich: Aufgabe → Termin → Sendung(en) nach
- * Id → Artikel nach Id. Zwei Vorgänge, die dieselben Zeilen in anderer
+ * **Sperr-Reihenfolge**, überall gleich: Elternaufgabe → Aufgabe → Termin →
+ * Sendung(en) nach Id → Artikel nach Id. Zwei Vorgänge, die dieselben Zeilen in anderer
  * Reihenfolge sperren, verklemmen sich sonst gegenseitig — etwa «Paket von
  * Hand erledigt» (beginnt bei der Sendung) und «Gang abgehakt» (beginnt bei
  * der Aufgabe) im selben Augenblick.
@@ -42,6 +43,18 @@ import { loadItemLinks } from './shipment-mapper'
  */
 
 type Db = Pick<EntityManager, 'query'>
+
+/**
+ * Selbstabschluss der Elternaufgabe (`TasksService.settleParentWithin`): Ist ein
+ * Gang der Schritt eines Ablaufs, schliesst oder öffnet er seine Elternaufgabe
+ * auch dann, wenn ihn seine Sendung erledigt oder wieder öffnet.
+ */
+export type SettleParent = (
+  ctx: AuthContext,
+  wc: WriteContext,
+  parentId: string | null,
+  options: { stepBecameDone: boolean },
+) => Promise<void>
 
 /** Eine Sendungszeile, wie `SELECT *` sie liefert. */
 export interface ShipmentRow {
@@ -81,8 +94,8 @@ function sortedUnique(values: ReadonlyArray<string | null | undefined>): string[
 }
 
 /**
- * Sperrt Sendungen in der globalen Reihenfolge: zuerst ihre Aufgaben, dann
- * ihre Termine, dann die Sendungen selbst (je nach Id).
+ * Sperrt Sendungen in der globalen Reihenfolge: zuerst ihre Aufgaben (deren
+ * Elternaufgaben davor), dann ihre Termine, dann die Sendungen selbst (je nach Id).
  *
  * `task_id`/`event_id` werden zuerst **ohne** Sperre gelesen. Hat sie
  * zwischen Lesen und Sperren jemand umgehängt, wird einmal von vorn
@@ -106,11 +119,7 @@ export async function lockShipments(
     >(`SELECT id, task_id, event_id FROM shipments WHERE id = ANY($1::uuid[])`, [ids])
     const taskIds = sortedUnique([...peek.map((row) => row.task_id), ...(extra.taskIds ?? [])])
     const eventIds = sortedUnique([...peek.map((row) => row.event_id), ...(extra.eventIds ?? [])])
-    if (taskIds.length > 0) {
-      await db.query(`SELECT id FROM tasks WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`, [
-        taskIds,
-      ])
-    }
+    await lockTasksWithParents(db, taskIds)
     if (eventIds.length > 0) {
       await db.query(`SELECT id FROM events WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`, [
         eventIds,
@@ -197,6 +206,29 @@ const FINAL_EVENT_STATUSES: ReadonlySet<EventStatus> = new Set(['COMPLETED', 'NO
 @Injectable()
 export class ShipmentEffectsService {
   constructor(private readonly changeFeed: ChangeFeedService) {}
+
+  private settleParent: SettleParent | null = null
+
+  /** Meldet `TasksService` beim Start an: Dieser Kern darf ihn nicht importieren. */
+  registerSettleParent(settle: SettleParent): void {
+    this.settleParent = settle
+  }
+
+  /** Nach allem Übrigen: Der Gang ist erledigt bzw. wieder offen, seine Elternaufgabe zieht nach. */
+  private async settleParentOf(
+    ctx: AuthContext,
+    wc: WriteContext,
+    taskId: string,
+    stepBecameDone: boolean,
+  ): Promise<void> {
+    const [row] = await wc.manager.query<Array<{ parent_task_id: string | null }>>(
+      `SELECT parent_task_id FROM tasks WHERE id = $1`,
+      [taskId],
+    )
+    if (row?.parent_task_id) {
+      await this.settleParent?.(ctx, wc, row.parent_task_id, { stepBecameDone })
+    }
+  }
 
   // ── Haken des Bestands ─────────────────────────────────────────────────────
 
@@ -648,8 +680,8 @@ export class ShipmentEffectsService {
           const doneStatusId = await firstStatusIdOf(db, shipment.workspace_id, 'DONE')
           await db.query(
             `UPDATE tasks
-                SET status_id = $2, completed_at = now(), updated_at = now(),
-                    version = version + 1
+                SET status_id = $2, completed_at = now(), completed_by_steps = false,
+                    updated_at = now(), version = version + 1
               WHERE id = $1`,
             [shipment.task_id, doneStatusId],
           )
@@ -694,6 +726,7 @@ export class ShipmentEffectsService {
     for (const entry of effects.relistedItems) {
       await this.recordItem(ctx, sys, shipment.workspace_id, entry.itemId, 'relisted')
     }
+    if (effects.completedTaskId) await this.settleParentOf(ctx, sys, effects.completedTaskId, true)
     return effects
   }
 
@@ -776,11 +809,13 @@ export class ShipmentEffectsService {
       }
     }
 
+    let reopenedTaskId: string | null = null
     if (effects.completedTaskId) {
       const openStatusId = await firstStatusIdOf(db, shipment.workspace_id, 'OPEN')
       const reopened = await db.query<[Array<{ id: string }>, number]>(
         `UPDATE tasks t
-            SET status_id = $2, completed_at = NULL, updated_at = now(), version = t.version + 1
+            SET status_id = $2, completed_at = NULL, completed_by_steps = false, updated_at = now(),
+                version = t.version + 1
           FROM statuses st
          WHERE t.id = $1 AND st.id = t.status_id AND st.category = 'DONE'
            AND t.deleted_at IS NULL
@@ -788,6 +823,7 @@ export class ShipmentEffectsService {
         [effects.completedTaskId, openStatusId],
       )
       if (reopened[0].length > 0) {
+        reopenedTaskId = effects.completedTaskId
         await this.changeFeed.record(ctx, sys, {
           entityType: 'TASK',
           entityId: effects.completedTaskId,
@@ -816,6 +852,7 @@ export class ShipmentEffectsService {
       ],
       workspaceId: shipment.workspace_id,
     })
+    if (reopenedTaskId) await this.settleParentOf(ctx, sys, reopenedTaskId, false)
     return true
   }
 

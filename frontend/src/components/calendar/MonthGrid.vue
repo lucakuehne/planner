@@ -11,6 +11,7 @@ import { computed } from 'vue'
 import ShipmentChip from '@/components/calendar/ShipmentChip.vue'
 import { formatTime } from '@/composables/useFormat'
 import { entryColor, TAGS_ENABLED } from '@/lib/features'
+import { titleWithParent } from '@/lib/steps'
 import type { Area } from '@/router/routes'
 
 /**
@@ -90,7 +91,7 @@ function ownEntriesFor(date: PlainDate): DayEntry[] {
       .map<DayEntry>((chip) => ({
         kind: 'chip',
         id: chip.taskId,
-        title: chip.title,
+        title: titleWithParent(chip.title, chip.parentTitle),
         color: chip.color ?? NEUTRAL_COLOR,
         time: null,
         chip,

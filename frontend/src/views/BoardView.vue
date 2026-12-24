@@ -123,7 +123,7 @@ async function move(
       ...(override ? { overrideDependencyLock: true } : {}),
     })
     question.value = null
-    // Der Statuswechsel per PATCH fragt nicht nach Unteraufgaben — das tut nur
+    // Der Statuswechsel per PATCH fragt nicht nach offenen Schritten — das tut nur
     // das Abhaken. Stillschweigen wäre hier die schlechtere Antwort.
     subtaskHint.value =
       column.category === 'DONE' && task.openSubtaskCount > 0
@@ -131,9 +131,10 @@ async function move(
         : null
     if (completes) announceCompletion(before)
   } catch (caught) {
-    // Ein 409 aus einem Zug ist immer die Abhängigkeitssperre: die Rückfrage
-    // nach offenen Unteraufgaben entsteht ausschliesslich beim Abhaken.
-    if (caught instanceof ApiError && caught.status === 409) {
+    // «Trotzdem verschieben» hilft nur gegen die Abhängigkeitssperre. Andere
+    // Absagen (etwa `SUCCESSOR_IN_USE`) kämen damit gleich wieder.
+    question.value = null
+    if (caught instanceof ApiError && caught.code === 'BLOCKED_BY_DEPENDENCY') {
       question.value = { task, column, message: caught.message, request }
     } else {
       error.value =
@@ -289,7 +290,7 @@ async function moveTo(task: TaskDto, columnKey: string): Promise<void> {
     <!-- Was das Board systematisch weglässt, gehört dauerhaft dazu — nicht
          erst in den Leerzustand. -->
     <p class="mb-3 space-x-1 text-xs text-muted-foreground">
-      <span>Unteraufgaben erscheinen nicht als eigene Karten.</span>
+      <span>Schritte erscheinen nicht als eigene Karten.</span>
       <span v-if="truncated">{{ truncated }}.</span>
     </p>
 
@@ -315,7 +316,8 @@ async function moveTo(task: TaskDto, columnKey: string): Promise<void> {
 
     <Alert v-if="subtaskHint" variant="warning" class="mb-3">
       <p>
-        „{{ subtaskHint.task.title }}" ist erledigt, {{ subtaskHint.count }} Unteraufgaben sind es
+        „{{ subtaskHint.task.title }}" ist erledigt,
+        {{ subtaskHint.count === 1 ? '1 Schritt ist es' : `${subtaskHint.count} Schritte sind es` }}
         nicht.
       </p>
       <div class="mt-2 flex flex-wrap gap-2">

@@ -17,6 +17,7 @@ import Button from '@/components/ui/Button.vue'
 import Card from '@/components/ui/Card.vue'
 import { formatDate, formatRelative, formatTime } from '@/composables/useFormat'
 import { openShipment } from '@/composables/useProcurementDialogs'
+import { titleWithParent } from '@/lib/steps'
 
 /**
  * Das Benachrichtigungszentrum: Erinnerungen, Morgen-Briefing, Hinweise aus
@@ -182,7 +183,7 @@ function hours(minutes: number): string {
             </h3>
             <ul class="mt-1 space-y-0.5">
               <li v-for="item in notification.briefing.dueTasks" :key="item.id">
-                {{ item.title }}
+                {{ titleWithParent(item.title, item.parentTitle) }}
               </li>
             </ul>
           </section>
@@ -190,7 +191,7 @@ function hours(minutes: number): string {
             <h3 class="text-xs font-medium uppercase tracking-wide text-destructive">Überfällig</h3>
             <ul class="mt-1 space-y-0.5">
               <li v-for="item in notification.briefing.overdueTasks" :key="item.id">
-                {{ item.title }}
+                {{ titleWithParent(item.title, item.parentTitle) }}
                 <span class="text-xs text-muted-foreground">seit {{ formatDate(item.date) }}</span>
               </li>
             </ul>

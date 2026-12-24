@@ -118,6 +118,7 @@ export class StatusSetsService {
       await manager.query(
         `UPDATE tasks t
             SET completed_at = CASE WHEN s.category = 'DONE' THEN now() ELSE NULL END,
+                completed_by_steps = false,
                 updated_at = now()
            FROM statuses s
           WHERE s.id = t.status_id

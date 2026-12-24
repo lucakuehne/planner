@@ -20,6 +20,8 @@ import { separateRestoredTask } from '../common/sort-order'
 import { tagColorSql } from '../common/tag-color'
 import { CONFIG, type AppConfig } from '../config/env'
 import { ShipmentEffectsService } from '../procurement/shipment-effects.service'
+import { lockTaskWithParent } from '../tasks/task-lock'
+import { TasksService } from '../tasks/tasks.service'
 
 export type { TrashEntityType, TrashEntryDto }
 
@@ -49,6 +51,7 @@ export class TrashService {
     private readonly activity: ActivityService,
     private readonly changeFeed: ChangeFeedService,
     private readonly shipmentEffects: ShipmentEffectsService,
+    private readonly tasks: TasksService,
   ) {}
 
   async list(ctx: AuthContext): Promise<TrashEntryDto[]> {
@@ -211,6 +214,8 @@ export class TrashService {
   ): Promise<void> {
     const manager = wc.manager
     const table = TABLES[entityType]
+    // Elternaufgabe vor dem Schritt, wie überall.
+    if (entityType === 'TASK') await lockTaskWithParent(manager, entityId)
     // Gesperrt gelesen: zwei gleichzeitige Wiederherstellungen reihen sich auf.
     const locked = await manager.query<
       Array<{ id: string; workspace_id: string; parent_task_id: string | null }>
@@ -255,6 +260,12 @@ export class TrashService {
         }
       }
       await this.activity.record(ctx, { entityType, entityId, action: 'restored' }, manager)
+      if (entityType === 'TASK') {
+        // Ein offener Schritt unter einer selbst abgeschlossenen Aufgabe öffnet sie.
+        const settle = { stepBecameDone: false }
+        await this.tasks.settleParentWithin(ctx, wc, row.parent_task_id, settle)
+        await this.tasks.settleParentWithin(ctx, wc, entityId, settle)
+      }
       return
     }
 

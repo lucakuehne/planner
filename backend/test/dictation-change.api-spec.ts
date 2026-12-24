@@ -443,8 +443,34 @@ describe('Aufgaben', () => {
     expect(failed).toMatchObject({ status: 'FAILED' })
     expect(failed.error).toMatchObject({
       code: 'OPEN_SUBTASKS',
-      message: 'Die Aufgabe hat noch offene Unteraufgaben. Bitte in der Aufgabe abschliessen.',
+      message: 'Die Aufgabe hat noch offene Schritte. Bitte in der Aufgabe abschliessen.',
     })
+  })
+
+  it('letzter Schritt eines Ablaufs: erledigen und löschen, je mit Rückgängig', async () => {
+    const parent = await createTask(luca, { title: 'Umzug planen' })
+    const step = async (title: string) =>
+      (await ok(luca.client.post('/tasks', { title, parentTaskId: parent }), 201)).id as string
+    const first = await step('Kisten kaufen')
+    const last = await step('Möbelwagen reservieren')
+    await ok(luca.client.post(`/tasks/${last}/dependencies`, { blockedByTaskId: first }), 201)
+    await ok(luca.client.post(`/tasks/${first}/complete`, {}), 201)
+    const category = async (id: string) => (await task(luca, id)).statusCategory
+
+    const open = await found(luca, { title: 'Möbelwagen', targetKind: 'TASK', op: 'DONE' })
+    const finished = await commitChange(luca, changeCard(open, 'DONE'))
+    expect(finished).toMatchObject({ status: 'DONE', undoable: true })
+    expect([await category(last), await category(parent)]).toEqual(['DONE', 'DONE'])
+    expect((await undoOk(luca, [finished.entryId]))[0].status).toBe('UNDONE')
+    expect([await category(last), await category(parent)]).toEqual(['OPEN', 'OPEN'])
+
+    // Löschen schliesst die Eltern nicht.
+    const target = await found(luca, { title: 'Möbelwagen', targetKind: 'TASK', op: 'DELETE' })
+    const deleted = await commitChange(luca, changeCard(target, 'DELETE'))
+    expect(deleted).toMatchObject({ status: 'DELETED', undoable: true })
+    expect(await category(parent)).toBe('OPEN')
+    expect((await undoOk(luca, [deleted.entryId]))[0].status).toBe('UNDONE')
+    expect([await category(last), await category(parent)]).toEqual(['OPEN', 'OPEN'])
   })
 
   it('«erledigt» auf einen bestellten Artikel hakt ab; Rückgängig: wieder bestellt', async () => {

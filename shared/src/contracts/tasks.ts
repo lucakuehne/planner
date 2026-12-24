@@ -41,6 +41,14 @@ export const taskRefSchema = z.object({
 })
 export type TaskRefDto = z.infer<typeof taskRefSchema>
 
+/** Der Stand eines Ablaufs (`stepFlowOf`): wie viele Schritte bereit sind und welcher als nächster kommt. */
+export const stepFlowSchema = z.object({
+  readyCount: z.number(),
+  /** `position` zählt ab 1 über alle Schritte. `null`: kein Schritt ist bereit. */
+  next: z.object({ id: z.string(), title: z.string(), position: z.number() }).nullable(),
+})
+export type StepFlowDto = z.infer<typeof stepFlowSchema>
+
 /**
  * Eine Aufgabe.
  *
@@ -57,6 +65,8 @@ export const taskSchema = z.object({
   /** Die Farbe des ersten Tags (nach Name) — `null` ohne Tag, dann neutral. */
   color: z.string().nullable(),
   parentTaskId: z.string().nullable(),
+  /** Die Elternaufgabe, wenn diese Aufgabe ein Schritt ist. */
+  parent: taskRefSchema.extend({ latestEndAt: z.string().nullable() }).nullable(),
   title: z.string(),
   descriptionMd: z.string().nullable(),
 
@@ -100,6 +110,11 @@ export const taskSchema = z.object({
   blocks: z.array(taskRefSchema),
   subtaskCount: z.number(),
   openSubtaskCount: z.number(),
+  /**
+   * Nur bei einem Ablauf, also mit mindestens einer Abhängigkeit zwischen den
+   * Schritten. `null` ohne Schritte und bei einer Checkliste.
+   */
+  stepFlow: stepFlowSchema.nullable(),
   commentCount: z.number(),
 
   /**
@@ -247,8 +262,8 @@ export type UpdateTaskRequest = z.infer<typeof updateTaskSchema>
  * Abschliessen.
  *
  * `completeSubtasks` beantwortet die Rückfrage „diese Aufgabe hat noch offene
- * Unteraufgaben — alle mit abschliessen?". Ohne die Angabe wird bei offenen
- * Unteraufgaben mit 409 geantwortet, damit die Oberfläche fragen kann.
+ * Schritte — alle mit abschliessen?". Ohne die Angabe wird bei offenen
+ * Schritten mit 409 geantwortet, damit die Oberfläche fragen kann.
  */
 export const completeTaskSchema = z.object({
   actualDurationMinutes: durationMinutes.nullable().optional(),
@@ -289,6 +304,11 @@ export const taskFilterSchema = z.object({
   onlyOverdue: z.boolean().optional(),
   /** Nur Aufgaben ohne Elternaufgabe. */
   topLevelOnly: z.boolean().optional(),
+  /**
+   * Für «Zu planen», statt `topLevelOnly`: Aufgaben der obersten Ebene, bei
+   * einem Ablauf mit offenen Schritten stattdessen dessen bereite Schritte.
+   */
+  forPlanning: z.boolean().optional(),
   /**
    * Nur Aufgaben ohne jedes Datum — die sich in keinen Kalender einordnen
    * lassen. Der Aufgaben-Kalender zeigt sie in einem eigenen Bereich.

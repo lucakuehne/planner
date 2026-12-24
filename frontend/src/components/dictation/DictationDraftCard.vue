@@ -96,7 +96,7 @@ const FIELD_WORDS: Record<DictationFlagField, string> = {
   neededBy: 'bis',
   shops: 'Ort',
   places: 'Orte',
-  steps: 'Unteraufgaben',
+  steps: 'Schritte',
   shipmentType: 'Sendungsart',
   merchant: 'Händler',
   pickupPlace: 'Abholort',
@@ -536,13 +536,13 @@ function chipClass(chip: Chip): string {
     <p v-if="activeReasons" class="text-xs" role="status">{{ activeReasons }}</p>
 
     <!--
-      Unteraufgaben; aufgeklappt zeigt sie der Editor. Ein Tipp öffnet die Karte wie
+      Schritte; aufgeklappt zeigt sie der Editor. Ein Tipp öffnet die Karte wie
       der Titel; für Tastatur und Vorlesen bleibt der Titel der Knopf dazu.
     -->
     <ul
       v-if="draft.kind === 'TASK' && draft.steps.length > 0 && !open"
       class="cursor-pointer space-y-0.5 border-l-2 pl-3 text-sm"
-      aria-label="Unteraufgaben"
+      aria-label="Schritte"
       data-testid="dictation-card-steps"
       @click="emit('toggleOpen')"
     >
@@ -593,7 +593,7 @@ function chipClass(chip: Chip): string {
         data-testid="dictation-rejoin"
         @click="dictation.rejoinSteps(card.entryId)"
       >
-        Wieder als Unteraufgaben von «{{ rejoinTitle }}» zusammenfassen
+        Wieder als Schritte von «{{ rejoinTitle }}» zusammenfassen
       </button>
       <button
         v-if="restorable"

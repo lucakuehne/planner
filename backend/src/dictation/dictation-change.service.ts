@@ -66,7 +66,7 @@ export class DictationChangeFailure extends Error {
 export const CHANGE_MESSAGES = {
   TARGET_GONE: 'Der Eintrag ist nicht mehr da (gelöscht oder erledigt).',
   CHANGED_MEANWHILE: 'Der Eintrag wurde inzwischen geändert. Bitte die Karte prüfen.',
-  OPEN_SUBTASKS: 'Die Aufgabe hat noch offene Unteraufgaben. Bitte in der Aufgabe abschliessen.',
+  OPEN_SUBTASKS: 'Die Aufgabe hat noch offene Schritte. Bitte in der Aufgabe abschliessen.',
   DELIVERY_WINDOW: 'Lieferfenster bei der Sendung entfernen.',
   PARENT_CLOSED: 'Die übergeordnete Aufgabe ist schon erledigt oder gelöscht.',
   UNDO_DONE: 'Zurückgenommen.',

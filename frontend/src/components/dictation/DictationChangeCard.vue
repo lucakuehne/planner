@@ -92,15 +92,15 @@ const summary = computed(() =>
 const isDelete = computed(() => draft.value.op === 'DELETE')
 const noTarget = computed(() => draft.value.candidates.length === 0)
 const red = computed(() => isRed(draft.value))
-/** Unteraufgaben, die dazukommen sollen (ohne gewählte Aufgabe steht kein «nachher» da). */
+/** Schritte, die dazukommen sollen (ohne gewählte Aufgabe steht kein «nachher» da). */
 const steps = computed(() => stepsOf(draft.value))
-/** «Neue Aufgabe ‹…› mit diesen Unteraufgaben» steht da und ersetzt «Stattdessen neu anlegen». */
+/** «Neue Aufgabe ‹…› mit diesen Schritten» steht da und ersetzt «Stattdessen neu anlegen». */
 const offersNewTask = computed(() => !selected.value && steps.value.length > 0)
 
 const OP_ICONS = {
   Verschieben: CalendarClock,
   Ändern: PencilLine,
-  'Unteraufgaben ergänzen': ListPlus,
+  'Schritte ergänzen': ListPlus,
   Löschen: Trash2,
   Absagen: Trash2,
 } as const
@@ -408,7 +408,7 @@ function createInstead(toKind: DictationEntityKind): void {
     >
       <li v-for="(line, index) in summary" :key="index" class="break-words">
         <span v-if="line.label" class="text-muted-foreground">{{ line.label }}: </span>
-        <!-- Dazugekommenes (Unteraufgabe, Notiz) hat kein «vorher». -->
+        <!-- Dazugekommenes (Schritt, Notiz) hat kein «vorher». -->
         <template v-if="line.from">
           <span class="sr-only">von </span>
           <span class="text-muted-foreground">{{ line.from }}</span>
@@ -423,7 +423,7 @@ function createInstead(toKind: DictationEntityKind): void {
     <ul
       v-if="offersNewTask && !open"
       class="cursor-pointer space-y-0.5 border-l-2 pl-3 text-sm"
-      aria-label="Unteraufgaben"
+      aria-label="Schritte"
       data-testid="dictation-card-steps"
       @click="openByList"
     >
@@ -469,7 +469,7 @@ function createInstead(toKind: DictationEntityKind): void {
     >
       <span class="min-w-0 break-words">
         Neue Aufgabe «{{ draft.query.title || 'ohne Titel' }}» mit
-        {{ steps.length === 1 ? 'dieser Unteraufgabe' : `diesen ${steps.length} Unteraufgaben` }}
+        {{ steps.length === 1 ? 'diesem Schritt' : `diesen ${steps.length} Schritten` }}
       </span>
     </Button>
 
@@ -625,7 +625,7 @@ function createInstead(toKind: DictationEntityKind): void {
             />
           </div>
           <DictationStepsField
-            label="Neue Unteraufgaben"
+            label="Neue Schritte"
             :model-value="steps"
             @update:model-value="edit({ steps: $event.length > 0 ? $event : null })"
           />
@@ -752,7 +752,7 @@ function createInstead(toKind: DictationEntityKind): void {
       <!-- Noch keine Aufgabe gewählt: Die Punkte lassen sich trotzdem schon bearbeiten. -->
       <DictationStepsField
         v-else-if="draft.op === 'UPDATE' && draft.targetKind === 'TASK'"
-        label="Neue Unteraufgaben"
+        label="Neue Schritte"
         :model-value="steps"
         @update:model-value="edit({ steps: $event.length > 0 ? $event : null })"
       />

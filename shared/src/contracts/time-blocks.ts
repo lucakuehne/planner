@@ -29,6 +29,8 @@ export const timeBlockSchema = z.object({
   endsAt: z.string(),
   /** Aus Aufgabe oder Serienprototyp gespiegelt, damit der Kalender nicht nachladen muss. */
   title: z.string(),
+  /** Der Titel der Elternaufgabe, wenn die Aufgabe ein Schritt ist. */
+  parentTitle: z.string().nullable(),
   /** Die Farbe des ersten Tags (nach Name) — `null` ohne Tag, dann neutral. */
   color: z.string().nullable(),
   /** Erledigte Aufgaben behalten ihre Blöcke, werden aber blasser gezeigt. */

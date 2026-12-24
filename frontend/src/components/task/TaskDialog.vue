@@ -8,8 +8,8 @@ import {
   type TaskDto,
   type TemplateDto,
 } from '@planner/shared'
-import { Package, ShoppingBasket, Store, X } from 'lucide-vue-next'
-import { computed, ref, useId, watch } from 'vue'
+import { ChevronLeft, Package, ShoppingBasket, Store, X } from 'lucide-vue-next'
+import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
   useCreateTask,
@@ -17,6 +17,7 @@ import {
   useShipments,
   useShops,
   useStatusSet,
+  useTask,
   useUpdateTask,
 } from '@/api/queries'
 import { ApiError } from '@/api/client'
@@ -37,6 +38,7 @@ import Alert from '@/components/ui/Alert.vue'
 import Button from '@/components/ui/Button.vue'
 import Input from '@/components/ui/Input.vue'
 import { timeSummary as summarise } from '@/composables/useCompletion'
+import { completionFactsOf, useCompletionNotices } from '@/composables/useCompletionNotices'
 import { applyTaskTemplate } from '@/composables/useTemplates'
 import { deadlineToIso, isoToDayInput } from '@/composables/useFormat'
 import { useModalFocus } from '@/composables/useModalFocus'
@@ -44,6 +46,13 @@ import { useViewportFit } from '@/composables/useViewportFit'
 import { openShipment } from '@/composables/useProcurementDialogs'
 import { draftOtherPlaces, taskDraftToForm, taskFormToDraft } from '@/lib/dictation-forms'
 import { rememberPlaces } from '@/lib/places'
+import {
+  followServer,
+  sameValue,
+  taskFormState,
+  unchangedBodyKeys,
+  type TaskFormState,
+} from '@/lib/task-form'
 
 /**
  * Aufgaben anlegen und ändern.
@@ -81,6 +90,12 @@ const props = defineProps<{
    * Scrollen; das hat das Fenster bzw. die Seite.
    */
   embedded?: boolean
+
+  /**
+   * Als Schritt aus dem Dialog seiner Elternaufgabe geöffnet: deren Titel.
+   * Statt des Schliessen-X steht dann oben «Zurück zu ‹…›».
+   */
+  backLabel?: string
 }>()
 const emit = defineEmits<{
   close: []
@@ -93,6 +108,8 @@ const emit = defineEmits<{
 const dialogRoot = ref<HTMLElement | null>(null)
 useModalFocus(dialogRoot, { open: () => !props.embedded })
 const headingId = useId()
+/** Eltern- und Schrittdialog stehen zugleich im Dokument: eigene Kennungen für den Schritt. */
+const fieldId = (name: string): string => (props.backLabel === undefined ? name : `step-${name}`)
 /** Auf dem Telefon bei offener Tastatur: die Hülle auf den sichtbaren Ausschnitt. */
 const viewportFit = useViewportFit()
 const fitted = computed(() => (props.embedded ? undefined : viewportFit.value))
@@ -104,6 +121,18 @@ function onBackdropClick(): void {
 const createTask = useCreateTask()
 const updateTask = useUpdateTask()
 const deleteTask = useDeleteTask()
+const { announceCompletion } = useCompletionNotices()
+
+/**
+ * Der frische Stand der Aufgabe. Mehrere Ansichten übergeben nur eine
+ * Momentaufnahme; Schritte und Abhängigkeiten wirken aber sofort und können
+ * die Aufgabe sogar abschliessen, während der Dialog offen ist.
+ */
+const detail = useTask(() => (props.open ? (props.task?.id ?? null) : null))
+const live = computed<TaskDto | null>(() => detail.data.value ?? props.task ?? null)
+
+/** Der Schritt, der gerade über dieser Aufgabe offen ist. */
+const openStep = ref<TaskDto | null>(null)
 
 const form = ref({
   title: '',
@@ -119,6 +148,8 @@ const form = ref({
   /** Die möglichen Orte (Entwurf Orte, 7.1); ein Gang hat stattdessen seinen Gang-Ort. */
   placeIds: [] as string[],
 })
+/** Hat die Person den Status hier gewählt? Sonst folgt das Feld dem Server. */
+const statusTouched = ref(false)
 const formError = ref('')
 const fieldErrors = ref<Record<string, string>>({})
 const confirmDelete = ref(false)
@@ -214,7 +245,7 @@ const shownMissing = computed<CompletenessField[]>(() => {
   if (!task || draftMode.value) return []
   const values = completenessValues.value
   return missingTaskFields({
-    statusCategory: task.statusCategory,
+    statusCategory: live.value?.statusCategory ?? task.statusCategory,
     parentTaskId: task.parentTaskId,
     estimatedDurationMinutes: values.DURATION ? 1 : null,
     latestEndAt: values.DEADLINE ? 'gesetzt' : null,
@@ -265,6 +296,11 @@ const draftPlacesElsewhere = computed(() =>
   props.dictationDraft ? draftOtherPlaces(props.dictationDraft) : [],
 )
 const isEdit = computed(() => Boolean(props.task))
+const heading = computed(() => {
+  if (draftMode.value) return 'Aufgabe aus dem Diktat'
+  if (!props.task) return 'Neue Aufgabe'
+  return props.task.parentTaskId ? 'Schritt bearbeiten' : 'Aufgabe bearbeiten'
+})
 
 /**
  * Was die Aufgabe gekostet hat — nur Anzeige, nicht änderbar.
@@ -285,13 +321,23 @@ const suggestedStart = computed(() => {
   return isoToDayInput(new Date(end.getTime() - minutes * 60_000).toISOString())
 })
 
-// Bewusst nur `open` und die **Id**, nicht das Aufgabenobjekt: Unteraufgaben
+/**
+ * Der gespeicherte Stand, von dem das Formular ausgeht. Was ihm noch
+ * entspricht, hat hier niemand geändert: Es folgt dem Server und geht beim
+ * Speichern nicht mit.
+ */
+const base = shallowRef<{ state: TaskFormState; updatedAt: string } | null>(null)
+
+// Bewusst nur `open` und die **Id**, nicht das Aufgabenobjekt: Schritte
 // und Kommentare wirken sofort und entwerten die Abfrage, die Aufgabe kommt
 // also als neues Objekt zurueck. Auf das Objekt zu horchen hiesse, das
 // Formular mitten im Tippen auf den gespeicherten Stand zurueckzusetzen.
 watch(
   () => [props.open, props.task?.id, draftMode.value] as const,
   ([open]) => {
+    openStep.value = null
+    statusTouched.value = false
+    base.value = null
     if (!open) return
     formError.value = ''
     fieldErrors.value = {}
@@ -313,32 +359,52 @@ watch(
       return
     }
     const task = props.task
-    form.value = {
-      title: task?.title ?? props.defaultTitle ?? '',
-      descriptionMd: task?.descriptionMd ?? '',
-      statusId: task?.statusId ?? '',
-      earliestStartAt: isoToDayInput(task?.earliestStartAt ?? null),
-      latestStartAt: isoToDayInput(task?.latestStartAt ?? null),
-      // Die Deadline ist die exklusive Grenze — angezeigt wird der Tag davor.
-      latestEndAt: isoToDayInput(task?.latestEndAt ?? null, true),
-      estimatedDurationMinutes: task?.estimatedDurationMinutes
-        ? String(task.estimatedDurationMinutes)
-        : '',
-      tagIds: task ? [...task.tagIds] : props.defaultTagId ? [props.defaultTagId] : [],
-      reminderOffsets:
-        task?.reminderOffsetMinutes !== null && task?.reminderOffsetMinutes !== undefined
-          ? [task.reminderOffsetMinutes]
-          : [],
-      placeIds: task ? task.places.map((place) => place.id) : [],
+    const state = taskFormState(task ?? null)
+    if (task) base.value = { state, updatedAt: task.updatedAt }
+    else {
+      state.title = props.defaultTitle ?? ''
+      state.tagIds = props.defaultTagId ? [props.defaultTagId] : []
     }
     tripEnded.value = false
     rhythmEnded.value = false
-    notNeeded.value = task ? [...task.notNeeded] : []
+    fillForm(state)
+  },
+  { immediate: true },
+)
 
-    // Kommt mit der Antwort mit — der Dialog muss nichts nachladen.
-    afterCompletion.value = task?.afterCompletion
-      ? { offset: task.afterCompletion, dueOffsetDays: task.afterCompletionDueOffsetDays }
-      : null
+function fillForm(state: TaskFormState): void {
+  // Eine Kopie, damit nichts im Formular `base` verändert. Über JSON, weil
+  // `structuredClone` an reaktiven Werten scheitert.
+  const copy = JSON.parse(JSON.stringify(state)) as TaskFormState
+  const { notNeeded: marks, afterCompletion: repeat, ...fields } = copy
+  form.value = fields
+  notNeeded.value = marks
+  afterCompletion.value = repeat
+}
+
+/** Der jetzige Stand des Formulars, vergleichbar mit `base`. */
+function currentState(): TaskFormState {
+  return { ...form.value, notNeeded: notNeeded.value, afterCompletion: afterCompletion.value }
+}
+
+/*
+ * Der frische Stand ist da: Unberührte Felder ziehen nach, Getipptes bleibt.
+ * So zeigt der Dialog auch dann das Gespeicherte, wenn er mit einem älteren
+ * Zwischenstand aufging, und den neuen Status, wenn sich die Aufgabe bei
+ * offenem Dialog selbst abschliesst (letzter Schritt).
+ */
+watch(
+  () => [detail.data.value, detail.isFetching.value, base.value] as const,
+  ([fresh, fetching, before]) => {
+    if (!fresh || fetching || !before || fresh.id !== props.task?.id) return
+    if (fresh.updatedAt < before.updatedAt) return
+    const state = taskFormState(fresh)
+    if (sameValue(state, before.state)) return
+    const current = currentState()
+    const next = followServer(current, before.state, state)
+    if (statusTouched.value) next.statusId = current.statusId
+    fillForm(next)
+    base.value = { state, updatedAt: fresh.updatedAt }
   },
   { immediate: true },
 )
@@ -406,7 +472,11 @@ async function submit(): Promise<void> {
     // Ohne Deadline gibt es kein „vorher" — dann auch keine Erinnerung.
     reminderOffsetMinutes: form.value.latestEndAt ? (form.value.reminderOffsets[0] ?? null) : null,
   }
-  if (form.value.statusId) body.statusId = form.value.statusId
+  // Bei bestehenden Aufgaben nur, wenn hier gewählt: sonst öffnete «Speichern»
+  // eine Aufgabe wieder, die sich inzwischen selbst abgeschlossen hat.
+  if (form.value.statusId && (!props.task || statusTouched.value)) {
+    body.statusId = form.value.statusId
+  }
   // Ignoriert-Marken nur bei bestehenden Aufgaben; der Server löscht die für
   // Angaben mit Wert selbst (Löschregel).
   if (props.task) body.notNeeded = notNeeded.value
@@ -425,16 +495,30 @@ async function submit(): Promise<void> {
     // Rhythmus unberührt (siehe `rhythmEnded`).
     if (rhythmEnded.value) body.afterCompletion = null
   } else {
-    // Immer mitgeschickt, auch als `null`: so hebt das Abwählen die
-    // Wiederholung wirklich auf, statt sie nur nicht zu erwähnen.
+    // Auch als `null`: so hebt das Abwählen die Wiederholung wirklich auf,
+    // statt sie nur nicht zu erwähnen.
     body.afterCompletion = afterCompletion.value
   }
 
+  // Nur Geändertes: Ein Feld, das hier niemand angefasst hat, überschriebe
+  // sonst, was inzwischen anderswo gespeichert wurde.
+  if (base.value) {
+    for (const key of unchangedBodyKeys(currentState(), base.value.state)) {
+      // «Rhythmus beenden» steht nicht im Formular, sondern in `rhythmEnded`.
+      if (key !== 'afterCompletion' || !rhythmEnded.value) delete body[key]
+    }
+  }
+
+  const before = live.value
   try {
     const saved = props.task
       ? await updateTask.mutateAsync({ id: props.task.id, body })
       : await createTask.mutateAsync(body)
     if (body.placeIds) rememberPlaces(form.value.placeIds)
+    // Auf «erledigt» gestellt wirkt wie Abhaken, auch für die Elternaufgabe.
+    if (before && before.statusCategory !== 'DONE' && saved.statusCategory === 'DONE') {
+      announceCompletion(completionFactsOf(before), saved)
+    }
     emit('saved', saved)
     emit('close')
   } catch (error) {
@@ -473,9 +557,20 @@ async function submit(): Promise<void> {
       "
       :style="fitted ? { height: '100%', maxHeight: '100%' } : undefined"
     >
+      <!-- Schritt über seiner Aufgabe: zurück statt schliessen, auf jedem Gerät. -->
+      <button
+        v-if="backLabel !== undefined"
+        type="button"
+        class="-ml-2 -mt-2 mb-2 flex min-h-11 max-w-full items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+        data-testid="step-back"
+        @click="emit('close')"
+      >
+        <ChevronLeft class="size-4 shrink-0" aria-hidden="true" />
+        <span class="truncate">Zurück zu «{{ backLabel }}»</span>
+      </button>
       <!-- Auf dem Telefon füllt der Dialog den Bildschirm: Schliessen oben, wo man es sucht. -->
       <button
-        v-if="!embedded"
+        v-else-if="!embedded"
         type="button"
         class="float-right -mr-2 -mt-2 flex size-11 items-center justify-center rounded-md text-muted-foreground sm:hidden sm:size-9"
         aria-label="Schliessen"
@@ -489,10 +584,16 @@ async function submit(): Promise<void> {
         :class="embedded ? 'justify-end' : 'justify-between'"
       >
         <h2 v-if="!embedded" :id="headingId" class="text-lg font-semibold">
-          {{
-            draftMode ? 'Aufgabe aus dem Diktat' : isEdit ? 'Aufgabe bearbeiten' : 'Neue Aufgabe'
-          }}
+          {{ heading }}
         </h2>
+        <!-- Direkt geöffnet (Aktuell, Zu planen, Suche): wozu der Schritt gehört. -->
+        <p
+          v-if="live?.parent && backLabel === undefined"
+          class="order-last w-full break-words text-sm text-muted-foreground"
+          data-testid="step-parent"
+        >
+          Schritt von «{{ live.parent.title }}»
+        </p>
         <p
           v-if="draftMode && dictationDraft?.fragment"
           class="w-full text-sm text-muted-foreground"
@@ -504,7 +605,7 @@ async function submit(): Promise<void> {
           v-if="draftMode && dictationDraft && dictationDraft.steps.length > 0"
           class="w-full text-sm text-muted-foreground"
         >
-          Unteraufgaben (in der Karte bearbeiten): {{ dictationDraft.steps.join(', ') }}
+          Schritte (in der Karte bearbeiten): {{ dictationDraft.steps.join(', ') }}
         </p>
         <SaveAsTemplate
           v-if="task"
@@ -518,8 +619,13 @@ async function submit(): Promise<void> {
       <form class="space-y-5" novalidate @submit.prevent="submit">
         <Alert v-if="formError" variant="destructive">{{ formError }}</Alert>
 
-        <FormField id="title" label="Titel" :error="fieldErrors.title">
-          <Input id="title" v-model="form.title" autofocus :invalid="!!fieldErrors.title" />
+        <FormField :id="fieldId('title')" label="Titel" :error="fieldErrors.title">
+          <Input
+            :id="fieldId('title')"
+            v-model="form.title"
+            autofocus
+            :invalid="!!fieldErrors.title"
+          />
         </FormField>
 
         <!-- Keine Priorität: die eigene Reihenfolge in der Liste sagt, was wichtiger ist. -->
@@ -528,7 +634,7 @@ async function submit(): Promise<void> {
                seinen Gang-Ort; mögliche Orte erst nach «Kein Gang mehr». -->
           <FormField
             v-if="isTrip && task"
-            id="taskTrip"
+            :id="fieldId('taskTrip')"
             label="Ort"
             class="sm:col-span-2"
             :hint="
@@ -556,7 +662,7 @@ async function submit(): Promise<void> {
               </RouterLink>
               <Button
                 v-if="canEndTrip"
-                id="taskTrip-end"
+                :id="fieldId('taskTrip-end')"
                 type="button"
                 variant="ghost"
                 size="sm"
@@ -568,7 +674,7 @@ async function submit(): Promise<void> {
           </FormField>
           <FormField
             v-else
-            id="taskPlaces"
+            :id="fieldId('taskPlaces')"
             label="Orte"
             class="sm:col-span-2"
             :error="fieldErrors.placeIds"
@@ -578,13 +684,18 @@ async function submit(): Promise<void> {
                 : 'Wo sich das erledigen lässt; mehrere möglich. Ein Ort macht keinen Termin.'
             "
           >
-            <PlacePicker id="taskPlaces" v-model="form.placeIds" :known="task?.places ?? []" />
+            <PlacePicker
+              :id="fieldId('taskPlaces')"
+              v-model="form.placeIds"
+              :known="task?.places ?? []"
+            />
           </FormField>
-          <FormField id="status" label="Status">
+          <FormField :id="fieldId('status')" label="Status">
             <select
-              id="status"
+              :id="fieldId('status')"
               v-model="form.statusId"
               class="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              @change="statusTouched = true"
             >
               <!-- Leer lässt den Server wählen: den ersten offenen Status des Sets. -->
               <option value="">Erster offener Status</option>
@@ -603,11 +714,11 @@ async function submit(): Promise<void> {
              mehrdeutige bleiben stehen (sie bearbeitet die Karte, Paket D1). -->
         <FormField
           v-else
-          id="taskDraftPlaces"
+          :id="fieldId('taskDraftPlaces')"
           label="Orte"
           hint="Wo sich das erledigen lässt; mehrere möglich. Ein Ort macht keinen Termin."
         >
-          <PlacePicker id="taskDraftPlaces" v-model="form.placeIds" />
+          <PlacePicker :id="fieldId('taskDraftPlaces')" v-model="form.placeIds" />
           <p
             v-if="draftPlacesElsewhere.length > 0"
             class="mt-1 text-xs text-muted-foreground"
@@ -633,20 +744,20 @@ async function submit(): Promise<void> {
 
           <div class="grid gap-4 sm:grid-cols-2">
             <FormField
-              id="earliestStart"
+              :id="fieldId('earliestStart')"
               label="Frühestens beginnen"
               :error="fieldErrors.earliestStartAt"
             >
-              <Input id="earliestStart" v-model="form.earliestStartAt" type="date" />
+              <Input :id="fieldId('earliestStart')" v-model="form.earliestStartAt" type="date" />
             </FormField>
 
             <FormField
-              id="latestEnd"
+              :id="fieldId('latestEnd')"
               label="Spätestens abschliessen"
               :error="fieldErrors.latestEndAt"
             >
               <Input
-                id="latestEnd"
+                :id="fieldId('latestEnd')"
                 v-model="form.latestEndAt"
                 type="date"
                 :disabled="deadlineLocked"
@@ -674,7 +785,7 @@ async function submit(): Promise<void> {
           <!-- Erinnert im Benachrichtigungszentrum, solange die Aufgabe offen ist. -->
           <FormField
             v-if="form.latestEndAt && !draftMode"
-            id="taskReminder"
+            :id="fieldId('taskReminder')"
             label="Erinnerung vor der Deadline"
           >
             <ReminderPicker v-model="form.reminderOffsets" kind="DAY" single />
@@ -682,12 +793,12 @@ async function submit(): Promise<void> {
 
           <div class="grid gap-4 sm:grid-cols-2">
             <FormField
-              id="duration"
+              :id="fieldId('duration')"
               label="Voraussichtliche Dauer (Minuten)"
               :error="fieldErrors.estimatedDurationMinutes"
             >
               <Input
-                id="duration"
+                :id="fieldId('duration')"
                 v-model="form.estimatedDurationMinutes"
                 type="number"
                 min="1"
@@ -697,7 +808,7 @@ async function submit(): Promise<void> {
 
             <FormField
               v-if="!draftMode"
-              id="latestStart"
+              :id="fieldId('latestStart')"
               label="Spätestens beginnen"
               :error="fieldErrors.latestStartAt"
               :hint="
@@ -707,7 +818,7 @@ async function submit(): Promise<void> {
               "
             >
               <div class="flex gap-2">
-                <Input id="latestStart" v-model="form.latestStartAt" type="date" />
+                <Input :id="fieldId('latestStart')" v-model="form.latestStartAt" type="date" />
                 <Button
                   v-if="suggestedStart && !form.latestStartAt"
                   type="button"
@@ -782,7 +893,7 @@ async function submit(): Promise<void> {
           </ul>
         </div>
 
-        <FormField v-if="TAGS_ENABLED" id="tags" label="Tags">
+        <FormField v-if="TAGS_ENABLED" :id="fieldId('tags')" label="Tags">
           <TagPicker v-model="form.tagIds" :allow-create="!draftMode" />
         </FormField>
 
@@ -793,9 +904,9 @@ async function submit(): Promise<void> {
           @restore="restoreField"
         />
 
-        <FormField id="description" label="Beschreibung">
+        <FormField :id="fieldId('description')" label="Beschreibung">
           <textarea
-            id="description"
+            :id="fieldId('description')"
             v-model="form.descriptionMd"
             rows="4"
             class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
@@ -844,20 +955,21 @@ async function submit(): Promise<void> {
       </form>
 
       <!--
-        Unteraufgaben, Abhängigkeiten, Verkettungen und Kommentare wirken sofort und nicht
+        Schritte, Abhängigkeiten, Verkettungen und Kommentare wirken sofort und nicht
         erst beim Speichern — deshalb stehen sie ausserhalb des Formulars.
         Bei einer noch nicht angelegten Aufgabe gäbe es nichts, woran sie
         hängen könnten.
       -->
-      <div v-if="task" class="mt-6 space-y-6 border-t pt-5">
-        <section>
-          <h3 class="mb-2 text-sm font-medium">Unteraufgaben</h3>
-          <SubtaskPanel :task="task" />
+      <div v-if="task && live" class="mt-6 space-y-6 border-t pt-5">
+        <!-- Genau eine Ebene: Ein Schritt hat selbst keine. -->
+        <section v-if="!task.parentTaskId">
+          <h3 class="mb-2 text-sm font-medium">Schritte</h3>
+          <SubtaskPanel :task="live" @open="openStep = $event" />
         </section>
 
         <section>
           <h3 class="mb-2 text-sm font-medium">Abhängigkeiten</h3>
-          <DependencyPanel :task="task" />
+          <DependencyPanel :task="live" />
         </section>
 
         <ChainingPanel entity-type="TASK" :entity-id="task.id" :entity-title="task.title" />
@@ -866,4 +978,18 @@ async function submit(): Promise<void> {
       </div>
     </div>
   </div>
+
+  <!--
+    Ein Schritt öffnet denselben Dialog darüber. Dieser hier bleibt stehen,
+    samt allem, was darin noch nicht gespeichert ist. Als Geschwister im
+    Dokument, nicht per Teleport: So liegt er über dieser Aufgabe, und eine
+    Sendung, die man aus ihm öffnet, liegt weiterhin über ihm.
+  -->
+  <TaskDialog
+    v-if="open && openStep"
+    :open="true"
+    :task="openStep"
+    :back-label="live?.title ?? ''"
+    @close="openStep = null"
+  />
 </template>

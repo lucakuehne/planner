@@ -79,6 +79,41 @@ describe('completionNoticeText', () => {
   })
 })
 
+describe('completionNoticeText, letzter Schritt eines Ablaufs', () => {
+  const parent = (statusCategory: 'OPEN' | 'DONE') => ({
+    id: 'p1',
+    title: 'Umzug',
+    statusCategory,
+    latestEndAt: null,
+  })
+
+  it('meldet, dass sich die Aufgabe selbst abgeschlossen hat', () => {
+    expect(
+      completionNoticeText(facts({ parent: parent('OPEN') }), { parent: parent('DONE') }),
+    ).toEqual({ title: 'Alle Schritte erledigt', body: '«Umzug» ist abgeschlossen.' })
+  })
+
+  it('schweigt, wenn sie offen blieb oder schon vorher erledigt war', () => {
+    expect(
+      completionNoticeText(facts({ parent: parent('OPEN') }), { parent: parent('OPEN') }),
+    ).toBeNull()
+    expect(
+      completionNoticeText(facts({ parent: parent('DONE') }), { parent: parent('DONE') }),
+    ).toBeNull()
+  })
+
+  it('hängt den Hinweis zum Gang an, statt zweimal zu melden', () => {
+    expect(
+      completionNoticeText(facts({ parent: parent('OPEN'), shopId: 's1', shipmentCount: 1 }), {
+        parent: parent('DONE'),
+      }),
+    ).toEqual({
+      title: 'Alle Schritte erledigt',
+      body: '«Umzug» ist abgeschlossen. · Einkauf erledigt · 1 Paket als abgeholt/abgegeben markiert',
+    })
+  })
+})
+
 describe('completionFactsOf', () => {
   it('nimmt nur die Felder des Hinweises mit', () => {
     const task = {
@@ -91,6 +126,7 @@ describe('completionFactsOf', () => {
       shipmentCount: 1,
       shopOpenItemCount: 2,
       deadlineLockLabel: null,
+      parent: null,
     })
   })
 })
@@ -110,6 +146,21 @@ describe('useCompletionNotices', () => {
     expect(shown[0]!.action?.label).toBe('Rückgängig')
     await shown[0]!.action!.run()
     expect(reopen).toHaveBeenCalledWith('gang')
+  })
+
+  it('öffnet mit Rückgängig den Schritt, nicht die Elternaufgabe', async () => {
+    const parent = {
+      id: 'p1',
+      title: 'Umzug',
+      statusCategory: 'OPEN' as const,
+      latestEndAt: null,
+    }
+    useCompletionNotices().announceCompletion(facts({ id: 'schritt', parent }), {
+      parent: { ...parent, statusCategory: 'DONE' },
+    })
+    expect(shown).toHaveLength(1)
+    await shown[0]!.action!.run()
+    expect(reopen).toHaveBeenCalledWith('schritt')
   })
 
   it('zeigt nichts für eine gewöhnliche Aufgabe', () => {

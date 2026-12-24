@@ -86,7 +86,7 @@ describe('supplementExisting', () => {
     })
     expect(changeInitiallyChecked(draft)).toBe(true)
     expect(changeOpLabel(draft.op, draft.candidates[0]!.before, ['steps'])).toBe(
-      'Unteraufgaben ergänzen',
+      'Schritte ergänzen',
     )
     expect(dictationChangeDraftSchema.safeParse(draft).success).toBe(true)
   })

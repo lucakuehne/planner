@@ -24,6 +24,7 @@ import { AccessScopeService, type Scope } from '../common/access-scope.service'
 import { tagColorSql } from '../common/tag-color'
 import { CapacityService } from '../capacity/capacity.service'
 import { ProcurementReadService } from '../procurement/procurement-read.service'
+import { hasOpenBlockerSql } from '../tasks/task-mapper'
 import { TimeBlocksService } from '../time-blocks/time-blocks.service'
 import { EVENT_JOINS, EVENT_SELECT, EventsService, type EventRow } from '../events/events.service'
 import {
@@ -36,6 +37,7 @@ import {
 interface DueRow {
   id: string
   title: string
+  parent_title: string | null
   latest_end_at: Date
   color: string | null
   status_category: string
@@ -46,8 +48,15 @@ interface DueRow {
  * Die Spalten eines Fälligkeits-Chips. Die Farbe ist die des ersten Tags der
  * Aufgabe — `null` ohne Tag, dann zeichnet die Oberfläche neutral.
  */
-const DUE_COLUMNS = `t.id, t.title, t.latest_end_at, ${tagColorSql('TASK', 't.id')} AS color,
+const DUE_COLUMNS = `t.id, t.title,
+  (SELECT p.title FROM tasks p WHERE p.id = t.parent_task_id) AS parent_title, t.latest_end_at, ${tagColorSql('TASK', 't.id')} AS color,
   s.category AS status_category, t.estimated_duration_minutes`
+
+/**
+ * «Aktuell» zeigt einen Schritt erst, wenn er dran ist. Blockierte Aufgaben der
+ * obersten Ebene bleiben sichtbar.
+ */
+const NOT_A_WAITING_STEP = `NOT (t.parent_task_id IS NOT NULL AND ${hasOpenBlockerSql('t')})`
 
 /** Höchstens ein Vierteljahr auf einmal — sonst wird die Antwort unbrauchbar gross. */
 const MAX_WINDOW_DAYS = 100
@@ -158,7 +167,7 @@ export class CalendarService {
     const [events, timeBlocks, dueTasks, capacityProfile] = await Promise.all([
       this.eventsInWindow(scope, from, to, {}),
       this.timeBlocks.inWindow(scope, from, to),
-      this.dueChipsInWindow(scope, from, to, {}),
+      this.dueChipsInWindow(scope, from, to, {}, { hideWaitingSteps: true }),
       profile,
     ])
     return {
@@ -255,12 +264,14 @@ export class CalendarService {
     from: Date,
     to: Date,
     filter: { tagIds?: string[] },
+    options: { hideWaitingSteps?: boolean } = {},
   ): Promise<DueChipDto[]> {
     const params: unknown[] = [scope.workspaceId, from, to]
     let where = `t.deleted_at IS NULL AND t.completed_at IS NULL
       AND t.latest_end_at IS NOT NULL
       AND t.workspace_id = $1
       AND t.latest_end_at > $2 AND t.latest_end_at <= $3`
+    if (options.hideWaitingSteps) where += ` AND ${NOT_A_WAITING_STEP}`
 
     if (filter.tagIds?.length) {
       params.push(filter.tagIds)
@@ -289,6 +300,7 @@ export class CalendarService {
         WHERE t.deleted_at IS NULL AND t.completed_at IS NULL
           AND t.latest_end_at IS NOT NULL AND t.latest_end_at <= $2
           AND t.workspace_id = $1
+          AND ${NOT_A_WAITING_STEP}
           AND s.category NOT IN ('DONE', 'CANCELLED')
         ORDER BY t.latest_end_at ASC, t.sort_order ASC, t.id ASC
         LIMIT 100`,
@@ -367,6 +379,7 @@ export class CalendarService {
     return {
       taskId: row.id,
       title: row.title,
+      parentTitle: row.parent_title,
       // Die Deadline ist die EXKLUSIVE Grenze - der Chip gehoert an den Tag
       // davor, also auf den letzten Tag, an dem die Aufgabe zu erledigen ist.
       date: localDateOf(new Date(row.latest_end_at.getTime() - 1), APP_TIMEZONE),

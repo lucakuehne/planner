@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { NEUTRAL_COLOR, type TaskDto, type TaskFilter } from '@planner/shared'
+import { isOpen, NEUTRAL_COLOR, type TaskDto, type TaskFilter } from '@planner/shared'
 import { computed, ref } from 'vue'
 import { ApiError } from '@/api/client'
 import { useAddDependency, useRemoveDependency, useTasks } from '@/api/queries'
@@ -33,9 +33,13 @@ const candidates = useTasks(filter)
 const suggestions = computed<TaskDto[]>(() => {
   if (search.value.trim().length < 2) return []
   const blocked = new Set(props.task.blockedBy.map((ref) => ref.id))
-  return (candidates.data.value?.items ?? []).filter(
+  const found = (candidates.data.value?.items ?? []).filter(
     (candidate) => candidate.id !== props.task.id && !blocked.has(candidate.id),
   )
+  // Bei einem Schritt zuerst die übrigen Schritte derselben Aufgabe.
+  const isSibling = (candidate: TaskDto) =>
+    props.task.parentTaskId !== null && candidate.parentTaskId === props.task.parentTaskId
+  return [...found.filter(isSibling), ...found.filter((candidate) => !isSibling(candidate))]
 })
 
 async function add(blockedByTaskId: string): Promise<void> {
@@ -70,13 +74,13 @@ async function remove(blockedByTaskId: string): Promise<void> {
       >
         <span
           class="size-2 shrink-0 rounded-full"
-          :class="blocker.statusCategory === 'DONE' ? 'bg-success' : 'bg-warning'"
+          :class="isOpen(blocker.statusCategory) ? 'bg-warning' : 'bg-success'"
           aria-hidden="true"
         />
         <span class="min-w-0 flex-1 truncate">{{ blocker.title }}</span>
         <button
           type="button"
-          class="shrink-0 text-xs text-muted-foreground hover:text-destructive"
+          class="flex shrink-0 items-center justify-center text-xs text-muted-foreground hover:text-destructive pointer-coarse:w-11"
           :aria-label="`Abhängigkeit von ${blocker.title} entfernen`"
           @click="remove(blocker.id)"
         >
@@ -100,7 +104,12 @@ async function remove(blockedByTaskId: string): Promise<void> {
             :style="{ backgroundColor: candidate.color ?? NEUTRAL_COLOR }"
             aria-hidden="true"
           />
-          <span class="min-w-0 flex-1 truncate">{{ candidate.title }}</span>
+          <span class="min-w-0 flex-1">
+            <span class="block truncate">{{ candidate.title }}</span>
+            <span v-if="candidate.parent" class="block truncate text-xs text-muted-foreground">
+              {{ candidate.parent.title }}
+            </span>
+          </span>
         </button>
       </li>
     </ul>

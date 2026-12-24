@@ -235,6 +235,8 @@ export type EventPageDto = z.infer<typeof eventPageSchema>
 export const dueChipSchema = z.object({
   taskId: z.string(),
   title: z.string(),
+  /** Der Titel der Elternaufgabe, wenn die Aufgabe ein Schritt ist. */
+  parentTitle: z.string().nullable(),
   date: z.string(),
   /** Die Farbe des ersten Tags (nach Name) — `null` ohne Tag, dann neutral. */
   color: z.string().nullable(),

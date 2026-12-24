@@ -113,7 +113,7 @@ async function run(action: () => Promise<unknown>): Promise<void> {
           <p class="truncate text-sm">
             {{ entry.title }}
             <span v-if="entry.parentTitle" class="text-xs text-muted-foreground">
-              — Unteraufgabe von {{ entry.parentTitle }}
+              — Schritt von {{ entry.parentTitle }}
             </span>
             <span
               v-if="placeUsageText(entry.placeUsage)"

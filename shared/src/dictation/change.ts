@@ -1533,7 +1533,7 @@ export function changeSummary(
     }
   }
   for (const title of applied.steps) {
-    lines.push({ label: 'Unteraufgabe', from: '', to: `+ ${title}` })
+    lines.push({ label: 'Schritt', from: '', to: `+ ${title}` })
   }
   if (has('note') && applied.noteAppend) {
     lines.push({ label: 'Notiz', from: '', to: `+ «${applied.noteAppend}»` })
@@ -1543,7 +1543,7 @@ export function changeSummary(
 
 /**
  * «Verschieben», «Ändern», «Erledigt», «Gekauft», «Abgeholt», «Erhalten»,
- * «Abgegeben», «Durchgeführt», «Löschen», «Absagen», «Unteraufgaben ergänzen».
+ * «Abgegeben», «Durchgeführt», «Löschen», «Absagen», «Schritte ergänzen».
  */
 export function changeOpLabel(
   op: DictationChangeOp | null,
@@ -1557,7 +1557,7 @@ export function changeOpLabel(
     return word.charAt(0).toUpperCase() + word.slice(1)
   }
   const moved = touched.length > 0 && touched.every((f) => f === 'timing' || f === 'dates')
-  if (touched.length > 0 && touched.every((f) => f === 'steps')) return 'Unteraufgaben ergänzen'
+  if (touched.length > 0 && touched.every((f) => f === 'steps')) return 'Schritte ergänzen'
   return moved ? 'Verschieben' : 'Ändern'
 }
 

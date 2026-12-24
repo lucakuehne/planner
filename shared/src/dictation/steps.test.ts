@@ -163,11 +163,11 @@ describe('Bestehende Aufgabe ergänzen', () => {
     const applied = applyChange(draft.candidates[0]!.before, 'UPDATE', draft.changes)
     expect(applied).toMatchObject({ touched: ['steps'], steps: ['Reiseapotheke', 'Ladekabel'] })
     expect(changeSummary(draft.candidates[0]!.before, 'UPDATE', applied, HEUTE)).toEqual([
-      { label: 'Unteraufgabe', from: '', to: '+ Reiseapotheke' },
-      { label: 'Unteraufgabe', from: '', to: '+ Ladekabel' },
+      { label: 'Schritt', from: '', to: '+ Reiseapotheke' },
+      { label: 'Schritt', from: '', to: '+ Ladekabel' },
     ])
     expect(changeOpLabel('UPDATE', draft.candidates[0]!.before, applied.touched)).toBe(
-      'Unteraufgaben ergänzen',
+      'Schritte ergänzen',
     )
     expect(changeToRequest(draft.candidates[0]!.before, 'UPDATE', draft.changes)).toMatchObject({
       ok: true,

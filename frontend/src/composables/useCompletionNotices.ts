@@ -1,4 +1,4 @@
-import type { EventDto, EventStatus, TaskDto } from '@planner/shared'
+import { isOpen, type EventDto, type EventStatus, type TaskDto } from '@planner/shared'
 import { useReopenTask, useSetEventStatus } from '@/api/queries'
 import { showNotice } from '@/composables/useNotices'
 
@@ -9,6 +9,11 @@ import { showNotice } from '@/composables/useNotices'
  * — und ein Einkauf lässt die Artikel, die man nicht bekommen hat, auf der
  * Liste. Beides geschieht ausserhalb des Blickfelds. Ein Hinweis sagt es,
  * und «Rückgängig» öffnet die Aufgabe wieder, was die Pakete mit zurücknimmt.
+ *
+ * Dasselbe gilt für eine Aufgabe, deren letzter Schritt eben erledigt wurde:
+ * Ein Ablauf schliesst sich selbst mit ab
+ * (`docs/entwurf-mehrteilige-aufgaben.md`, 6.7). «Rückgängig» öffnet den
+ * Schritt und damit auch sie.
  *
  * Die Zahlen stammen aus dem Stand **vor** dem Abhaken (aus dem Cache des
  * Aufrufers): danach zählt der Server die erledigten Pakete nicht mehr.
@@ -21,8 +26,8 @@ export type CompletedTaskFacts = Pick<
 > &
   // Optional: sagt, ob die Pakete abgeholt oder abgegeben wurden. Ohne sie
   // bleibt der Hinweis bei «abgeholt/abgegeben» — ein Gang zur Post kann
-  // beides zugleich sein.
-  Partial<Pick<TaskDto, 'deadlineLockLabel'>>
+  // beides zugleich sein. `parent`: die Elternaufgabe, wenn es ein Schritt ist.
+  Partial<Pick<TaskDto, 'deadlineLockLabel' | 'parent'>>
 
 export interface CompletionNoticeText {
   title: string
@@ -40,12 +45,37 @@ function packageVerb(label: string | null | undefined): string {
 }
 
 /**
- * Die Teile des Hinweises — oder `null`, wenn die Aufgabe weder Laden noch
- * Pakete hat (dann bleibt alles wie bisher: kein Hinweis).
+ * Der Hinweis — oder `null`, wenn sich nichts ausserhalb der Aufgabe selbst
+ * geändert hat.
  *
+ * `after` ist die Antwort auf das Abhaken: War die Elternaufgabe vorher offen
+ * und ist sie jetzt erledigt, hat sie sich mit diesem Schritt abgeschlossen.
+ * Es bleibt bei einem Hinweis; der zum Gang steht dann mit darunter.
+ */
+export function completionNoticeText(
+  before: CompletedTaskFacts,
+  after?: Pick<TaskDto, 'parent'>,
+): CompletionNoticeText | null {
+  const errand = errandNoticeText(before)
+  const parent = after?.parent
+  const parentClosed =
+    parent?.statusCategory === 'DONE' &&
+    before.parent?.id === parent.id &&
+    isOpen(before.parent.statusCategory)
+  if (!parentClosed) return errand
+  return {
+    title: 'Alle Schritte erledigt',
+    body: [`«${parent.title}» ist abgeschlossen.`, errand?.title, errand?.body]
+      .filter(Boolean)
+      .join(' · '),
+  }
+}
+
+/**
+ * Der Teil zu Laden und Paketen — `null`, wenn die Aufgabe beides nicht hat.
  * Der erste Teil ist der Titel, die übrigen stehen darunter.
  */
-export function completionNoticeText(before: CompletedTaskFacts): CompletionNoticeText | null {
+function errandNoticeText(before: CompletedTaskFacts): CompletionNoticeText | null {
   const hasShop = Boolean(before.shopId)
   if (!hasShop && before.shipmentCount <= 0) return null
 
@@ -71,6 +101,7 @@ export function completionFactsOf(task: CompletedTaskFacts): CompletedTaskFacts 
     shipmentCount: task.shipmentCount,
     shopOpenItemCount: task.shopOpenItemCount,
     deadlineLockLabel: task.deadlineLockLabel ?? null,
+    parent: task.parent ?? null,
   }
 }
 
@@ -82,9 +113,9 @@ export function useCompletionNotices() {
   const reopen = useReopenTask()
   const setEventStatus = useSetEventStatus()
 
-  /** Nach erfolgreichem Abhaken; ohne Laden und Pakete geschieht nichts. */
-  function announceCompletion(before: CompletedTaskFacts): void {
-    const text = completionNoticeText(before)
+  /** Nach erfolgreichem Abhaken, `after` ist die Antwort des Servers. Meist gibt es nichts zu sagen. */
+  function announceCompletion(before: CompletedTaskFacts, after?: Pick<TaskDto, 'parent'>): void {
+    const text = completionNoticeText(before, after)
     if (!text) return
     showNotice(text.title, text.body, {
       label: 'Rückgängig',

@@ -33,9 +33,19 @@ export const briefingPayloadSchema = z.object({
     }),
   ),
   eventCount: z.number(),
-  dueTasks: z.array(z.object({ id: z.string(), title: z.string() })),
+  /** `parentTitle` (Schritte) fehlt in Briefings von vor dieser Funktion. */
+  dueTasks: z.array(
+    z.object({ id: z.string(), title: z.string(), parentTitle: z.string().nullable().optional() }),
+  ),
   dueCount: z.number(),
-  overdueTasks: z.array(z.object({ id: z.string(), title: z.string(), date: z.string() })),
+  overdueTasks: z.array(
+    z.object({
+      id: z.string(),
+      title: z.string(),
+      parentTitle: z.string().nullable().optional(),
+      date: z.string(),
+    }),
+  ),
   overdueCount: z.number(),
   occupiedMinutes: z.number(),
   /** `null`: keine Kapazität hinterlegt — dann gibt es keine Auslastung, nur verplante Zeit. */

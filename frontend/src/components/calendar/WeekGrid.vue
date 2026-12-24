@@ -18,6 +18,7 @@ import LoadBar from '@/components/calendar/LoadBar.vue'
 import ShipmentChip from '@/components/calendar/ShipmentChip.vue'
 import { formatTime, formatWeekday } from '@/composables/useFormat'
 import { entryColor, TAGS_ENABLED } from '@/lib/features'
+import { titleWithParent } from '@/lib/steps'
 import type { Area } from '@/router/routes'
 
 /**
@@ -393,7 +394,7 @@ function isoAt(date: PlainDate, minutes: number): string {
             :key="chip.taskId"
             class="flex w-full items-center gap-1 truncate rounded border px-1.5 py-0.5 text-left text-[11px] hover:bg-accent"
             :class="chip.isOverdue ? 'border-destructive/50 text-destructive' : 'bg-background'"
-            :title="`Fällig: ${chip.title}`"
+            :title="`Fällig: ${titleWithParent(chip.title, chip.parentTitle)}`"
             @click="emit('selectTask', chip)"
           >
             <span
@@ -402,7 +403,7 @@ function isoAt(date: PlainDate, minutes: number): string {
               :style="{ backgroundColor: chip.color ?? NEUTRAL_COLOR }"
               aria-hidden="true"
             />
-            <span class="truncate">{{ chip.title }}</span>
+            <span class="truncate">{{ titleWithParent(chip.title, chip.parentTitle) }}</span>
           </button>
 
           <ShipmentChip
@@ -511,12 +512,19 @@ function isoAt(date: PlainDate, minutes: number): string {
               <template v-else-if="entry.item.block">
                 <button
                   class="size-full cursor-grab touch-none px-1.5 py-0.5 text-left"
+                  :title="titleWithParent(entry.item.block.title, entry.item.block.parentTitle)"
                   @pointerdown="startDrag($event, entry.item.block, 'move')"
                   @click="emit('selectBlock', entry.item.block)"
                 >
                   <span class="block truncate font-medium">{{ entry.item.block.title }}</span>
                   <span class="block truncate text-muted-foreground">
                     {{ formatTime(entry.item.start) }}–{{ formatTime(entry.item.end) }}
+                  </span>
+                  <span
+                    v-if="entry.item.block.parentTitle"
+                    class="block truncate text-muted-foreground"
+                  >
+                    {{ entry.item.block.parentTitle }}
                   </span>
                 </button>
                 <span

@@ -17,8 +17,13 @@ export const BRIEFING_LIST_LIMIT = 8
 export interface BriefingSource {
   date: string
   events: ReadonlyArray<{ id: string; title: string; startsAt: string; isAllDay: boolean }>
-  dueTasks: ReadonlyArray<{ taskId: string; title: string }>
-  overdueTasks: ReadonlyArray<{ taskId: string; title: string; date: string }>
+  dueTasks: ReadonlyArray<{ taskId: string; title: string; parentTitle?: string | null }>
+  overdueTasks: ReadonlyArray<{
+    taskId: string
+    title: string
+    parentTitle?: string | null
+    date: string
+  }>
   capacity: { capacityMinutes: number | null; occupiedMinutes: number; isOverloaded: boolean }
   /** Die Besorgen-Lage; fehlt sie, entfällt die Zeile. */
   procurement?: ProcurementSummaryDto | null
@@ -116,11 +121,14 @@ export function composeBriefing(
       eventCount: events.length,
       dueTasks: source.dueTasks
         .slice(0, BRIEFING_LIST_LIMIT)
-        .map((t) => ({ id: t.taskId, title: t.title })),
+        .map((t) => ({ id: t.taskId, title: t.title, parentTitle: t.parentTitle ?? null })),
       dueCount: source.dueTasks.length,
-      overdueTasks: source.overdueTasks
-        .slice(0, BRIEFING_LIST_LIMIT)
-        .map((t) => ({ id: t.taskId, title: t.title, date: t.date })),
+      overdueTasks: source.overdueTasks.slice(0, BRIEFING_LIST_LIMIT).map((t) => ({
+        id: t.taskId,
+        title: t.title,
+        parentTitle: t.parentTitle ?? null,
+        date: t.date,
+      })),
       overdueCount: source.overdueTasks.length,
       occupiedMinutes,
       capacityMinutes,

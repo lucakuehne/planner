@@ -1,20 +1,20 @@
 # Spezifikation: Bestehendes per Diktat ändern; Erfassen ohne Kurzschrift
 
-> **Hinweis (24.12.2026, Unteraufgaben):** «Bei Ferien vorbereiten noch Reiseapotheke und Ladekabel
-> dazu» ist eine Änderungskarte mit `changes.steps`: Das Übernehmen hängt Unteraufgaben an, unten und
+> **Hinweis (24.12.2026, Schritte):** «Bei Ferien vorbereiten noch Reiseapotheke und Ladekabel
+> dazu» ist eine Änderungskarte mit `changes.steps`: Das Übernehmen hängt Schritte an, unten und
 > in der gesagten Reihenfolge.
 >
-> - **Eine Ebene:** Ist der gemeinte Eintrag selbst eine Unteraufgabe, kommen die neuen zu seiner
+> - **Eine Ebene:** Ist der gemeinte Eintrag selbst ein Schritt, kommen die neuen zu seiner
 >   Elternaufgabe; die Karte sagt es. Ist diese schon erledigt oder gelöscht, scheitert die Karte mit
 >   `PARENT_CLOSED` und klarer Meldung.
 > - **Nichts doppelt:** Was offen schon so heisst (Schreibweise egal), entsteht nicht nochmals, mit
 >   Hinweis; gibt es alle schon, ist die Karte rot. Massgebend ist der Stand beim Übernehmen: Kam der
->   Punkt inzwischen dazu, gilt die Änderung als erfüllt (`noop`). Eine **erledigte** gleichnamige
->   Unteraufgabe zählt nicht.
+>   Punkt inzwischen dazu, gilt die Änderung als erfüllt (`noop`). Ein **erledigter** gleichnamiger Schritt
+>   zählt nicht.
 > - **Erledigte Zielaufgabe:** wie bei jeder Änderung. Sie ist kein Kandidat; wird sie zwischen
 >   Aufteilen und Übernehmen erledigt, heisst es «inzwischen geändert».
 > - **Kein Ziel oder mehrere:** auswählen wie sonst; dazu (unter den Kandidaten) ein Knopf «Neue
->   Aufgabe ‹…› mit diesen Unteraufgaben». Die neue Karte bietet «Zurück zur Änderung»; ein schon
+>   Aufgabe ‹…› mit diesen Schritten». Die neue Karte bietet «Zurück zur Änderung»; ein schon
 >   gezeigter Kandidat gilt bei ihr nicht als neues Duplikat und nimmt den Haken nicht. Steht dieser
 >   Knopf da, entfällt das fast gleiche «Stattdessen neu anlegen».
 > - **Auffangnetz (24.12.2026):** Nennt die KI die Ergänzung als **neue** Aufgabe (Messreihe, d54 und
@@ -22,9 +22,9 @@
 >   (`shared/src/dictation/supplement.ts`). Bedingungen: Punkte oder Orte, sonst nichts gesagt oder
 >   unsicher, und eine offene Aufgabe mit gleichem Titel (`duplicateKey` wie beim Duplikat, nie bloss
 >   ähnlich). Mehrere gleichnamige: die gewohnte Auswahl; lauten Kandidaten gleich, nennt eine zweite
->   Zeile Aufgabe darüber, Orte, offene Unteraufgaben. Hinweis `TASK_EXISTS` («Diese Aufgabe gibt es
+>   Zeile Aufgabe darüber, Orte, offene Schritte. Hinweis `TASK_EXISTS` («Diese Aufgabe gibt es
 >   schon: wird ergänzt statt neu angelegt»), solange es sie gibt. **Nicht** von selbst: nur Orte, die sie schon hat; ein Ort zu einem
->   Gang; Punkte, wenn die gleichnamige selbst eine Unteraufgabe ist (sie landeten bei der Aufgabe
+>   Gang; Punkte, wenn die gleichnamige selbst ein Schritt ist (sie landeten bei der Aufgabe
 >   darüber). `modelEntry` bleibt die Antwort der KI; der Export für die Messreihe erwartet die
 >   Änderung.
 > - **«Zu ‹Titel› hinzufügen»:** Knopf an jeder Aufgabenkarte mit Punkten oder Orten, die ein
@@ -34,24 +34,27 @@
 >   Aufgabe vorher frisch über `/targets`; hat sie schon alles (oder ginge es nur um einen Ort an einem
 >   Gang), bleibt die Aufgabenkarte und eine Meldung sagt es.
 > - **Zurück:** «Stattdessen neu anlegen» bzw. «Neue Aufgabe ‹…›» ergibt wieder eine neue Aufgabe, mit
->   allem, was vorher auf der Karte stand; Unteraufgaben und Orte gelten wie zuletzt auf der
+>   allem, was vorher auf der Karte stand; Schritte und Orte gelten wie zuletzt auf der
 >   Änderungskarte. «Zurück zur Änderung» nimmt sie ebenso mit, das Übrige bleibt an der neuen Aufgabe
 >   gemerkt (`LEFT_OUT` nennt es). Bliebe nichts zu ändern (etwa nach «Als eigene Aufgaben»), gibt es
 >   den Rückweg nicht. Umgewandelt wird nur beim Aufteilen, nie bei der
 >   Neuprüfung, nach einem Neuladen oder bei «Antwort sagen».
-> - **Einzelner Punkt weg oder erledigt:** Gemeint ist die Unteraufgabe selbst (`targetTitle`). Nennt
+> - **Einzelner Punkt weg oder erledigt:** Gemeint ist der Schritt selbst (`targetTitle`). Nennt
 >   die KI trotzdem die Aufgabe und den Punkt in `steps`, ist die Karte gelb markiert (`STEPS_MEANT`)
 >   und nicht angehakt, damit nicht unbemerkt die ganze Aufgabe gelöscht oder erledigt wird.
+> - **«Erledigt» am letzten Schritt** schliesst bei einem Ablauf (Schritte, die aufeinander warten) die
+>   Aufgabe darüber mit ab; Rückgängig öffnet beide
+>   (`docs/entwurf-mehrteilige-aufgaben.md`, Abschnitt 17).
 > - **Schnappschuss:** Aufgaben tragen neu `openSteps` (offene Titel, höchstens 50, nur für den Hinweis)
 >   und `parent`. `openSteps` zählt nie als «inzwischen geändert», `parent` nur, wenn die Karte
->   Unteraufgaben anhängt.
-> - **Zwei Karten zur selben Aufgabe** sind erlaubt, wenn eine davon nur Unteraufgaben anhängt.
-> - **Rückgängig** legt die angehängten Unteraufgaben in den Papierkorb, aber nur, wenn seither niemand
->   an einer davon gearbeitet hat (geändert, abgehakt, eingeplant, kommentiert, verknüpft, mit Ort versehen); sonst
->   «inzwischen geändert», und alles bleibt. Umsortieren und weitere Unteraufgaben daneben stören
->   nicht, eine schon gelöschte gilt als erledigt. War das Ziel eine Unteraufgabe und
->   ist sie inzwischen gelöscht, wird das bei der Elternaufgabe Angehängte trotzdem zurückgenommen.
-> - **«Antwort sagen»** im Vervollständigen kann Unteraufgaben ebenso anhängen; bei einem Termin, einer
+>   Schritte anhängt.
+> - **Zwei Karten zur selben Aufgabe** sind erlaubt, wenn eine davon nur Schritte anhängt.
+> - **Rückgängig** legt die angehängten Schritte in den Papierkorb, aber nur, wenn seither niemand
+>   an einem davon gearbeitet hat (geändert, abgehakt, eingeplant, kommentiert, verknüpft, mit Ort versehen); sonst
+>   «inzwischen geändert», und alles bleibt. Umsortieren und weitere Schritte daneben stören
+>   nicht, ein schon gelöschter gilt als erledigt. War das Ziel ein Schritt und
+>   ist er inzwischen gelöscht, wird das bei der Elternaufgabe Angehängte trotzdem zurückgenommen.
+> - **«Antwort sagen»** im Vervollständigen kann Schritte ebenso anhängen; bei einem Termin, einer
 >   Besorgung oder Sendung werden sie eine Notiz.
 
 > **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, V2):** `POST
@@ -214,7 +217,7 @@ Jeder Punkt ist begründet; keiner öffnet einen Entscheid des Nutzers neu.
 
 | Art     | Ändern                                                                                                               | Erledigen                                                                         | Löschen                                                                      | Zurück                                                                                                 |
 | ------- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Aufgabe | `TasksService.updateWithin` ✓                                                                                        | `complete` (eigene Transaktion; 409 `OPEN_SUBTASKS`; Nachfolger bei Wiederholung) | `remove` (eigene Transaktion, Unteraufgaben mit)                             | `reopen` (räumt unberührten Nachfolger weg, 409 `SUCCESSOR_IN_USE`); Papierkorb `TrashService.restore` |
+| Aufgabe | `TasksService.updateWithin` ✓                                                                                        | `complete` (eigene Transaktion; 409 `OPEN_SUBTASKS`; Nachfolger bei Wiederholung) | `remove` (eigene Transaktion, Schritte mit)                                  | `reopen` (räumt unberührten Nachfolger weg, 409 `SUCCESSOR_IN_USE`); Papierkorb `TrashService.restore` |
 | Termin  | `EventsService.updateWithin` ✓ (nur Zeilen); Vorkommen über `update(…, 'this')` (eigene Transaktion, materialisiert) | Status über `update` (`status`)                                                   | `remove` (Zeile: Papierkorb + `onEventDeleted`; Vorkommen: `skipOccurrence`) | Papierkorb `restore` (nur Zeilen); für übersprungene Vorkommen gibt es nichts                          |
 | Artikel | `ItemsService.update` (eigene Transaktion)                                                                           | `acquire({ acquired: true })`                                                     | `remove`                                                                     | `acquire({ acquired: false })`; Papierkorb                                                             |
 | Sendung | `ShipmentsService.update` (eigene Transaktion, Outcome-Muster)                                                       | `setDone({ done: true })`; `markReady`                                            | `remove`                                                                     | `setDone(false)`, `unready`; Papierkorb (`releaseTakenEvent`)                                          |
@@ -998,7 +1001,7 @@ Aufteilen.
     `chooseTarget(entryId, entityId)`; Marke fällt, «nachher» erscheint.
   - `NONE`: graue Zeile mit Info-Symbol «Kein passender Eintrag gefunden», Satzteil **offen**
     sichtbar, Haken deaktiviert (nicht anhakbar), «Entfernen» und «Stattdessen neu anlegen» (mit
-    Unteraufgaben stattdessen «Neue Aufgabe ‹…›», siehe Hinweis oben).
+    Schritten stattdessen «Neue Aufgabe ‹…›», siehe Hinweis oben).
 - **Haken, rote/gelbe Marken, Sprung zur ersten roten Karte, `lostCheck`**: wie bisher.
   `isRed(draft)` gilt für `CHANGE` bei einer INVALID-Marke **oder** `targetId === null` **oder**
   `op === null`.
@@ -1101,8 +1104,8 @@ bestehenden API-Tests sind der Beweis).
 | Art       | Op     | Ausführung                                                                                                                                                                                                                                                                                                                                                                            | Rückgängig (12)                                                                                                                                                                                                                                                                                                                  |
 | --------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Aufgabe   | UPDATE | `TasksService.updateWithin` mit `title`, `earliestStartAt`/`latestEndAt` (**`startOfLocalDay(D)`**, nicht exklusiv – `normalizeTaskDate` rückt selbst), `estimatedDurationMinutes`, `priority`, `descriptionMd` (alt + `\n\n` + Ergänzung).                                                                                                                                           | `updateWithin` mit den alten Werten der berührten Felder; Beschreibung: angehängten Teil entfernen.                                                                                                                                                                                                                              |
-| Aufgabe   | DONE   | **neu** `TasksService.completeWithin(ctx, wc, id, {})` (aus `complete`). 409 `OPEN_SUBTASKS` → `FAILED` «Die Aufgabe hat noch offene Unteraufgaben. Bitte in der Aufgabe abschliessen.» Abhängigkeitssperre → `FAILED` mit Meldung des Dienstes.                                                                                                                                      | **neu** `reopenWithin` (räumt einen unberührten Nachfolger weg; `SUCCESSOR_IN_USE` → `CONFLICT`).                                                                                                                                                                                                                                |
-| Aufgabe   | DELETE | **neu** `TasksService.removeWithin` (Unteraufgaben mit).                                                                                                                                                                                                                                                                                                                              | **neu** `TrashService.restoreWithin(ctx, wc, 'TASK', id)` (Eltern und Unteraufgaben wie heute).                                                                                                                                                                                                                                  |
+| Aufgabe   | DONE   | **neu** `TasksService.completeWithin(ctx, wc, id, {})` (aus `complete`). 409 `OPEN_SUBTASKS` → `FAILED` «Die Aufgabe hat noch offene Schritte. Bitte in der Aufgabe abschliessen.» Abhängigkeitssperre → `FAILED` mit Meldung des Dienstes.                                                                                                                                           | **neu** `reopenWithin` (räumt einen unberührten Nachfolger weg; `SUCCESSOR_IN_USE` → `CONFLICT`).                                                                                                                                                                                                                                |
+| Aufgabe   | DELETE | **neu** `TasksService.removeWithin` (Schritte mit).                                                                                                                                                                                                                                                                                                                                   | **neu** `TrashService.restoreWithin(ctx, wc, 'TASK', id)` (Eltern und Schritte wie heute).                                                                                                                                                                                                                                       |
 | Termin    | UPDATE | Zeile ohne Serie: `EventsService.updateWithin` (`startsAt`/`endsAt` über `resolveWallClock`, ganztägig `startDate`/`endDate`, `location`, `title`, `descriptionMd`). Serienvorkommen (Instanzschlüssel **oder** Zeile mit `seriesId`): **neu** `updateOccurrenceWithin(ctx, wc, key, request)` = der Weg `updateInstance(…, 'this')` in der übergebenen Transaktion (materialisiert). | Derselbe Weg mit den alten Werten (Zeile bzw. Instanzschlüssel; die Ausweichzeile bleibt bestehen).                                                                                                                                                                                                                              |
 | Termin    | DONE   | wie UPDATE mit `status: 'COMPLETED'` (Folgen für Lieferfenster wie von Hand).                                                                                                                                                                                                                                                                                                         | Status zurück auf den alten Wert.                                                                                                                                                                                                                                                                                                |
 | Termin    | DELETE | Lieferfenster → `FAILED DELIVERY_WINDOW` (E11). Zeile ohne Serie: **neu** `EventsService.removeWithin(ctx, wc, id)` (Sperre, `onEventDeleted`, `softDelete`, Protokoll – heutiger Rumpf). Serienvorkommen: `removeWithin` mit Instanzschlüssel → `skipOccurrence` (Wirkungsbereich `this`, E1); `undo` merkt `seriesId`, `occurrenceStart`, `overrideEntityId`.                       | Zeile: `restoreWithin('EVENT')`. Vorkommen: **neu** `RecurrenceWriteService.unskipOccurrence(manager, series, occurrenceStart, overrideEntityId)`: SKIPPED-Ausnahme entfernen; gab es eine Ausweichzeile, diese wiederherstellen und die OVERRIDE-Ausnahme wieder setzen; Protokoll `instance_restored` (neue Aktion, nur Text). |
@@ -1250,7 +1253,7 @@ ausführen; die Hauptsitzung lässt sie im Dev laufen.
 | Lieferfenster löschen              | Karte rot  | Lieferfenster bei der Sendung entfernen                                             |
 | Commit: `TARGET_GONE`              | Karte rot  | Der Eintrag ist nicht mehr da (gelöscht oder erledigt).                             |
 | Commit: `CHANGED_MEANWHILE`        | Karte rot  | Der Eintrag wurde inzwischen geändert. Bitte die Karte prüfen.                      |
-| Commit: `OPEN_SUBTASKS`            | Karte rot  | Die Aufgabe hat noch offene Unteraufgaben. Bitte in der Aufgabe abschliessen.       |
+| Commit: `OPEN_SUBTASKS`            | Karte rot  | Die Aufgabe hat noch offene Schritte. Bitte in der Aufgabe abschliessen.            |
 | Commit: `DELIVERY_WINDOW`          | Karte rot  | Lieferfenster bei der Sendung entfernen.                                            |
 | Commit: übrige Fachfehler          | Karte rot  | Meldung des Dienstes (wie beim Anlegen)                                             |
 | Meldung nach Übernehmen            | Meldung    | Diktat übernommen · 2 angelegt, 1 verschoben, 1 erledigt, 1 gelöscht [Rückgängig]   |
@@ -1341,7 +1344,7 @@ Kein Test ruft Anthropic oder Deepgram. Fake-Client: `backend/src/dictation/dict
   zählt nicht zum Tageslimit; ohne Schlüssel möglich.
 - **Commit je Art und Op** (Tabelle 11.2): Aufgabe verschieben (Frist landet am richtigen Tag,
   keine Verschiebung um einen Tag durch `normalizeTaskDate`), erledigen (Nachfolger bei
-  wiederkehrender Aufgabe), `OPEN_SUBTASKS` → FAILED, löschen (Unteraufgaben im Papierkorb);
+  wiederkehrender Aufgabe), `OPEN_SUBTASKS` → FAILED, löschen (Schritte im Papierkorb);
   Termin-Zeile verschieben, Serienvorkommen verschieben (**andere Vorkommen unverändert**),
   Serienvorkommen löschen (übersprungen), Lieferfenster löschen → FAILED, durchgeführt; Artikel
   Menge, neuer Laden (einmal angelegt), gekauft, löschen; Sendung Frist, `sendBy` bei IN →

@@ -257,7 +257,7 @@ export function validateActionConfig(
   if (config.type === 'CREATE_TASK' && config.asSubtaskOfTrigger && entityType !== 'TASK') {
     problems.push({
       code: 'NO_PARENT_POSSIBLE',
-      message: 'Unteraufgaben gibt es nur unter Aufgaben, nicht unter Terminen.',
+      message: 'Schritte gibt es nur unter Aufgaben, nicht unter Terminen.',
     })
   }
 
@@ -314,7 +314,7 @@ export function validateActionConfig(
 export function describeAction(config: ActionConfig): string {
   switch (config.type) {
     case 'CREATE_TASK':
-      return config.asSubtaskOfTrigger ? 'Unteraufgabe anlegen' : 'Aufgabe anlegen'
+      return config.asSubtaskOfTrigger ? 'Schritt anlegen' : 'Aufgabe anlegen'
     case 'CREATE_EVENT':
       return 'Termin vorschlagen'
     case 'UPDATE_FIELDS': {

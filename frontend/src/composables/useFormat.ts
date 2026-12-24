@@ -134,6 +134,9 @@ export const ACTIVITY_ACTION_LABELS: Record<string, string> = {
   updated: 'geändert',
   completed: 'abgeschlossen',
   reopened: 'wieder geöffnet',
+  // Die Elternaufgabe, wenn der letzte Schritt erledigt bzw. wieder offen ist.
+  completed_by_steps: 'automatisch abgeschlossen',
+  reopened_by_steps: 'automatisch wieder geöffnet',
   deleted: 'gelöscht',
   restored: 'wiederhergestellt',
   commented: 'kommentiert',
@@ -184,7 +187,7 @@ export const FIELD_LABELS: Record<string, string> = {
   travelBeforeMinutes: 'Reisezeit davor',
   travelAfterMinutes: 'Reisezeit danach',
   blockedBy: 'Blockiert durch',
-  subtasks: 'Unteraufgaben',
+  subtasks: 'Schritte',
   // Die Feldnamen, unter denen Regeln ändern — Katalog der Bedingungen.
   status: 'Terminstatus',
   tagIds: 'Tags',

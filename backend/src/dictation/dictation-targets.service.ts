@@ -33,6 +33,7 @@ import { type AuthContext } from '../auth/auth-context'
 import { CalendarService } from '../calendar/calendar.service'
 import { AccessScopeService, type Scope } from '../common/access-scope.service'
 import { EventsService } from '../events/events.service'
+import { lockTaskWithParent } from '../tasks/task-lock'
 import { DICTATION_CLOCK, type DictationClock } from './dictation-clock'
 import { eventDayWindows } from './dictation-duplicates.service'
 
@@ -421,10 +422,8 @@ export class DictationTargetsService {
       case 'TASK': {
         if (!UUID_RE.test(key)) return null
         if (lock) {
-          await db.query(`SELECT id FROM tasks WHERE id = $1 AND workspace_id = $2 FOR UPDATE`, [
-            key,
-            ws,
-          ])
+          // Samt Elternaufgabe und diese zuerst: «erledigt» sperrt sie auch.
+          await lockTaskWithParent(db, key)
         }
         const rows = await db.query<TaskRow[]>(
           `${TASK_SELECT}

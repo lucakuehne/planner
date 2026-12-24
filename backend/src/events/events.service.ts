@@ -51,6 +51,7 @@ import {
 import { RecurrenceSeries } from '../recurrence/recurrence-series.entity'
 import { RecurrenceWriteService } from '../recurrence/recurrence-write.service'
 import { TagsService } from '../tags/tags.service'
+import { lockTasksWithParents } from '../tasks/task-lock'
 import { Event } from './event.entity'
 
 /** Rohform inklusive der berechneten Spalten (Farbe, Zuständige, Zähler). */
@@ -562,18 +563,18 @@ export class EventsService {
       /*
        * Hängt an diesem Termin eine Sendung mit Gang, sperrt die Folge 4 auch
        * deren Aufgabe. Die eine Sperr-Reihenfolge aller Pfade ist Aufgabe →
-       * Termin → Sendung: die Aufgabe deshalb **vor** dem Schreiben des
-       * Termins sperren. Sonst könnte ein gleichzeitiges Abhaken des Gangs
+       * Termin → Sendung: die Aufgabe (samt Elternaufgabe) deshalb **vor**
+       * dem Schreiben des Termins sperren. Sonst könnte ein gleichzeitiges Abhaken des Gangs
        * (sperrt Aufgabe, dann Termin) mit diesem Pfad verklemmen.
        */
-      await wc.manager.query(
-        `SELECT t.id
-           FROM shipments sp
-           JOIN tasks t ON t.id = sp.task_id
-          WHERE sp.event_id = $1 AND sp.deleted_at IS NULL
-          ORDER BY t.id
-            FOR UPDATE OF t`,
+      const errands = await wc.manager.query<Array<{ task_id: string }>>(
+        `SELECT task_id FROM shipments
+          WHERE event_id = $1 AND deleted_at IS NULL AND task_id IS NOT NULL`,
         [eventId],
+      )
+      await lockTasksWithParents(
+        wc.manager,
+        errands.map((row) => row.task_id),
       )
     }
 

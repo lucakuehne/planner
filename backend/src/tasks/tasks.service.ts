@@ -12,17 +12,21 @@ import {
   detectDependencyCycle,
   diffFields,
   firstStatusOfCategory,
+  isOpen,
   deadlineDayStart,
   normalizeNotNeeded,
   normalizeTaskDate,
   sameFields,
   settleNotNeeded,
+  stepFlowOf,
   validateTaskDates,
   type BlockerRef,
   type CompleteTaskRequest,
   type CreateTaskRequest,
   type PlanSlot,
   type StatusCategory,
+  type StepFlowDto,
+  type StepInput,
   type TaskDto,
   type TaskFilter,
   MAX_TASK_PLACES,
@@ -54,7 +58,17 @@ import { toStatusRefs } from '../status-sets/status-sets.service'
 import { TagsService } from '../tags/tags.service'
 import { RecurrenceSeries } from '../recurrence/recurrence-series.entity'
 import { TaskSeriesService } from '../recurrence/task-series.service'
-import { TASK_JOINS, TASK_SELECT, toTaskDto, type TaskRelations, type TaskRow } from './task-mapper'
+import { lockTasks, lockTaskWithParent } from './task-lock'
+import {
+  hasOpenBlockerSql,
+  hasOpenStepSql,
+  hasStepEdgeSql,
+  TASK_JOINS,
+  TASK_SELECT,
+  toTaskDto,
+  type TaskRelations,
+  type TaskRow,
+} from './task-mapper'
 import {
   loadTaskPlaces,
   replaceTaskPlaces,
@@ -90,7 +104,9 @@ export class TasksService {
     private readonly taskSeries: TaskSeriesService,
     private readonly tags: TagsService,
     private readonly effects: ShipmentEffectsService,
-  ) {}
+  ) {
+    this.effects.registerSettleParent((...args) => this.settleParentWithin(...args))
+  }
 
   // ── Lesen ──────────────────────────────────────────────────────────────────
 
@@ -230,6 +246,7 @@ export class TasksService {
     const workspaceId = scope.workspaceId
 
     if (request.parentTaskId) {
+      await lockTasks(db, [request.parentTaskId])
       await this.assertParentUsable(scope, request.parentTaskId, undefined, db)
     }
     await assertAssignable(db, workspaceId, request.assigneeUserId)
@@ -302,6 +319,7 @@ export class TasksService {
         )
       }
       await this.recordCreated(ctx, wc, task)
+      await this.settleParentWithin(ctx, wc, task.parentTaskId, { stepBecameDone: false })
       return task
     }
   }
@@ -320,6 +338,12 @@ export class TasksService {
   ): Promise<void> {
     const db = wc.manager
     const scope = await this.scopes.forUser(ctx, db)
+    const placement = this.placementOf(request)
+    // Auch beim Umsortieren zuerst die Zeile, dann die Gruppe (`placeTask`):
+    // andersherum verklemmte es sich mit einem Statuswechsel derselben Aufgabe.
+    if (request.statusId !== undefined || request.parentTaskId !== undefined || placement) {
+      await lockTaskWithParent(db, taskId, request.parentTaskId)
+    }
     const task = await this.loadWritable(scope, taskId, db)
     await assertAssignable(db, task.workspaceId, request.assigneeUserId)
 
@@ -378,12 +402,17 @@ export class TasksService {
     }
 
     // Statuswechsel: erst die Sperre aus den Abhaengigkeiten pruefen.
+    let leavesDoneFor: StatusCategory | null = null
     if (request.statusId && request.statusId !== task.statusId) {
       const status = await this.assertStatusInWorkspace(task.workspaceId, request.statusId, db)
       await this.assertTransitionAllowed(task, status.category, request.overrideDependencyLock, db)
       patch.statusId = request.statusId
       // Der Abschlusszeitpunkt haengt an der Kategorie, nicht am Statusnamen.
       patch.completedAt = status.category === 'DONE' ? (task.completedAt ?? new Date()) : null
+      const wasDone = (await this.categoryOf(db, task.statusId)) === 'DONE'
+      if (wasDone && status.category !== 'DONE') leavesDoneFor = status.category
+      // Von Hand hinein oder heraus: kein Selbstabschluss (mehr).
+      if (wasDone !== (status.category === 'DONE')) patch.completedBySteps = false
     }
 
     /*
@@ -392,7 +421,6 @@ export class TasksService {
      * getrennt und ohne `updated_at` (unten): Umsortieren ist keine
      * Bearbeitung — ein verschobener Serien-Nachfolger bleibt «unberührt».
      */
-    const placement = this.placementOf(request)
     const parentChanged = patch.parentTaskId !== undefined
     let newSortOrder: number | null = null
     if (placement || parentChanged) {
@@ -452,6 +480,10 @@ export class TasksService {
         request.tagIds !== undefined
           ? ((await this.tags.tagIdsFor('TASK', [taskId], manager)).get(taskId) ?? [])
           : null
+
+      // Vor dem Schreiben: Es gibt höchstens eine offene Instanz einer Serie.
+      if (leavesDoneFor && isOpen(leavesDoneFor)) await this.takeBackSuccessor(ctx, wc, task)
+      else if (leavesDoneFor) await this.leaveSeriesToSuccessor(manager, task)
 
       if (Object.keys(patch).length > 0) {
         await manager.getRepository(Task).update({ id: taskId }, patch)
@@ -618,16 +650,27 @@ export class TasksService {
       // Sendungen genauso wie das Häkchen (Folge 5) — und zurück.
       if (op === 'COMPLETED') await this.effects.onTaskCompleted(ctx, wc, taskId)
       else if (op === 'REOPENED') await this.effects.onTaskReopened(ctx, wc, taskId)
+
+      // Nur wenn sich am Schritt etwas entschied: erledigt, sonstwie gewechselt
+      // oder unter eine andere Aufgabe gehängt.
+      if (fromCategory !== toCategory || parentChanged) {
+        await this.settleParentWithin(
+          ctx,
+          wc,
+          parentChanged ? (patch.parentTaskId ?? null) : task.parentTaskId,
+          { stepBecameDone: op === 'COMPLETED' },
+        )
+      }
     }
   }
 
   /**
    * Abschliessen.
    *
-   * Hat die Aufgabe offene Unteraufgaben, wird mit 409 geantwortet, damit die
-   * Oberfläche fragen kann („3 offene Unteraufgaben — alle mit abschliessen?").
+   * Hat die Aufgabe offene Schritte, wird mit 409 geantwortet, damit die
+   * Oberfläche fragen kann („3 offene Schritte — alle mit abschliessen?").
    * Stillschweigend mitzuschliessen wäre gefährlich: es kann Automatisierungs-
-   * regeln an den Unteraufgaben auslösen, die niemand erwartet hat.
+   * regeln an den Schritten auslösen, die niemand erwartet hat.
    */
   async complete(ctx: AuthContext, taskId: string, request: CompleteTaskRequest): Promise<TaskDto> {
     /*
@@ -645,6 +688,8 @@ export class TasksService {
     wc: WriteContext,
     taskId: string,
     request: CompleteTaskRequest,
+    /** Nur `settleParentWithin`: Marke und Name im Verlauf, sonst wie von Hand. */
+    options: { bySteps?: boolean } = {},
   ): Promise<void> {
     {
       const manager = wc.manager
@@ -655,9 +700,10 @@ export class TasksService {
        * Die Zeile sperren und DANN lesen. Zwei Häkchen gleichzeitig (Doppel-
        * klick, zweiter Tab, Netzwiederholung) reihen sich hier auf, und das
        * zweite sieht, was das erste tat. Ohne die Sperre lasen beide „offen",
-       * und eine Regel „wenn erledigt" lief zweimal.
+       * und eine Regel „wenn erledigt" lief zweimal. Die Elternaufgabe zuerst:
+       * sie schliesst sich vielleicht mit.
        */
-      await manager.query(`SELECT id FROM tasks WHERE id = $1 FOR UPDATE`, [taskId])
+      await lockTaskWithParent(manager, taskId)
       const task = await this.loadWritable(scope, taskId, manager)
       // Schon erledigt — etwa nach dem Ziehen in „Erledigt" im Board, wenn
       // danach „Unteraufgaben mit abschliessen?" folgt. Dann ist dies kein
@@ -671,7 +717,10 @@ export class TasksService {
       const openSubtasks = await this.openSubtaskIds(taskId, manager)
       if (openSubtasks.length > 0 && !request.completeSubtasks) {
         throw new ConflictException({
-          message: `Diese Aufgabe hat ${openSubtasks.length} offene Unteraufgaben.`,
+          message:
+            openSubtasks.length === 1
+              ? 'Diese Aufgabe hat 1 offenen Schritt.'
+              : `Diese Aufgabe hat ${openSubtasks.length} offene Schritte.`,
           code: 'OPEN_SUBTASKS',
           openSubtaskCount: openSubtasks.length,
         })
@@ -706,6 +755,7 @@ export class TasksService {
           {
             statusId: doneStatusId,
             completedAt: now,
+            completedBySteps: options.bySteps === true,
             ...(request.actualDurationMinutes !== undefined && {
               actualDurationMinutes: request.actualDurationMinutes,
             }),
@@ -748,7 +798,7 @@ export class TasksService {
         await this.changeFeed.record(ctx, wc, {
           entityType: 'TASK',
           entityId: taskId,
-          action: 'completed',
+          action: options.bySteps ? 'completed_by_steps' : 'completed',
           changes: changes.length > 0 ? changes : undefined,
           workspaceId: task.workspaceId,
           signals: buildSignals({
@@ -788,7 +838,10 @@ export class TasksService {
       if (openSubtasks.length > 0) {
         for (const subtaskId of openSubtasks) {
           const subtask = await repo.findOneByOrFail({ id: subtaskId })
-          await repo.update({ id: subtaskId }, { statusId: doneStatusId, completedAt: now })
+          await repo.update(
+            { id: subtaskId },
+            { statusId: doneStatusId, completedAt: now, completedBySteps: false },
+          )
 
           // Jede Unteraufgabe meldet sich selbst — eine Regel „Aufgabe wird
           // erledigt" gilt auch für sie. Dieselbe Kaskade wie die Elternaufgabe.
@@ -822,6 +875,10 @@ export class TasksService {
       // Der Serien-Nachfolger ist fachlich eine von Hand angelegte Aufgabe:
       // eigene Kaskade, Herkunft SYSTEM.
       if (successor) await this.recordCreated(ctx, systemWriteContext(wc), successor)
+
+      if (!alreadyDone) {
+        await this.settleParentWithin(ctx, wc, task.parentTaskId, { stepBecameDone: true })
+      }
     }
   }
 
@@ -832,73 +889,35 @@ export class TasksService {
   }
 
   /** Wieder öffnen in einer bestehenden Transaktion (Rückgängig des Diktats). */
-  async reopenWithin(ctx: AuthContext, wc: WriteContext, taskId: string): Promise<void> {
+  async reopenWithin(
+    ctx: AuthContext,
+    wc: WriteContext,
+    taskId: string,
+    /** Nur `settleParentWithin`: Name im Verlauf und Wortlaut des 409. */
+    options: { bySteps?: boolean } = {},
+  ): Promise<void> {
     {
       const manager = wc.manager
       const scope = await this.scopes.forUser(ctx, manager)
       // Gesperrt gelesen, wie beim Abhaken: ein doppeltes „wieder öffnen"
       // meldet sich nur einmal.
-      await manager.query(`SELECT id FROM tasks WHERE id = $1 FOR UPDATE`, [taskId])
+      await lockTaskWithParent(manager, taskId)
       const task = await this.loadWritable(scope, taskId, manager)
       const fromCategory = await this.categoryOf(manager, task.statusId)
       // Offen oder in Arbeit: es gibt nichts wieder zu öffnen.
       if (fromCategory !== 'DONE' && fromCategory !== 'CANCELLED') return
       const openStatusId = await this.firstStatusId(task.workspaceId, 'OPEN', manager)
-      /*
-       * Ein beim Abhaken entstandener Nachfolger wird wieder weggeraeumt -
-       * aber nur, wenn ihn seither niemand angefasst hat.
-       *
-       * Sonst verschwaende Arbeit durch einen Klick, der bloss "doch noch
-       * nicht fertig" bedeuten sollte. Wer am Nachfolger schon geplant oder
-       * kommentiert hat, behaelt ihn; dann stehen eben beide da.
-       */
-      if (task.seriesId && fromCategory === 'DONE') {
-        const series = await manager
-          .getRepository(RecurrenceSeries)
-          .findOne({ where: { id: task.seriesId } })
-        if (series) {
-          const ausgang = await this.taskSeries.removeUntouchedSuccessor(manager, series, taskId)
-          if (ausgang.blocked) {
-            throw new ConflictException({
-              message:
-                'Die Folgeaufgabe ist schon verplant oder kommentiert. Schliesse sie ab oder ' +
-                'lösche sie, bevor du diese Aufgabe wieder öffnest.',
-              code: 'SUCCESSOR_IN_USE',
-            })
-          }
-          if (ausgang.removed) {
-            const successor = ausgang.removed
-            // In den Papierkorb, nicht weg — und aus der Serie gelöst: holt
-            // ihn jemand zurück, ist er eine gewöhnliche Aufgabe und keine
-            // zweite offene Instanz neben der wieder geöffneten.
-            await manager
-              .getRepository(Task)
-              .update({ id: successor.id }, { seriesId: null, seriesOccurrenceStart: null })
-            await manager.getRepository(Task).softDelete({ id: successor.id })
-            // Die wieder geöffnete Aufgabe bekommt ihren Platz zurück, den
-            // der Nachfolger beim Abhaken übernommen hatte (roh, ohne `updated_at`).
-            if (task.parentTaskId === null) {
-              await manager.query(`UPDATE tasks SET sort_order = $2 WHERE id = $1`, [
-                taskId,
-                successor.sortOrder,
-              ])
-            }
-            await this.changeFeed.record(ctx, wc, {
-              entityType: 'TASK',
-              entityId: successor.id,
-              action: 'deleted',
-              workspaceId: successor.workspaceId,
-            })
-          }
-        }
-      }
+      if (fromCategory === 'DONE') await this.takeBackSuccessor(ctx, wc, task, options)
       await manager
         .getRepository(Task)
-        .update({ id: taskId }, { statusId: openStatusId, completedAt: null })
+        .update(
+          { id: taskId },
+          { statusId: openStatusId, completedAt: null, completedBySteps: false },
+        )
       await this.changeFeed.record(ctx, wc, {
         entityType: 'TASK',
         entityId: taskId,
-        action: 'reopened',
+        action: options.bySteps ? 'reopened_by_steps' : 'reopened',
         workspaceId: task.workspaceId,
         signals: buildSignals({
           entityType: 'TASK',
@@ -912,7 +931,135 @@ export class TasksService {
       })
       // Was das Abhaken an Sendungen erledigt hat, wird wieder offen.
       if (fromCategory === 'DONE') await this.effects.onTaskReopened(ctx, wc, taskId)
+      await this.settleParentWithin(ctx, wc, task.parentTaskId, { stepBecameDone: false })
     }
+  }
+
+  /**
+   * Selbstabschluss (`docs/entwurf-mehrteilige-aufgaben.md`, 6.7) — der eine
+   * Helfer für alle Wege, auf denen ein Schritt erledigt wird oder wieder offen
+   * dasteht. In der Transaktion des Schritts; die Elternaufgabe ist gesperrt
+   * (`lockTaskWithParent`).
+   *
+   * - Ist der letzte offene Schritt eines **Ablaufs** erledigt, schliesst sich
+   *   die Elternaufgabe mit. Eine Checkliste nie, ebenso wenig eine
+   *   Elternaufgabe, die selbst noch blockiert ist: Die Sperre, die jemand am
+   *   Schritt übergangen hat, gilt nicht für sie.
+   * - Steht unter einer so geschlossenen Elternaufgabe wieder ein offener
+   *   Schritt, öffnet sie sich. Von Hand geschlossene bleiben zu.
+   *
+   * Beides läuft über denselben Weg wie von Hand: Folgeaufgabe, Sendungen und
+   * Auslöser für Regeln genau einmal. Löschen und Abbrechen eines Schritts
+   * schliessen nichts.
+   */
+  async settleParentWithin(
+    ctx: AuthContext,
+    wc: WriteContext,
+    parentId: string | null,
+    { stepBecameDone }: { stepBecameDone: boolean },
+  ): Promise<void> {
+    if (parentId === null) return
+    const [parent] = await wc.manager.query<
+      Array<{
+        category: StatusCategory
+        completed_by_steps: boolean
+        has_open_step: boolean
+        is_flow: boolean
+        is_blocked: boolean
+      }>
+    >(
+      `SELECT s.category, t.completed_by_steps,
+              ${hasOpenStepSql('t')} AS has_open_step,
+              ${hasStepEdgeSql('t')} AS is_flow,
+              ${hasOpenBlockerSql('t')} AS is_blocked
+         FROM tasks t JOIN statuses s ON s.id = t.status_id
+        WHERE t.id = $1 AND t.deleted_at IS NULL`,
+      [parentId],
+    )
+    if (!parent) return
+
+    if (parent.category === 'DONE' && parent.completed_by_steps && parent.has_open_step) {
+      await this.reopenWithin(ctx, wc, parentId, { bySteps: true })
+      return
+    }
+    if (
+      stepBecameDone &&
+      isOpen(parent.category) &&
+      !parent.has_open_step &&
+      parent.is_flow &&
+      !parent.is_blocked
+    ) {
+      await this.completeWithin(ctx, wc, parentId, {}, { bySteps: true })
+    }
+  }
+
+  /**
+   * Ein beim Abhaken entstandener Nachfolger wird wieder weggeraeumt, bevor die
+   * Aufgabe wieder offen ist - aber nur, wenn ihn seither niemand angefasst hat.
+   *
+   * Sonst verschwaende Arbeit durch einen Klick, der bloss "doch noch nicht
+   * fertig" bedeuten sollte: Wer am Nachfolger schon geplant oder kommentiert
+   * hat, bekommt 409, und nichts aendert sich.
+   */
+  private async takeBackSuccessor(
+    ctx: AuthContext,
+    wc: WriteContext,
+    task: Task,
+    options: { bySteps?: boolean } = {},
+  ): Promise<void> {
+    if (!task.seriesId) return
+    const manager = wc.manager
+    const series = await manager
+      .getRepository(RecurrenceSeries)
+      .findOne({ where: { id: task.seriesId } })
+    if (!series) return
+    const ausgang = await this.taskSeries.removeUntouchedSuccessor(manager, series, task.id)
+    if (ausgang.blocked) {
+      throw new ConflictException({
+        message: options.bySteps
+          ? `Die Folgeaufgabe von «${task.title}» ist schon verplant oder kommentiert. ` +
+            'Schliesse sie ab oder lösche sie zuerst.'
+          : 'Die Folgeaufgabe ist schon verplant oder kommentiert. Schliesse sie ab oder ' +
+            'lösche sie, bevor du diese Aufgabe wieder öffnest.',
+        code: 'SUCCESSOR_IN_USE',
+      })
+    }
+    const successor = ausgang.removed
+    if (!successor) return
+    // In den Papierkorb, nicht weg — und aus der Serie gelöst: holt
+    // ihn jemand zurück, ist er eine gewöhnliche Aufgabe und keine
+    // zweite offene Instanz neben der wieder geöffneten.
+    await manager
+      .getRepository(Task)
+      .update({ id: successor.id }, { seriesId: null, seriesOccurrenceStart: null })
+    await manager.getRepository(Task).softDelete({ id: successor.id })
+    // Die wieder geöffnete Aufgabe bekommt ihren Platz zurück, den
+    // der Nachfolger beim Abhaken übernommen hatte (roh, ohne `updated_at`).
+    if (task.parentTaskId === null) {
+      await manager.query(`UPDATE tasks SET sort_order = $2 WHERE id = $1`, [
+        task.id,
+        successor.sortOrder,
+      ])
+    }
+    await this.changeFeed.record(ctx, wc, {
+      entityType: 'TASK',
+      entityId: successor.id,
+      action: 'deleted',
+      workspaceId: successor.workspaceId,
+    })
+  }
+
+  /**
+   * Eine erledigte Instanz wird nachträglich «abgebrochen». Das öffnet nichts
+   * wieder, die Serie läuft also mit der Folgeaufgabe weiter. Weil auch eine
+   * abgebrochene Instanz als nicht erledigt zählt, tritt sie dafür aus.
+   */
+  private async leaveSeriesToSuccessor(manager: EntityManager, task: Task): Promise<void> {
+    if (!task.seriesId) return
+    const running = await manager.getRepository(Task).count({
+      where: { seriesId: task.seriesId, completedAt: IsNull(), deletedAt: IsNull() },
+    })
+    if (running > 0) await this.taskSeries.detach(manager, task)
   }
 
   async remove(ctx: AuthContext, taskId: string): Promise<void> {
@@ -1218,12 +1365,12 @@ export class TasksService {
     db: Db = this.dataSource,
   ): Promise<void> {
     if (parentTaskId === childId) {
-      throw new BadRequestException('Eine Aufgabe kann nicht ihre eigene Unteraufgabe sein.')
+      throw new BadRequestException('Eine Aufgabe kann nicht ihr eigener Schritt sein.')
     }
 
     const parent = await this.loadWritable(scope, parentTaskId, db)
     if (parent.parentTaskId !== null) {
-      throw new ConflictException('Unteraufgaben sind nur eine Ebene tief möglich.')
+      throw new ConflictException('Schritte sind nur eine Ebene tief möglich.')
     }
     if (childId) {
       const hasChildren = await db
@@ -1231,7 +1378,7 @@ export class TasksService {
         .count({ where: { parentTaskId: childId, deletedAt: IsNull() } })
       if (hasChildren > 0) {
         throw new ConflictException(
-          'Diese Aufgabe hat selbst Unteraufgaben und kann deshalb keine werden.',
+          'Diese Aufgabe hat selbst Schritte und kann deshalb keiner werden.',
         )
       }
     }
@@ -1355,17 +1502,19 @@ export class TasksService {
   // ── Intern: Daten aufbereiten ──────────────────────────────────────────────
 
   /**
-   * Ergänzt Tags, Blocker und Blockierte in genau drei Abfragen —
-   * unabhängig davon, wie viele Aufgaben die Seite enthält.
+   * Ergänzt Tags, Orte, Blocker, Blockierte und den Stand der Abläufe mit einer
+   * festen Zahl von Abfragen — unabhängig davon, wie viele Aufgaben die Seite
+   * enthält.
    */
   private async decorate(rows: TaskRow[]): Promise<TaskDto[]> {
     if (rows.length === 0) return []
     const ids = rows.map((row) => row.id)
     const now = new Date()
 
-    const [tagIds, places, edges] = await Promise.all([
+    const [tagIds, places, stepFlow, edges] = await Promise.all([
       this.tags.tagIdsFor('TASK', ids),
       loadTaskPlaces(this.dataSource, ids),
+      this.stepFlowsOf(rows.filter((row) => Number(row.subtask_count) > 0).map((row) => row.id)),
       this.dataSource.query<
         Array<{
           task_id: string
@@ -1394,6 +1543,7 @@ export class TasksService {
       places,
       blockedBy: new Map(),
       blocks: new Map(),
+      stepFlow,
     }
 
     for (const edge of edges) {
@@ -1410,6 +1560,40 @@ export class TasksService {
     }
 
     return rows.map((row) => toTaskDto(row, relations, now))
+  }
+
+  /** Der Stand der Abläufe unter diesen Elternaufgaben, in zwei Abfragen. */
+  private async stepFlowsOf(parentIds: string[]): Promise<Map<string, StepFlowDto>> {
+    const flows = new Map<string, StepFlowDto>()
+    if (parentIds.length === 0) return flows
+    const rows = await this.dataSource.query<
+      Array<{ id: string; parent_task_id: string; title: string; category: StatusCategory }>
+    >(
+      `SELECT c.id, c.parent_task_id, c.title, cs.category
+         FROM tasks c JOIN statuses cs ON cs.id = c.status_id
+        WHERE c.parent_task_id = ANY($1::uuid[]) AND c.deleted_at IS NULL
+        ORDER BY c.sort_order, c.id`,
+      [parentIds],
+    )
+    const blockers = await this.blockersOf(rows.map((row) => row.id))
+    const stepsByParent = new Map<string, StepInput[]>()
+    for (const row of rows) {
+      push(stepsByParent, row.parent_task_id, {
+        id: row.id,
+        title: row.title,
+        statusCategory: row.category,
+        blockedBy: (blockers.get(row.id) ?? []).map((blocker) => ({
+          id: blocker.taskId,
+          title: blocker.title,
+          statusCategory: blocker.category,
+        })),
+      })
+    }
+    for (const [parentId, steps] of stepsByParent) {
+      const flow = stepFlowOf(steps)
+      if (flow) flows.set(parentId, flow)
+    }
+    return flows
   }
 
   private normalizeDates(
@@ -1540,7 +1724,16 @@ export class TasksService {
     if (filter.onlyOverdue) {
       clauses.push(`t.latest_end_at <= now() AND t.completed_at IS NULL`)
     }
-    if (filter.topLevelOnly) clauses.push(`t.parent_task_id IS NULL`)
+    if (filter.forPlanning) {
+      // Ein Ablauf mit offenen Schritten wird über seine bereiten Schritte
+      // geplant; Checklisten und fertige Abläufe wie bisher als Ganzes.
+      clauses.push(
+        `((t.parent_task_id IS NULL AND NOT (${hasStepEdgeSql('t')} AND ${hasOpenStepSql('t')}))
+          OR (par.deleted_at IS NULL AND pars.category NOT IN ('DONE', 'CANCELLED')
+              AND s.category NOT IN ('DONE', 'CANCELLED')
+              AND ${hasStepEdgeSql('par')} AND NOT ${hasOpenBlockerSql('t')}))`,
+      )
+    } else if (filter.topLevelOnly) clauses.push(`t.parent_task_id IS NULL`)
     const placeId = filter.placeId
     if (placeId !== undefined) {
       // Möglicher Ort oder Gang-Ort. Der Gang-Ort über den Join: ein Ort im
@@ -1598,6 +1791,11 @@ export class TasksService {
     const direction = filter.direction === 'desc' ? 'DESC' : 'ASC'
     switch (filter.sort) {
       case 'dueDate':
+        // «Zu planen»: Ein Schritt ohne eigene Frist steht bei der seiner Aufgabe.
+        if (filter.forPlanning) {
+          return `ORDER BY COALESCE(t.latest_end_at, par.latest_end_at) ${direction} NULLS LAST,
+            COALESCE(par.sort_order, t.sort_order) ASC, t.sort_order ASC, t.id ASC`
+        }
         // NULLS LAST: Aufgaben ohne Deadline gehoeren ans Ende, nicht an den Anfang.
         return `ORDER BY t.latest_end_at ${direction} NULLS LAST, t.sort_order ASC, t.id ASC`
       case 'title':

@@ -116,6 +116,16 @@ describe('composeBriefing', () => {
     ).toBe('5 h von 4 h verplant — überlastet')
   })
 
+  it('nennt bei einem Schritt die Aufgabe dazu', () => {
+    const { payload } = composeBriefing({
+      ...leer,
+      dueTasks: [{ taskId: 't1', title: 'Karton kaufen', parentTitle: 'Umzug' }],
+      overdueTasks: [{ taskId: 't2', title: 'Steuern', date: '2026-10-30' }],
+    })
+    expect(payload.dueTasks[0]).toEqual({ id: 't1', title: 'Karton kaufen', parentTitle: 'Umzug' })
+    expect(payload.overdueTasks[0]!.parentTitle).toBeNull()
+  })
+
   it('begrenzt die Listen, zählt aber alles', () => {
     const viele = Array.from({ length: 12 }, (_, i) => ({ taskId: `t${i}`, title: `Aufgabe ${i}` }))
     const briefing = composeBriefing({ ...leer, dueTasks: viele })

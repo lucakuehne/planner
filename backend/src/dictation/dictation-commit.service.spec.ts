@@ -637,12 +637,12 @@ describe('DictationCommitService.commit', () => {
 describe('commitErrorOf: Änderungen', () => {
   it('OPEN_SUBTASKS bekommt die handlungsleitende Meldung', () => {
     const error = new ConflictException({
-      message: 'Diese Aufgabe hat 2 offene Unteraufgaben.',
+      message: 'Diese Aufgabe hat 2 offene Schritte.',
       code: 'OPEN_SUBTASKS',
     })
     expect(commitErrorOf(error)).toEqual({
       code: 'OPEN_SUBTASKS',
-      message: 'Die Aufgabe hat noch offene Unteraufgaben. Bitte in der Aufgabe abschliessen.',
+      message: 'Die Aufgabe hat noch offene Schritte. Bitte in der Aufgabe abschliessen.',
       path: 'op',
     })
   })

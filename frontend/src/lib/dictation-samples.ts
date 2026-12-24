@@ -161,7 +161,7 @@ const FIELD_LABELS: Record<string, string> = {
   durationMinutes: 'Dauer (Minuten)',
   shiftMinutes: 'Verschieben (Minuten)',
   places: 'Orte',
-  steps: 'Unteraufgaben',
+  steps: 'Schritte',
   shops: 'Orte',
   removePlaces: 'Orte entfernen',
   allDay: 'Ganztägig',

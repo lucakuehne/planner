@@ -123,9 +123,11 @@ Diese Punkte gelten für alle Pakete.
   ebenso – **ausser** `syncGeneratedTaskDeadline`.
   **Entscheid:** Ein Nachziehen der Deadline durch das System ist **keine** Berührung.
   «Unberührt» heisst überall wie in `removeUntouchedSuccessor`: `updated_at − created_at ≤ 1 s`,
-  keine Zeitblöcke (Ausnahme siehe 3.4, `planSlot`), keine Kommentare, keine offenen Unteraufgaben.
-- **Sperr-Reihenfolge (gegen Verklemmungen), überall gleich:** Aufgabe → Termin → Sendung(en) nach
-  Id → Artikel nach Id, jeweils `SELECT … FOR UPDATE`. `TasksService.complete` sperrt heute schon
+  keine Zeitblöcke (Ausnahme siehe 3.4, `planSlot`), keine Kommentare, keine offenen Schritte.
+- **Sperr-Reihenfolge (gegen Verklemmungen), überall gleich:** Elternaufgabe → Aufgabe → Termin →
+  Sendung(en) nach Id → Artikel nach Id, jeweils `SELECT … FOR UPDATE`. (Die Elternaufgabe seit den
+  Schritten vom 24.12.2026: Ist der Gang ein Schritt, schliesst oder öffnet seine Sendung sie
+  vielleicht mit, `docs/entwurf-mehrteilige-aufgaben.md`, 17.) `TasksService.complete` sperrt heute schon
   zuerst die Aufgabe; ein Pfad, der bei der Sendung beginnt (von Hand erledigt, PATCH, DELETE),
   liest `task_id`/`event_id` zuerst **ohne** Sperre, sperrt dann Aufgabe und Termin, danach die
   Sendung, und prüft, dass `task_id`/`event_id` noch dieselben sind (sonst einmal von vorn).
@@ -1467,8 +1469,8 @@ updated` (System), `effects.completedEventId/previousEventStatus`.
    `effects.onEventStatusChanged(ctx, wc, eventId, from, to)`. `to = COMPLETED`: Sendung mit
    `event_id` offen → `markDone(…, 'EVENT', { skipEventId })`; schon erledigt → No-op. `from =
 COMPLETED` und Sendung `done_via = 'EVENT'` → `markUndone`.
-5. **Aufgabe erledigt** – `TasksService.complete` (für die Aufgabe **und** jede mit abgeschlossene
-   Unteraufgabe) und `updateWithin` (Statuswechsel in die Kategorie DONE) rufen
+5. **Aufgabe erledigt** – `TasksService.complete` (für die Aufgabe **und** jeden mit abgeschlossenen
+   Schritt) und `updateWithin` (Statuswechsel in die Kategorie DONE) rufen
    `effects.onTaskCompleted`: alle offenen, nicht gelöschten Sendungen mit `task_id` →
    `markDone(…, 'TASK', { skipTaskId })`. Ein Einkauf hakt **nie** Artikel ab. `reopen` und
    `updateWithin` (DONE → anderes) rufen `onTaskReopened`: Sendungen `done_via = 'TASK'` →
@@ -1497,7 +1499,7 @@ startOfLocalDay(deadline).toISOString()` bzw. `null` (`normalizeDates` macht dar
      `task_generated = false`); eine erzeugte, offene, unberührte Aufgabe ohne weitere Sendungen geht
      in den Papierkorb (System) – dieselbe Regel wie bei `unready`.
      **unready:** `ready_at = null`; ist die Aufgabe erzeugt, offen, unberührt (gleiche Regel wie
-     `removeUntouchedSuccessor`: nicht geändert, keine Zeitblöcke, Kommentare, Unteraufgaben) und
+     `removeUntouchedSuccessor`: nicht geändert, keine Zeitblöcke, Kommentare, Schritte) und
      hängt keine andere Sendung daran → in den Papierkorb (System). `task_id = null`,
      `task_generated = false`. `pickup_*` bleiben stehen.
      **Deadline-Sperre:** `deadlineLockOf(taskId)` = Frist (`pickup_until` bzw. `send_by`) der
