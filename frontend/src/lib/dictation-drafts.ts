@@ -1,11 +1,13 @@
 import {
   DICTATION_DRAFT_KINDS,
   DICTATION_ENTITY_KINDS,
+  dictationSampleWireCardSchema,
   storedDictationDraftSchema,
   storedModelEntrySchema,
   type DictationEntityKind,
   type DictationKindHistory,
   type DictationReviewCard,
+  type DictationSampleWireCard,
 } from '@planner/shared'
 import { z } from 'zod'
 
@@ -13,7 +15,8 @@ import { z } from 'zod'
  * Der Gerätespeicher des Diktats (`docs/spec-diktat.md`, 5.2).
  *
  * Der Text bleibt auf dem Gerät, vom ersten diktierten Wort an, bis
- * übernommen oder verworfen ist: auch bei einem Anruf, einem App-Wechsel,
+ * übernommen oder verworfen ist (danach bewahrt ihn der Server auf, wenn die
+ * Person das nicht ausgeschaltet hat, `lib/dictation-samples.ts`): auch bei einem Anruf, einem App-Wechsel,
  * ohne Empfang und bei Fehlern. Gespeichert wird in einer **eigenen**
  * IndexedDB `planner-dictation` (Version 1, Store `records`, Schlüssel
  * `key`), genau ein Datensatz `key: 'open'`, denn es gibt höchstens eine
@@ -58,6 +61,13 @@ export interface DictationSection {
   dictatedAt: string | null
   state: DictationSectionState
   lastError: { code: string | null; message: string } | null
+  /**
+   * Ab `REVIEW`: was die KI je Karte vorschlug und was davon übernommen wurde,
+   * für das aufbewahrte Diktat. Fehlt bei Abschnitten von vor dem 24.12.2026.
+   */
+  trace?: DictationSampleWireCard[]
+  /** «Schlecht erkannt – aufbewahren» gedrückt. */
+  flagged?: { note: string | null }
 }
 
 /** Eine Karte der Prüfliste samt Haken und Art-Verlauf. */
@@ -126,6 +136,9 @@ const sectionSchema = z.object({
   dictatedAt: z.string().nullable(),
   state: z.enum(['DRAFT', 'QUEUED', 'PARSING', 'REVIEW']),
   lastError: z.object({ code: z.string().nullable(), message: z.string() }).nullable(),
+  // Unlesbar: lieber keine Probe als ein verlorener Text.
+  trace: z.array(dictationSampleWireCardSchema).optional().catch(undefined),
+  flagged: z.object({ note: z.string().nullable() }).optional().catch(undefined),
 })
 
 /**
@@ -149,6 +162,8 @@ export function migrateSection(raw: z.infer<typeof sectionSchema>): DictationSec
     dictatedAt: raw.dictatedAt,
     state: raw.state,
     lastError: raw.lastError,
+    ...(raw.trace ? { trace: raw.trace } : {}),
+    ...(raw.flagged ? { flagged: raw.flagged } : {}),
   }
   if (raw.state === 'PARSING' && raw.lastError !== null) {
     return { ...base, state: 'QUEUED', parseIdSent: true }

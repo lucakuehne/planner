@@ -246,12 +246,13 @@ export async function duplicatesOk(user: TestUser, entries: DuplicatesEntry[]): 
   return response.body.results
 }
 
-/** Alle Zeilen der drei Diktat-Tabellen als Text (für «Text steht nirgends»). */
+/** Alle Zeilen der Diktat-Tabellen als Text (für «Text steht nirgends»). */
 export async function dictationTablesAsText(harness: ApiHarness): Promise<string> {
   const rows = await harness.dataSource.query<Array<{ row: string }>>(
     `SELECT row_to_json(t)::text AS row FROM dictation_runs t
      UNION ALL SELECT row_to_json(t)::text FROM dictation_results t
-     UNION ALL SELECT row_to_json(t)::text FROM dictation_entries t`,
+     UNION ALL SELECT row_to_json(t)::text FROM dictation_entries t
+     UNION ALL SELECT row_to_json(t)::text FROM dictation_samples t`,
   )
   return rows.map((r) => r.row).join('\n')
 }

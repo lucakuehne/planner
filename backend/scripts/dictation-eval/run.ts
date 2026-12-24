@@ -16,6 +16,7 @@ import {
   average,
   type CallErrorRecord,
   type CaseResult,
+  contextOf,
   contextShops,
   costOf,
   EVAL_MODEL,
@@ -115,11 +116,12 @@ function selectCases(dataset: EvalDataset, options: Options): EvalCase[] {
 }
 
 function requestFor(dataset: EvalDataset, evalCase: EvalCase) {
+  const context = contextOf(dataset, evalCase)
   const request = buildDictationRequest({
     text: evalCase.text,
-    dictatedAt: new Date(dataset.context.dictatedAt),
-    shops: contextShops(dataset.context),
-    tags: dataset.context.tags,
+    dictatedAt: new Date(context.dictatedAt),
+    shops: contextShops(context),
+    tags: context.tags,
     model: EVAL_MODEL,
   })
   // Nur in der Messreihe: Die 30 Aufrufe folgen dicht aufeinander, die feste
@@ -298,7 +300,10 @@ function dryRun(
 
   console.log('TROCKENLAUF: kein Client, kein Netzwerk.')
   console.log(`Modell: ${EVAL_MODEL}`)
-  console.log(`Fälle: ${cases.length} (Datensatz: ${dataset.cases.length})`)
+  const own = dataset.cases.filter((c) => c.context).length
+  console.log(
+    `Fälle: ${cases.length} (Datensatz: ${dataset.cases.length}, davon ${own} eigene aus dataset.local.json)`,
+  )
   console.log(`ANTHROPIC_API_KEY vorhanden: ${keySource === 'fehlt' ? 'nein' : 'ja'}`)
   console.log(`Schlüssel aus: ${keySource}`)
   if (keySource === 'Umgebung') {
@@ -360,6 +365,12 @@ function dryRun(
     totalWithSchema += withSchema
     totalWithoutSchema += withoutSchema
     console.log(`  ${evalCase.id.padEnd(34)} ${String(withSchema).padStart(6)} | ${withoutSchema}`)
+  }
+  const unclear = cases.filter((evalCase) => evalCase.checkByHand?.length)
+  if (unclear.length > 0) {
+    console.log('')
+    console.log('Eigene Fälle, von Hand prüfen (ergänzt, vielleicht nie gesagt):')
+    for (const { id, checkByHand } of unclear) console.log(`  ${id} ${checkByHand!.join(' | ')}`)
   }
 
   const outputTokens = ASSUMED_OUTPUT_TOKENS * cases.length

@@ -35,6 +35,7 @@ import {
 } from '@planner/shared'
 import { ApiError } from '@/api/client'
 import type { DictationCard, DictationRecord, DictationSection } from './dictation-drafts'
+import { traceAdopted, traceOf } from './dictation-samples'
 
 /**
  * Die reine Logik der Prüfliste (`docs/spec-diktat.md`, 5.3): was angehakt
@@ -162,6 +163,7 @@ export function applyParseResponse(
           state: 'REVIEW' as const,
           dictatedAt: response.dictatedAt,
           lastError: null,
+          trace: traceOf(response.cards),
         }
       : candidate,
   )
@@ -454,7 +456,9 @@ export function applyCommitResults(
   // Beantwortet: nicht mehr ungewiss.
   const answered = new Set(results.map((result) => result.entryId))
   const pendingCommit = record.pendingCommit.filter((entryId) => !answered.has(entryId))
-  return { record: { ...record, cards, committed, pendingCommit }, ...tally }
+  // Für das aufbewahrte Diktat: der Stand, der übernommen wurde.
+  const sections = traceAdopted(record, saved)
+  return { record: { ...record, sections, cards, committed, pendingCommit }, ...tally }
 }
 
 // ── Übernehmen ohne Antwort ──────────────────────────────────────────────────

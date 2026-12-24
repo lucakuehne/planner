@@ -234,7 +234,7 @@ describe('Aufteilen', () => {
     expect(await runRows(harness)).toHaveLength(1)
   })
 
-  it('Diktattext steht in keiner Tabelle; gespeicherte Satzteile höchstens 60 Zeichen', async () => {
+  it('Nach dem Aufteilen steht der Diktattext in keiner Tabelle; gespeicherte Satzteile höchstens 60 Zeichen', async () => {
     anthropic.reply(messreiheReply('d28-langes-diktat'))
     const marker = 'Kennwort Wolkenkratzer-Pfannkuchen-Expedition'
     const text = `${messreiheCase('d28-langes-diktat').text} ${marker}.`

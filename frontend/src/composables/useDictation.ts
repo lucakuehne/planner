@@ -47,6 +47,7 @@ import {
   useUndoDictation,
 } from '@/api/queries'
 import { qk } from '@/api/queryKeys'
+import { useDictationSamples } from '@/composables/useDictationSamples'
 import { dictationSurfaceOpen, openDictation } from '@/composables/useDictationSurface'
 import { showNotice } from '@/composables/useNotices'
 import { useDictationVoice, type DictationVoiceEngine } from '@/composables/useDictationVoice'
@@ -78,6 +79,7 @@ import {
   type SendOutcome,
   type SendSectionDeps,
 } from '@/lib/dictation-queue'
+import { finishedSamples } from '@/lib/dictation-samples'
 import {
   addTally,
   applyCommitResults,
@@ -402,6 +404,7 @@ export function useDictation(options: { runner?: boolean } = {}) {
   const targetsMutation = useCheckDictationTargets()
   const commitMutation = useCommitDictation()
   const undoMutation = useUndoDictation()
+  const samples = useDictationSamples({ runner: options.runner })
   const shops = useShops()
   const tags = useTags()
 
@@ -613,6 +616,36 @@ export function useDictation(options: { runner?: boolean } = {}) {
     return { today: today(), shops: shopData, tagIds: tagData.map((tag) => tag.id) }
   }
 
+  // ── Aufbewahren (`docs/entwurf-mehrteilige-aufgaben.md`, 9) ─────────────
+
+  /**
+   * Texte, die mit diesem Schritt aus der Prüfliste fallen, im Hintergrund
+   * melden. Darf den Schritt nie aufhalten: kein Warten, kein Fehler nach
+   * aussen. Liefert die gemeldeten `parseId` (für «Rückgängig»).
+   */
+  function keepSamples(
+    from: DictationRecord,
+    to: DictationRecord | null,
+    how: { flaggedOnly?: boolean; delayMs?: number } = {},
+  ): string[] {
+    try {
+      const flaggedOnly = how.flaggedOnly === true || samples.switchedOff()
+      const requests = finishedSamples(from, to, { flaggedOnly })
+      samples.keep(requests, how.delayMs)
+      return requests.map((request) => request.parseId)
+    } catch {
+      return []
+    }
+  }
+
+  /** «Schlecht erkannt – aufbewahren»: gilt für diesen Text, auch bei ausgeschaltetem Schalter. */
+  function flagSection(sectionId: string, flagged: { note: string | null } | null): void {
+    updateSection(sectionId, ({ flagged: _before, ...section }) => {
+      void _before
+      return flagged ? { ...section, flagged } : section
+    })
+  }
+
   // ── Text und Aufteilen ──────────────────────────────────────────────────
 
   /** Text eines Abschnitts setzen; legt Datensatz und Abschnitt bei Bedarf an. */
@@ -782,25 +815,28 @@ export function useDictation(options: { runner?: boolean } = {}) {
   function resplit(sectionId: string): boolean {
     const current = visible()
     if (!current || resplitBlocked.value) return false
-    setRecord(
-      reconciled({
-        ...current,
-        sections: current.sections
-          .filter((section) => section.state !== 'DRAFT')
-          .map((section) =>
-            section.sectionId === sectionId
-              ? {
-                  ...section,
-                  state: 'DRAFT' as const,
-                  parseId: null,
-                  parseIdSent: false,
-                  lastError: null,
-                }
-              : section,
-          ),
-        cards: current.cards.filter((card) => card.sectionId !== sectionId),
-      }),
-    )
+    const next = reconciled({
+      ...current,
+      sections: current.sections
+        .filter((section) => section.state !== 'DRAFT')
+        .map((section) =>
+          section.sectionId === sectionId
+            ? {
+                ...section,
+                trace: undefined,
+                flagged: undefined,
+                state: 'DRAFT' as const,
+                parseId: null,
+                parseIdSent: false,
+                lastError: null,
+              }
+            : section,
+        ),
+      cards: current.cards.filter((card) => card.sectionId !== sectionId),
+    })
+    // Der Durchgang geht weiter; aufbewahrt wird nur, was ausdrücklich gemeldet ist.
+    keepSamples(current, next, { flaggedOnly: true })
+    setRecord(next)
     return true
   }
 
@@ -817,7 +853,9 @@ export function useDictation(options: { runner?: boolean } = {}) {
     const next = pruneSections(
       reconciled({ ...current, cards: current.cards.filter((card) => card.entryId !== entryId) }),
     )
-    if (next.cards.length === 0 && shouldCloseRecord(next)) void removeRecord()
+    const closing = next.cards.length === 0 && shouldCloseRecord(next)
+    keepSamples(current, closing ? null : next)
+    if (closing) void removeRecord()
     else setRecord(next)
   }
 
@@ -1136,7 +1174,9 @@ export function useDictation(options: { runner?: boolean } = {}) {
 
       const after = visible()
       if (!after) return 'CLOSED'
-      setRecord(pruneSections(after))
+      const pruned = pruneSections(after)
+      keepSamples(after, pruned)
+      setRecord(pruned)
       const notice = commitNotice(tally)
       if (notice) {
         const undoIds = [...tally.undoEntryIds]
@@ -1158,6 +1198,7 @@ export function useDictation(options: { runner?: boolean } = {}) {
       }
       const final = visible()!
       if (ok && !commitError.value && shouldCloseRecord(final)) {
+        keepSamples(final, null)
         await removeRecord()
         return 'CLOSED'
       }
@@ -1178,13 +1219,20 @@ export function useDictation(options: { runner?: boolean } = {}) {
     record.value = { ...current, discardedAt }
     void persistNow()
     scheduleDiscard(discardedAt)
-    showNotice('Prüfliste verworfen', 'Text und Karten werden gelöscht.', {
+    // Erst senden, wenn «Rückgängig» vorbei ist.
+    const kept = keepSamples(current, null, { delayMs: DISCARD_UNDO_MS + 1000 })
+    const what =
+      kept.length > 0
+        ? 'Das Diktat bleibt zum Verbessern aufbewahrt (Einstellungen, Diktat).'
+        : 'Text und Karten werden gelöscht.'
+    showNotice('Prüfliste verworfen', what, {
       label: 'Rückgängig',
       run: () => {
         const latest = record.value
         if (!latest || latest.discardedAt !== discardedAt) return
         if (discardTimer) clearTimeout(discardTimer)
         discardTimer = null
+        samples.drop(kept)
         record.value = { ...latest, discardedAt: null }
         void persistNow()
         // Wartende Texte kommen mit zurück und gehen jetzt weiter.
@@ -1219,6 +1267,7 @@ export function useDictation(options: { runner?: boolean } = {}) {
     stopWaiting,
     removeSection,
     resplit,
+    flagSection,
     toggle,
     hide,
     edit,

@@ -155,7 +155,7 @@ Optional. Mit `DEEPGRAM_API_KEY` erscheint im Diktat-Feld ein Mikrofon-Knopf: De
 - **Schlüssel:** In der Deepgram-Console einen API-Schlüssel mit der Rolle **Member** anlegen. Mit einer schwächeren Rolle lehnt Deepgram die Token-Ausgabe mit 403 «Insufficient permissions» ab; das Gerät meldet dann «Deepgram lehnt den Schlüssel ab».
 - **CSP:** `connect-src` erlaubt `wss://api.deepgram.com` nur, wenn der Schlüssel gesetzt ist. Ohne Schlüssel bleibt die Seite bei `'self'`.
 - **Kosten:** Deepgram rechnet die gestreamte Tondauer ab. Höchstens `DICTATION_VOICE_MAX_SECONDS` pro Aufnahme (Vorgabe 5 Minuten) und `DICTATION_VOICE_DAILY_MINUTES` pro Tag für die ganze Installation (Vorgabe 60 Minuten) sind die obere Grenze. Jede Token-Ausgabe reserviert die erlaubte Dauer; meldet das Gerät nach dem Ende nicht (Absturz, kein Netz), bleibt die Reservierung stehen. Das Kontingent ist dann früher voll, nie zu spät.
-- **Datenschutz:** Jede Verbindung setzt `mip_opt_out=true` (kein Training). Kein Ton und kein Text werden gespeichert, keine Transkripte im Server-Log. Die Namen der Läden und Tags gehen als Stichwörter mit und stehen damit in den Nutzungsprotokollen bei Deepgram.
+- **Datenschutz:** Jede Verbindung setzt `mip_opt_out=true` (kein Training). Kein Ton wird gespeichert, keine Transkripte im Server-Log. Der fertige Text wird wie jedes Diktat behandelt (nächster Abschnitt). Die Namen der Läden und Tags gehen als Stichwörter mit und stehen damit in den Nutzungsprotokollen bei Deepgram.
 
 #### Auf dem Telefon testen
 
@@ -174,6 +174,16 @@ Das Mikrofon geht nur in einem sicheren Kontext (HTTPS oder `localhost`). Am Com
 Während der Aufnahme nicht sperren und nicht die App wechseln: Das beendet die Aufnahme (mit Meldung, der Text bleibt).
 
 **Tests** erreichen Deepgram nie: Die vitest-Konfigurationen erzwingen `DEEPGRAM_API_KEY=''`, und der Token-Client hat dieselbe Falle wie das Diktat (`backend/src/dictation/voice/deepgram-network-guard.spec.ts`).
+
+### Aufbewahrte Diktate
+
+Damit sich die Erkennung verbessern lässt, speichert der Server jedes übernommene oder verworfene Diktat in der Tabelle `dictation_samples`: ganzer Text, Vorschlag der KI, was daraus wurde, Zeitpunkt. Standardmässig **ein**, je Person abschaltbar (Einstellungen → Diktat), auch für bestehende Personen ab dem Ausrollen.
+
+- **Frist:** 90 Tage (wählbar 30/90/365). Der stündliche Auftrag `dictation.cleanup` löscht Abgelaufenes; «Behalten» und Messfälle sind ausgenommen. Eine kürzere Frist gilt auch für schon Aufbewahrtes. Mit `JOBS_ENABLED=false` läuft nichts ab.
+- **Sicht:** In der App sieht jede Person nur ihre eigenen, auch Verwalter nur ihre. Wer Zugriff auf die Datenbank hat, kann sie lesen.
+- **Sicherungen:** Ein `pg_dump` (Abschnitt 8) enthält die Diktate, bis die Sicherung selbst gelöscht ist, auch wenn sie in der App schon weg sind.
+- **Protokoll:** nie Inhalt. Auch bei gescheiterten Abfragen auf die Diktat-Tabellen lässt der Datenbank-Logger die Parameter weg.
+- **Messfälle holen:** In der Ansicht «Als Messfall markieren», dann «Messfälle herunterladen», und die Datei als `backend/scripts/dictation-eval/dataset.local.json` ablegen (gitignoriert). Hat der Entwicklungsrechner Zugriff auf die Datenbank, geht auch `pnpm --filter @planner/backend run eval:dictation:export`. Es sind echte Diktate: nie einchecken; in `dataset.json` nur von Hand und anonymisiert.
 
 ### Ortssuche (OpenStreetMap)
 

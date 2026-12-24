@@ -20,6 +20,9 @@ import { DictationRun } from './dictation-run.entity'
 import { DictationRunsService } from './dictation-runs.service'
 import { DictationTargetsService } from './dictation-targets.service'
 import { DictationController } from './dictation.controller'
+import { DictationSample } from './samples/dictation-sample.entity'
+import { DictationSamplesController } from './samples/dictation-samples.controller'
+import { DictationSamplesService } from './samples/dictation-samples.service'
 
 /**
  * Diktat-Erfassung, Stufe 1 (`docs/spec-diktat.md`, 4.1).
@@ -31,14 +34,20 @@ import { DictationController } from './dictation.controller'
  */
 @Module({
   imports: [
-    TypeOrmModule.forFeature([DictationRun, DictationResult, DictationEntry, DictationChange]),
+    TypeOrmModule.forFeature([
+      DictationRun,
+      DictationResult,
+      DictationEntry,
+      DictationChange,
+      DictationSample,
+    ]),
     TasksModule,
     EventsModule,
     ProcurementModule,
     CalendarModule,
     TrashModule,
   ],
-  controllers: [DictationController],
+  controllers: [DictationController, DictationSamplesController],
   providers: [
     { provide: DICTATION_CLOCK, useValue: systemDictationClock },
     {
@@ -53,7 +62,8 @@ import { DictationController } from './dictation.controller'
     DictationChangeService,
     DictationParseService,
     DictationCommitService,
+    DictationSamplesService,
   ],
-  exports: [DictationResultsService],
+  exports: [DictationResultsService, DictationSamplesService],
 })
 export class DictationModule {}

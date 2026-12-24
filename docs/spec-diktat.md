@@ -1,5 +1,12 @@
 # Spezifikation: Diktat-Erfassung, Stufe 1
 
+> **Hinweis (24.12.2026, `docs/entwurf-mehrteilige-aufgaben.md`, Abschnitte 9 und 15):** Der Grundsatz «nie Diktattext auf
+> dem Server» gilt nicht mehr. Ist ein Diktat übernommen oder verworfen, bewahrt der Server Text,
+> Vorschlag der KI und Korrekturen in `dictation_samples` auf, **standardmässig ein**, je Person
+> abschaltbar, 90 Tage (30/90/365), nur für die Person selbst sichtbar. `dictation_runs`,
+> `dictation_results`, `dictation_entries` und `dictation_changes` bleiben ohne Diktattext, ebenso
+> das Protokoll.
+
 > **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, V2):** `POST
 /capture/dictation/parse` nimmt optional `target: { entityType, id }` («Antwort sagen» im Durchgang
 > Vervollständigen). Dann sucht der Server keinen Kandidaten: Der Kontext an die KI bekommt eine
@@ -179,7 +186,8 @@ CREATE TABLE dictation_runs (
 CREATE INDEX ix_dictation_runs_created_at ON dictation_runs (created_at);
 ```
 
-**Kein Diktattext, keine Entwürfe.** `error_code` ist der `DICTATION_*`-Code, den der Lauf dem Gerät
+**Kein Diktattext, keine Entwürfe** (aufbewahrte Diktate liegen getrennt in `dictation_samples`; seit
+24.12.2026 trägt die Tabelle dazu `prompt_hash`, `schema_hash` und `sampled_at`). `error_code` ist der `DICTATION_*`-Code, den der Lauf dem Gerät
 gemeldet hat (nötig, um eine Wiederholung mit derselben `parseId` gleich zu beantworten, 4.6).
 `model` hält fest, mit welchem Modell der Lauf gerechnet wurde (spätere Monatssumme). Beides steht
 nicht im Entwurf (**Entscheid**, 9).
@@ -2126,7 +2134,7 @@ Dateien `backend/test/dictation.api-spec.ts` (parse, status, Aufräumen, Limit),
   409 `DICTATION_BUSY`; Wiederholung nach `TIMEOUT` mit derselben `parseId` → wieder 504 ohne
   Aufruf; Aufräumauftrag (`purgeExpired` direkt) löscht abgelaufene Zeilen, `dictation_runs`
   bleibt; fremder Mandant liest kein Ergebnis (410); der Diktattext (länger als 60 Zeichen, mit
-  eindeutiger Wendung) steht in keiner Tabelle (`row_to_json(t)::text` aller drei Tabellen), kein
+  eindeutiger Wendung) steht in keiner Tabelle (`row_to_json(t)::text` dieser drei Tabellen), kein
   gespeichertes `fragment` ist länger als 60 Zeichen; Limitzählung (`NOT_SENT` und `ERROR` zählen
   nicht, `PENDING` und `TIMEOUT` zählen; bei 50 Zeilen → 429 ohne neue Zeile; Vorgabe 50);
   `DICTATION_DAILY_LIMIT` mit kleinem Limit über `DICTATION_DAILY_LIMIT=2` in einer eigenen
@@ -2324,7 +2332,7 @@ entschiedenen Punkt neu.
 28. **Neuer Laden im Entwurfsdialog** als Wert `new:<Name>` in `ShopSelect` (Prop `draftMode`).
 29. **Gerätespeicher pro Mandant:** Der Datensatz trägt `workspaceId`; in einem anderen Mandanten
     wird er weder gezeigt noch gelöscht. Abmelden löscht ihn nicht.
-30. **Verwerfen** setzt `discardedAt`; nach 10 s (auch über ein Neuladen hinweg) wird gelöscht.
+30. **Verwerfen** setzt `discardedAt`; nach 10 s (auch über ein Neuladen hinweg) wird auf dem Gerät gelöscht (aufbewahrt wird das Diktat davon getrennt auf dem Server, siehe Hinweis am Anfang).
 31. **Tastatur sofort:** Das Blatt der Schnellerfassung bleibt gerendert (ausserhalb des Bildschirms,
     `inert`), der Fokus wird im Tipp-Ereignis synchron gesetzt (auf dem iPhone zu prüfen).
 32. **Duplikat-Kandidaten für Termine** über `CalendarService.eventsBetween` (inklusive

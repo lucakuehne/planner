@@ -16,6 +16,11 @@ import type {
   DictationUndoResponse,
   DictationParseRequest,
   DictationParseResponse,
+  DictationSampleDetail,
+  DictationSampleExport,
+  DictationSampleList,
+  DictationSampleRequest,
+  DictationSampleUpdate,
   DictationStatusDto,
   DictationVoiceStatusDto,
   DictationVoiceTokenDto,
@@ -1251,6 +1256,79 @@ export function useCommitDictation() {
     // Auch neue Läden: invalidateEverything entwertet Besorgen mit.
     onSuccess: () => invalidateEverything(queryClient),
   })
+}
+
+// ── Aufbewahrte Diktate ──────────────────────────────────────────────────────
+
+/** Ein abgeschlossenes Diktat melden; ob es gespeichert wird, entscheidet der Server. */
+export async function sendDictationSample(body: DictationSampleRequest): Promise<void> {
+  const result = await api.POST('/api/v1/capture/dictation/samples', { body: body as never })
+  if (!result.response.ok) throw toApiError(result.response.status, result.error)
+}
+
+/** Die eigenen aufbewahrten Diktate, seitenweise («Mehr anzeigen»). */
+export function useDictationSampleList() {
+  return useInfiniteQuery({
+    queryKey: qk.dictation.samples(),
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }): Promise<DictationSampleList> =>
+      unwrap(
+        await api.GET('/api/v1/capture/dictation/samples', {
+          params: { query: { offset: pageParam } },
+        }),
+      ),
+    getNextPageParam: (last, pages) => {
+      const loaded = pages.reduce((sum, page) => sum + page.items.length, 0)
+      return last.items.length > 0 && loaded < last.total ? loaded : undefined
+    },
+  })
+}
+
+export function useDictationSample(id: string) {
+  return useQuery({
+    queryKey: qk.dictation.sample(id),
+    queryFn: async (): Promise<DictationSampleDetail> =>
+      unwrap(await api.GET('/api/v1/capture/dictation/samples/{id}', { params: { path: { id } } })),
+  })
+}
+
+export function useUpdateDictationSample() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, body }: { id: string; body: DictationSampleUpdate }) =>
+      unwrap(
+        await api.PATCH('/api/v1/capture/dictation/samples/{id}', {
+          params: { path: { id } },
+          body,
+        }),
+      ),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.dictation.samples() }),
+  })
+}
+
+/** Endgültig löschen: eines, oder mit `null` alle eigenen. */
+export function useDeleteDictationSamples() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string | null): Promise<void> => {
+      const result =
+        id === null
+          ? await api.DELETE('/api/v1/capture/dictation/samples')
+          : await api.DELETE('/api/v1/capture/dictation/samples/{id}', {
+              params: { path: { id } },
+            })
+      if (!result.response.ok) throw toApiError(result.response.status, result.error)
+    },
+    onSuccess: (_result, id) => {
+      if (id !== null) queryClient.removeQueries({ queryKey: qk.dictation.sample(id) })
+      return queryClient.invalidateQueries({ queryKey: qk.dictation.samples(), exact: true })
+    },
+  })
+}
+
+/** Die markierten Diktate im Format der Messreihe (`dataset.local.json`). */
+export async function fetchDictationSampleExport(): Promise<DictationSampleExport> {
+  return unwrap(await api.GET('/api/v1/capture/dictation/samples/export')) as DictationSampleExport
 }
 
 // ── Besorgen ─────────────────────────────────────────────────────────────────

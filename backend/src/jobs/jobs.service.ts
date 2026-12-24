@@ -15,6 +15,7 @@ import { NotificationsService } from '../notifications/notifications.service'
 import { ReminderScanner } from '../notifications/reminder-scanner.service'
 import { CONFIG, type AppConfig } from '../config/env'
 import { DictationResultsService } from '../dictation/dictation-results.service'
+import { DictationSamplesService } from '../dictation/samples/dictation-samples.service'
 
 /** Die Warteschlangen. pg-boss 11 verlangt, dass es sie gibt, bevor etwas hineingeht. */
 export const QUEUES = {
@@ -59,6 +60,7 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     private readonly briefing: BriefingService,
     private readonly notifications: NotificationsService,
     private readonly dictationResults: DictationResultsService,
+    private readonly dictationSamples: DictationSamplesService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -140,10 +142,13 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     await boss.schedule(QUEUES.briefing, '* * * * *')
 
     // Diktat: abgelaufene Ergebnisse (älter als 24 Stunden) stündlich zur
-    // Minute 7 löschen. Protokoll und Idempotenz-Zeilen bleiben.
+    // Minute 7 löschen, dazu aufbewahrte Diktate nach der Frist der Person.
+    // Protokoll und Idempotenz-Zeilen bleiben.
     await boss.work(QUEUES.dictationCleanup, { batchSize: 1 }, async () => {
       const purged = await this.dictationResults.purgeExpired()
       if (purged > 0) this.logger.log(`${purged} abgelaufene Diktat-Ergebnisse gelöscht.`)
+      const samples = await this.dictationSamples.purgeExpired()
+      if (samples > 0) this.logger.log(`${samples} aufbewahrte Diktate nach Ablauf gelöscht.`)
     })
     await boss.schedule(QUEUES.dictationCleanup, '7 * * * *')
 

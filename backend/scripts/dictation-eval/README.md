@@ -59,6 +59,17 @@ Seit 14.12.2026 kann das Diktat Bestehendes ändern (`docs/spec-diktat-aendern.m
 
 Seit 15.12.2026 kennt das Diktat Orte (Paket D1, `docs/entwurf-orte-reihenfolge-nachfragen.md`, 10.2). Die Fälle d45 bis d52 (Schwerpunkt `orte`) prüfen: Aufgabe an zwei Orten (`places` mit zwei Orten, `location` leer), Termin an einem bekannten Ort (`location` genau wie in der Liste, `places` leer), Termin an einem freien Ort («bei Anna»), Besorgungen bei einem bekannten und einem neuen Online-Ort, einen Ort einer Aufgabe hinzufügen und einen entfernen, «bestellen» bei einem neuen Ort vor Ort ohne «(online)» (d51) und eine Aufgabe bei einer Person ohne Ort (d52). Der Bewerter zählt ein «(online)» an einem neuen Ort, das die Erwartung nicht verlangt, als Fehler. Gemessen ist das noch nicht; ein Live-Lauf braucht ein Ja des Nutzers.
 
+## Eigene Fälle (`dataset.local.json`)
+
+Läufer und Bewerter lesen neben `dataset.json` auch `dataset.local.json`, falls es sie gibt. Darin stehen **echte** Diktate, die in der App unter Einstellungen → Diktat → «Aufbewahrte Diktate» als Messfall markiert wurden. Die Datei ist gitignoriert und gehört nie ins Repo; ins eingecheckte `dataset.json` kommt etwas daraus nur von Hand und anonymisiert (Namen, Adressen, Orte ersetzen).
+
+- **Holen:** in der App «Messfälle herunterladen» und die Datei hierher legen, oder mit Zugriff auf die Datenbank `pnpm --filter @planner/backend run eval:dictation:export` (`-- --email=…`, wenn mehrere Personen Messfälle haben).
+- **Form:** `{ version, exportedAt, cases }`; jeder Fall wie oben, dazu `context` mit seiner eigenen Bezugszeit, den Orten und Tags (Stand beim Export). Kennungen beginnen mit `local-`.
+- **Erwartung:** Unverändert Übernommenes erwartet die Angaben der KI, Korrigiertes den korrigierten Wert mit beliebiger `basis`, von Hand Entferntes steht in `mustNotHave`. Verworfene Karten fallen weg; als Duplikat weggelassene dürfen vorkommen (`countExact: false`). Vor einem Messlauf von Hand prüfen: Wer etwas verwirft, weil er es nicht braucht, macht aus einer richtigen Erkennung sonst einen Fehler.
+- **Ergänztes:** Felder, die die KI leer liess und die Person ausfüllte, werden erwartet und zusätzlich in `checkByHand` genannt (der Trockenlauf listet sie auf). Kommt die Angabe im Text nicht vor, das Feld aus `expected` streichen. Ausnahme ist das Ende eines Termins ohne gesagte Zeit oder Dauer: Es wird nie erwartet. Hat die KI ein gesagtes Ende übersehen, von Hand eintragen.
+- «Antwort sagen» (Vervollständigen) taugt nicht als Messfall: Dort kennt die KI den Eintrag schon.
+- Ein Live-Lauf nimmt die eigenen Fälle mit (Kosten); mit `--only=` lässt sich auswählen. Auch `results/` enthält dann echte Texte und bleibt gitignoriert.
+
 ## Anleitung und Datensatz getrennt halten
 
 Die Beispiele in der Anleitung (`DICTATION_SYSTEM_PROMPT`) zeigen dieselben Regeln mit anderen, ebenfalls erfundenen Sätzen. Der Trockenlauf meldet jede Wortfolge von vier und mehr Wörtern, die aus einem Diktat des Datensatzes wörtlich in der Anleitung steht. Der Bewerter weist die Fälle mit Schwerpunkt `beispiel` (d01 bis d18, die Beispiele aus dem Entwurf) getrennt von den übrigen aus.

@@ -1,34 +1,34 @@
-import { VueQueryPlugin, type VueQueryPluginOptions } from '@tanstack/vue-query'
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 import App from './App.vue'
 import { setSessionLostHandler } from './api/client'
 import './assets/main.css'
 import { registerAppUpdate } from './composables/useAppUpdate'
+import { clearCacheOnPersonChange } from './lib/person-cache'
 import { router } from './router'
 import { useSessionStore } from './stores/session'
 
-const queryOptions: VueQueryPluginOptions = {
-  queryClientConfig: {
-    defaultOptions: {
-      queries: {
-        // Zwischen Desktop und Handy synchronisiert spaeter SSE. Das
-        // Nachladen beim Zurueckkehren zum Tab bleibt als Sicherheitsnetz,
-        // falls die Verbindung zwischenzeitlich abgerissen war.
-        refetchOnWindowFocus: true,
-        staleTime: 30_000,
-        retry: (failureCount, error) =>
-          failureCount < 2 && !(error instanceof Error && error.name === 'ApiError'),
-      },
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      // Zwischen Desktop und Handy synchronisiert spaeter SSE. Das
+      // Nachladen beim Zurueckkehren zum Tab bleibt als Sicherheitsnetz,
+      // falls die Verbindung zwischenzeitlich abgerissen war.
+      refetchOnWindowFocus: true,
+      staleTime: 30_000,
+      retry: (failureCount, error) =>
+        failureCount < 2 && !(error instanceof Error && error.name === 'ApiError'),
     },
   },
-}
+})
 
 const app = createApp(App)
 const pinia = createPinia()
 
 app.use(pinia)
-app.use(VueQueryPlugin, queryOptions)
+app.use(VueQueryPlugin, { queryClient })
+clearCacheOnPersonChange(useSessionStore(pinia), queryClient)
 
 // Der API-Client kennt den Store nicht; er meldet nur, dass die Sitzung
 // endgueltig verloren ist.

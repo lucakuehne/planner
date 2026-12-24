@@ -16,6 +16,13 @@ export const userSettingsSchema = z.object({
   briefingHour: z.number().int().min(0).max(23),
   showCompleted: z.boolean(),
   calendarSnapMinutes: z.union([z.literal(5), z.literal(10), z.literal(15), z.literal(30)]),
+  /**
+   * Diktate zum Verbessern aufbewahren (`contracts/dictation-samples.ts`):
+   * **standardmässig ein** (Entscheid vom 24.12.2026), je Person abschaltbar.
+   */
+  dictationSamplesEnabled: z.boolean(),
+  /** Aufbewahrung in Tagen; «Behalten» nimmt einzelne Diktate aus. */
+  dictationSampleDays: z.union([z.literal(30), z.literal(90), z.literal(365)]),
 })
 export type UserSettingsDto = z.infer<typeof userSettingsSchema>
 

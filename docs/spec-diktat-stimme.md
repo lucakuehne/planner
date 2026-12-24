@@ -625,7 +625,7 @@ gilt nur für Navigationen; ein Blick in `vite.config.ts` genügt).
 Der Absatz unter «Diktat» bekommt nach dem ersten Satz (nur wenn `voice.enabled`):
 
 > Mit dem Mikrofon-Knopf im Diktat-Feld erkennt Deepgram deine Sprache live. Ton und Text gehen
-> direkt von deinem Gerät zu Deepgram, werden nicht gespeichert und nicht zum Training benutzt;
+> direkt von deinem Gerät zu Deepgram, werden dort nicht gespeichert und nicht zum Training benutzt;
 > die Namen deiner Läden und Tags gehen als Stichwörter mit. Eine Aufnahme dauert höchstens
 > 5 Minuten, zusammen höchstens 60 Minuten am Tag. Die Diktierfunktion deines Geräts geht
 > weiterhin.

@@ -10,6 +10,11 @@ import type { DictationModelOutput } from '../../src/dictation/dictation-model-s
 
 export const EVAL_DIR = __dirname
 export const DATASET_PATH = join(EVAL_DIR, 'dataset.json')
+/**
+ * Eigene, echte Diktate (Export aus der App oder `export-samples.ts`):
+ * gitignoriert, nie einchecken.
+ */
+export const LOCAL_DATASET_PATH = join(EVAL_DIR, 'dataset.local.json')
 export const RESULTS_DIR = join(EVAL_DIR, 'results')
 
 export const EVAL_MODEL = 'claude-sonnet-5-5'
@@ -54,6 +59,10 @@ export interface EvalCase {
   title: string
   text: string
   focus: string[]
+  /** Nur eigene Fälle: Bezugszeit, Orte und Tags statt des festen Kontexts. */
+  context?: EvalContext
+  /** Nur eigene Fälle: von der Person ergänzte Felder; war es gesagt? Sonst aus `expected` streichen. */
+  checkByHand?: string[]
   expected: {
     countExact: boolean
     entries: ExpectedEntry[]
@@ -70,8 +79,23 @@ export interface EvalDataset {
   cases: EvalCase[]
 }
 
-export function loadDataset(): EvalDataset {
-  return JSON.parse(readFileSync(DATASET_PATH, 'utf8')) as EvalDataset
+/** `dataset.json` und, falls vorhanden, die eigenen Fälle aus `dataset.local.json`. */
+export function loadDataset(localPath: string = LOCAL_DATASET_PATH): EvalDataset {
+  const dataset = JSON.parse(readFileSync(DATASET_PATH, 'utf8')) as EvalDataset
+  if (!existsSync(localPath)) return dataset
+  const local = JSON.parse(readFileSync(localPath, 'utf8')) as { cases?: EvalCase[] }
+  if (!Array.isArray(local.cases)) throw new Error('dataset.local.json: `cases` fehlt.')
+  const ids = new Set(dataset.cases.map((c) => c.id))
+  for (const { id } of local.cases) {
+    if (ids.has(id)) throw new Error(`dataset.local.json: Fall ${id} gibt es schon.`)
+    ids.add(id)
+  }
+  return { ...dataset, cases: [...dataset.cases, ...local.cases] }
+}
+
+/** Der Kontext eines Falls: der eigene, sonst der feste der Messreihe. */
+export function contextOf(dataset: EvalDataset, evalCase: EvalCase): EvalContext {
+  return evalCase.context ?? dataset.context
 }
 
 /** Nutzung, wie sie die API meldet (Felder können fehlen oder null sein). */

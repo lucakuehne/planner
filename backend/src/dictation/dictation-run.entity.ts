@@ -33,7 +33,8 @@ export type DictationRunOutcome = (typeof DICTATION_RUN_OUTCOMES)[number]
 /**
  * Ein Aufruf von Claude pro `parseId`: Protokoll, Tageslimit, Kosten.
  *
- * Kein Diktattext, keine Entwürfe. Geschrieben wird mit rohem SQL im
+ * Kein Diktattext, keine Entwürfe; aufbewahrte Diktate stehen getrennt davon
+ * in `dictation_samples`. Geschrieben wird mit rohem SQL im
  * Diktat-Dienst; die Entität beschreibt das Schema für `schema:log`.
  */
 @Entity('dictation_runs')
@@ -96,6 +97,17 @@ export class DictationRun {
   /** Request-ID von Anthropic, für Rückfragen dort. */
   @Column({ type: 'text', nullable: true })
   requestId: string | null
+
+  /** Prüfsummen von Anleitung und Schema dieses Aufrufs (`samples/dictation-fingerprint.ts`). */
+  @Column({ type: 'text', nullable: true })
+  promptHash: string | null
+
+  @Column({ type: 'text', nullable: true })
+  schemaHash: string | null
+
+  /** Wann daraus eine Probe entstand (`dictation_samples`); eine zweite gibt es nie. */
+  @Column({ type: 'timestamptz', nullable: true })
+  sampledAt: Date | null
 
   @ManyToOne(() => Workspace, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'workspace_id' })

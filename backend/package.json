@@ -17,6 +17,7 @@
     "openapi:emit": "ts-node -r tsconfig-paths/register src/openapi/emit.ts",
     "eval:dictation": "ts-node -P scripts/dictation-eval/tsconfig.json -r tsconfig-paths/register scripts/dictation-eval/run.ts",
     "eval:dictation:score": "ts-node -P scripts/dictation-eval/tsconfig.json -r tsconfig-paths/register scripts/dictation-eval/score.ts",
+    "eval:dictation:export": "ts-node -P scripts/dictation-eval/tsconfig.json -r tsconfig-paths/register scripts/dictation-eval/export-samples.ts",
     "vapid:generate": "ts-node src/scripts/generate-vapid.ts"
   },
   "dependencies": {

@@ -8,6 +8,7 @@ import {
   PrimaryColumn,
   UpdateDateColumn,
 } from 'typeorm'
+import { type DictationSampleDays } from '@planner/shared'
 import { User } from './user.entity'
 
 /** Persoenliche Einstellungen. 1:1 zum Benutzer, deshalb user_id als PK. */
@@ -15,6 +16,7 @@ import { User } from './user.entity'
 @Check('ck_user_settings_start_view', `start_view IN ('today', 'list', 'calendar')`)
 @Check('ck_user_settings_briefing_hour', `briefing_hour BETWEEN 0 AND 23`)
 @Check('ck_user_settings_snap', `calendar_snap_minutes IN (5, 10, 15, 30)`)
+@Check('ck_user_settings_dictation_sample_days', `dictation_sample_days IN (30, 90, 365)`)
 export class UserSettings {
   @PrimaryColumn({ type: 'uuid' })
   userId: string
@@ -36,6 +38,13 @@ export class UserSettings {
 
   @Column({ type: 'integer', default: 15 })
   calendarSnapMinutes: number
+
+  /** Diktate zum Verbessern aufbewahren: standardmässig ein (Entscheid vom 24.12.2026). */
+  @Column({ type: 'boolean', default: true })
+  dictationSamplesEnabled: boolean
+
+  @Column({ type: 'integer', default: 90 })
+  dictationSampleDays: DictationSampleDays
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date

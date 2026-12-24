@@ -1,7 +1,7 @@
 import 'reflect-metadata'
 import { types as pgTypes } from 'pg'
 import { loadDotEnv } from '../config/load-dotenv'
-import { DataSource, type DataSourceOptions } from 'typeorm'
+import { DataSource, type DataSourceOptions, type LoggerOptions } from 'typeorm'
 import { loadConfig } from '../config/env'
 import { SnakeNamingStrategy } from './snake-naming.strategy'
 
@@ -31,6 +31,7 @@ import { DictationEntry } from '../dictation/dictation-entry.entity'
 import { DictationChange } from '../dictation/dictation-change.entity'
 import { DictationResult } from '../dictation/dictation-result.entity'
 import { DictationRun } from '../dictation/dictation-run.entity'
+import { DictationSample } from '../dictation/samples/dictation-sample.entity'
 import { DictationVoiceSession } from '../dictation/voice/dictation-voice-session.entity'
 import { Event } from '../events/event.entity'
 import { StatusSet } from '../status-sets/status-set.entity'
@@ -44,6 +45,7 @@ import { UserSettings } from '../users/user-settings.entity'
 import { User } from '../users/user.entity'
 import { WorkspaceMember } from '../users/workspace-member.entity'
 import { Workspace } from '../workspaces/workspace.entity'
+import { QuietDictationLogger } from './quiet-dictation-logger'
 
 /**
  * Alle Entitaeten explizit aufgelistet statt per Glob.
@@ -108,11 +110,15 @@ export const ENTITIES = [
   DictationEntry,
   DictationChange,
   DictationVoiceSession,
+  DictationSample,
 ]
 
 export function buildDataSourceOptions(env: NodeJS.ProcessEnv = process.env): DataSourceOptions {
   loadDotEnv()
   const config = loadConfig(env)
+  const logging: LoggerOptions = config.isProduction
+    ? ['error', 'warn', 'migration']
+    : ['error', 'warn']
 
   return {
     type: 'postgres',
@@ -124,7 +130,9 @@ export function buildDataSourceOptions(env: NodeJS.ProcessEnv = process.env): Da
     // ueber Migrationen, auch in der Entwicklung.
     synchronize: false,
     migrationsRun: false,
-    logging: config.isProduction ? ['error', 'warn', 'migration'] : ['error', 'warn'],
+    logging,
+    // Wie der Standard, aber nie Diktattext im Protokoll.
+    logger: new QuietDictationLogger(logging),
     // Zeitstempel kommen als UTC zurueck; die Umrechnung macht die UI-Grenze.
     //
     // Pool mit Obergrenze und Wartezeit: ohne `connectionTimeoutMillis`

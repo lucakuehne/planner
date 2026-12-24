@@ -23,6 +23,7 @@ import {
 } from '@/api/queries'
 import CapacityEditor from '@/components/CapacityEditor.vue'
 import FormField from '@/components/FormField.vue'
+import DictationSamplesSettings from '@/components/dictation/DictationSamplesSettings.vue'
 import BriefingSettings from '@/components/notifications/BriefingSettings.vue'
 import PlacesEditor from '@/components/procurement/PlacesEditor.vue'
 import TemplateSettings from '@/components/template/TemplateSettings.vue'
@@ -124,7 +125,7 @@ const voiceText = computed(() => {
   const perDay = Math.round(status.dailySeconds / 60)
   return (
     'Mit dem Mikrofon-Knopf im Diktat-Feld erkennt Deepgram deine Sprache live. Ton und Text ' +
-    'gehen direkt von deinem Gerät zu Deepgram, werden nicht gespeichert und nicht zum Training ' +
+    'gehen direkt von deinem Gerät zu Deepgram, werden dort nicht gespeichert und nicht zum Training ' +
     'benutzt; die Namen deiner Orte und Tags gehen als Stichwörter mit. Eine Aufnahme dauert ' +
     `höchstens ${perRecording}, zusammen höchstens ${perDay} Minuten am Tag. Die ` +
     'Diktierfunktion deines Geräts geht weiterhin.'
@@ -437,7 +438,7 @@ async function submitStatuses(): Promise<void> {
         <h2 class="text-lg font-medium">Diktat</h2>
         <p class="text-sm text-muted-foreground">
           Alles in einem Zug diktieren: bei schmalem Bildschirm (Telefon hochkant) über den runden
-          Knopf (Reiter «Diktat»), sonst über «Diktat» in der Seitenleiste.
+          Knopf (Reiter «Diktat»), sonst über «+ Neu».
           <template v-if="voiceText">{{ voiceText }}</template>
           Claude teilt den Text in Aufgaben, Termine, Besorgungen und Sendungen auf, und du prüfst,
           bevor etwas angelegt wird. Ohne Empfang merkt sich die App den Text und teilt ihn auf,
@@ -459,6 +460,9 @@ async function submitStatuses(): Promise<void> {
           dein Gerät bzw. dessen Hersteller (Apple, Google, Microsoft), nicht der Planner. Die
           Windows-Spracheingabe nutzt dafür Online-Dienste von Microsoft.
         </p>
+      </Card>
+      <Card class="p-3">
+        <DictationSamplesSettings />
       </Card>
     </section>
 

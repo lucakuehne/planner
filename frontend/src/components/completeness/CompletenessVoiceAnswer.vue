@@ -29,6 +29,7 @@ import {
 import { qk } from '@/api/queryKeys'
 import DictationVoiceButton from '@/components/dictation/DictationVoiceButton.vue'
 import Button from '@/components/ui/Button.vue'
+import { useDictationSamples } from '@/composables/useDictationSamples'
 import { useDictationVoice, voiceSupported } from '@/composables/useDictationVoice'
 import { useKeepAboveKeyboard } from '@/composables/useKeepAboveKeyboard'
 import {
@@ -40,6 +41,7 @@ import {
   voiceAnswerPlaceholder,
 } from '@/lib/completeness'
 import { newUuid } from '@/lib/dictation-drafts'
+import { answerSample } from '@/lib/dictation-samples'
 import { remainingVoiceSeconds, voiceButtonState, voiceMaxSecondsOf } from '@/lib/dictation-voice'
 
 /**
@@ -72,6 +74,7 @@ const status = useDictationStatus()
 const shops = useShops()
 const parse = useParseDictation()
 const commit = useCommitDictation()
+const samples = useDictationSamples()
 /** Ohne Netz gar nicht erst senden (wie beim Diktat). */
 const isOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false
 
@@ -85,6 +88,8 @@ const sending = ref(false)
 const error = ref('')
 const notice = ref('')
 const result = shallowRef<DictationParseResponse | null>(null)
+/** Der Text, zu dem `result` gehört. */
+let answered = ''
 /** Dieselbe `parseId` für denselben Text holt ein schon gerechnetes Ergebnis ab (Netzfehler). */
 let pending: { parseId: string; text: string } | null = null
 const textEl = ref<HTMLTextAreaElement | null>(null)
@@ -168,8 +173,19 @@ function reset(): void {
   error.value = ''
 }
 
+/**
+ * Das Diktat zum Verbessern aufbewahren, wie in der Prüfliste: bei «Übernehmen»
+ * und bei «Verwerfen», im Hintergrund.
+ */
+function keepAnswer(adopted: boolean, dictationId = newUuid()): void {
+  if (!result.value) return
+  const sample = answerSample({ dictationId, text: answered, response: result.value, adopted })
+  if (sample) samples.keep([sample])
+}
+
 /** Verwerfen: der Vorschlag fällt weg, der Text bleibt zum Nachbessern. */
 function discard(): void {
+  keepAnswer(false)
   reset()
   void nextTick(() => textEl.value?.focus())
 }
@@ -206,6 +222,7 @@ async function send(): Promise<void> {
       },
     })
     pending = null
+    answered = said
     result.value = response
     // Der Vorschlag (oder «nichts dabei») bekommt den Fokus; «Senden» ist gesperrt.
     void nextTick(() => cardEl.value?.focus())
@@ -227,9 +244,10 @@ async function adopt(): Promise<void> {
   if (!current || !done || red.value || sending.value || !result.value) return
   sending.value = true
   error.value = ''
+  const dictationId = newUuid()
   try {
     const response = await commit.mutateAsync({
-      dictationId: newUuid(),
+      dictationId,
       entries: [
         { entryId: current.entryId, dictatedAt: result.value.dictatedAt, draft: current.draft },
       ],
@@ -239,6 +257,7 @@ async function adopt(): Promise<void> {
       error.value = outcome?.error?.message ?? 'Das hat nicht geklappt.'
       return
     }
+    keepAnswer(true, dictationId)
     const fields = answeredFields(props.entry, done)
     text.value = ''
     result.value = null

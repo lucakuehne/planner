@@ -12,6 +12,7 @@ import { AccessScopeService } from '../common/access-scope.service'
 import { CONFIG, type AppConfig } from '../config/env'
 import { DICTATION_CLOCK, type DictationClock } from './dictation-clock'
 import { type ModelCallInfo } from './dictation-model-errors'
+import { DICTATION_PROMPT_HASH, DICTATION_SCHEMA_HASH } from './samples/dictation-fingerprint'
 import { DICTATION_RUN_OUTCOMES, type DictationRunOutcome } from './dictation-run.entity'
 
 /**
@@ -134,11 +135,18 @@ export class DictationRunsService {
     row: { parseId: string; workspaceId: string; userId: string; model: string },
   ): Promise<boolean> {
     const rows = await db.query<unknown[]>(
-      `INSERT INTO dictation_runs (parse_id, workspace_id, user_id, outcome, model)
-       VALUES ($1, $2, $3, 'PENDING', $4)
+      `INSERT INTO dictation_runs (parse_id, workspace_id, user_id, outcome, model, prompt_hash, schema_hash)
+       VALUES ($1, $2, $3, 'PENDING', $4, $5, $6)
        ON CONFLICT (parse_id) DO NOTHING
        RETURNING id`,
-      [row.parseId, row.workspaceId, row.userId, row.model],
+      [
+        row.parseId,
+        row.workspaceId,
+        row.userId,
+        row.model,
+        DICTATION_PROMPT_HASH,
+        DICTATION_SCHEMA_HASH,
+      ],
     )
     return rows.length > 0
   }

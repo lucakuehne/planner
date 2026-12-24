@@ -1217,8 +1217,10 @@ Die Texte der Marken stehen in `DICTATION_FLAG_TEXTS`, die des Servers in
 - **24 Stunden in der Datenbank** zusätzlich: im Ergebnis des Aufteilens die Kandidaten (Titel,
   Daten, Ort, Läden bestehender Einträge, höchstens 5 je Karte); in `dictation_changes` die
   vorher/nachher-Werte der geänderten Felder (nie Notiz- oder Beschreibungstext ausser dem
-  angehängten Teil). Danach gelöscht bzw. auf `NULL` gesetzt. Der Diktattext steht weiterhin
-  nirgends.
+  angehängten Teil). Danach gelöscht bzw. auf `NULL` gesetzt. Der Diktattext steht in
+  diesen Tabellen weiterhin nicht. (Nachtrag 24.12.2026: Aufbewahrte Diktate samt Änderungs- und
+  Löschkarten liegen in `dictation_samples`, abschaltbar, 90 Tage;
+  `docs/entwurf-mehrteilige-aufgaben.md`, 9.)
 - **Kosten:** +0.15 bis 0.2 US-Cent pro Diktat durch den längeren Systemtext (Schätzung, Messung
   nach Ja). Suche, Neuprüfung und Rückgängig kosten nichts und zählen nicht zum Tageslimit.
 

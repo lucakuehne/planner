@@ -46,5 +46,7 @@ function toDto(row: UserSettings): UserSettingsDto {
     briefingHour: row.briefingHour,
     showCompleted: row.showCompleted,
     calendarSnapMinutes: row.calendarSnapMinutes as UserSettingsDto['calendarSnapMinutes'],
+    dictationSamplesEnabled: row.dictationSamplesEnabled,
+    dictationSampleDays: row.dictationSampleDays,
   }
 }

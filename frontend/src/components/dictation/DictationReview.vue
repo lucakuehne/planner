@@ -20,6 +20,7 @@ import { FOCUSABLE_SELECTOR, topOpenDialog } from '@/lib/focus-trap'
 import DictationCapture from './DictationCapture.vue'
 import DictationDraftCard from './DictationDraftCard.vue'
 import DictationDuplicatePreview from './DictationDuplicatePreview.vue'
+import DictationFlagButton from './DictationFlagButton.vue'
 
 /**
  * Die Prüfliste: eine Karte pro erkanntem Eintrag, nach Diktat gruppiert.
@@ -346,7 +347,13 @@ function finishClose(): void {
           @show-duplicate="showPreview"
           @jump-to="reveal"
         />
-        <div class="flex justify-end">
+        <div class="flex flex-wrap items-start justify-end gap-x-2 gap-y-1">
+          <DictationFlagButton
+            v-if="group.section.trace?.length"
+            :flagged="group.section.flagged ?? null"
+            :disabled="committing"
+            @change="dictation.flagSection(group.section.sectionId, $event)"
+          />
           <Button
             variant="ghost"
             size="sm"

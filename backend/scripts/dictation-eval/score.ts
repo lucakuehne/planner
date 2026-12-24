@@ -4,6 +4,7 @@ import { resolveShopQuery } from '@planner/shared'
 import {
   average,
   type CaseResult,
+  contextOf,
   type EvalCase,
   type EvalDataset,
   type ExpectedEntry,
@@ -14,7 +15,8 @@ import {
 } from './eval-common'
 
 /**
- * Bewertet eine Ergebnisdatei der Messreihe gegen `dataset.json`.
+ * Bewertet eine Ergebnisdatei der Messreihe gegen `dataset.json` (und, falls
+ * vorhanden, die eigenen Fälle aus `dataset.local.json`).
  *
  * Aufruf: `score.ts [ergebnisdatei]`, ohne Angabe die neueste `results/run-*.json`.
  * Schreibt `score-<zeitstempel>.md` neben die Ergebnisdatei. Die Regeln
@@ -704,10 +706,14 @@ function scoreCase(evalCase: EvalCase, result: CaseResult | undefined, env: Scor
 
 // ── Selbsttest des Datumsrechners ───────────────────────────────────────────
 
-function selfTest(dataset: EvalDataset, env: ScoreEnv): { ok: number; failures: string[] } {
+function selfTest(
+  dataset: EvalDataset,
+  envOf: (evalCase: EvalCase) => ScoreEnv,
+): { ok: number; failures: string[] } {
   let ok = 0
   const failures: string[] = []
   for (const evalCase of dataset.cases) {
+    const env = envOf(evalCase)
     for (const entry of evalCase.expected.entries) {
       for (const [key, want] of Object.entries(entry.fields)) {
         const field = key.split('|')[0]!
@@ -782,17 +788,22 @@ function main(): void {
 
   const dataset = loadDataset()
   const conventions = dataset.conventions as { dateFields?: string[]; endFields?: string[] }
-  const env: ScoreEnv = {
-    today: dataset.context.today,
-    dateFields: new Set(conventions.dateFields ?? []),
-    endFields: new Set(conventions.endFields ?? []),
-    shopEq: makeShopMatcher(dataset.context.shops),
+  const dateFields = new Set(conventions.dateFields ?? [])
+  const endFields = new Set(conventions.endFields ?? [])
+  const envOf = (evalCase: EvalCase): ScoreEnv => {
+    const context = contextOf(dataset, evalCase)
+    return {
+      today: context.today,
+      dateFields,
+      endFields,
+      shopEq: makeShopMatcher(context.shops),
+    }
   }
 
-  const self = selfTest(dataset, env)
+  const self = selfTest(dataset, envOf)
   const byId = new Map(run.cases.map((c) => [c.id, c]))
   const ranIds = new Set(run.cases.map((c) => c.id))
-  const scores = dataset.cases.map((c) => scoreCase(c, byId.get(c.id), env))
+  const scores = dataset.cases.map((c) => scoreCase(c, byId.get(c.id), envOf(c)))
   const scored = scores.filter((s) => s.status === 'SCORED')
 
   const byType = new Map<string, Tally>()

@@ -31,3 +31,5 @@ Thumbs.db
 
 # Messreihe Diktat (Ergebnisse lokal, nie einchecken)
 backend/scripts/dictation-eval/results/
+# Eigene, echte Diktate als Messfälle: nie einchecken
+backend/scripts/dictation-eval/dataset.local.json

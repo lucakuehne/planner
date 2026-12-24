@@ -21,6 +21,7 @@ test-results
 playwright-report
 .playwright
 backend/scripts/dictation-eval/results
+backend/scripts/dictation-eval/dataset.local.json
 
 # Werkzeuge und Dokumentation
 .git
