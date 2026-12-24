@@ -2,6 +2,7 @@ import {
   ackOf,
   DICTATION_ERROR_CODES,
   EMPTY_CHANGE_VALUES,
+  taskSnapshot,
   validateChangeDraft,
   type DictationChangeDraft,
   type DictationUndoResultDto,
@@ -54,6 +55,7 @@ import {
   sendableCards,
   shouldCloseRecord,
   showUsage,
+  targetDetails,
   targetsRequestOf,
   toggleCard,
   undoNotice,
@@ -118,6 +120,7 @@ function modelEntry(overrides: Partial<DictationModelEntry> = {}): DictationMode
     targetTitle: '',
     targetPlace: '',
     removePlaces: [],
+    steps: [],
     shiftMinutes: 0,
     targetDate: date,
     targetTime: time,
@@ -138,6 +141,7 @@ function taskDraft(overrides: Partial<DictationTaskDraft> = {}): DictationTaskDr
     dueDate: '2026-12-04',
     estimatedMinutes: null,
     places: [],
+    steps: [],
     tagIds: [],
     ...overrides,
   }
@@ -1237,5 +1241,38 @@ describe('Änderungskarten in der Prüfliste', () => {
     expect(undoNotice([r('EXPIRED')]).text).toBe(
       'Zu spät: Änderungen lassen sich 24 Stunden lang zurücknehmen.',
     )
+  })
+})
+
+describe('targetDetails', () => {
+  const candidate = (entityId: string, label: string, over: object = {}) => ({
+    entityKind: 'TASK' as const,
+    entityId,
+    label,
+    score: 1,
+    before: {
+      ...taskSnapshot({
+        title: 'Ferien vorbereiten',
+        earliestStartAt: null,
+        latestEndAt: null,
+        estimatedMinutes: null,
+        statusCategory: 'OPEN',
+      }),
+      ...over,
+    },
+  })
+  it('unterscheidet gleich lautende Aufgaben, und nur diese', () => {
+    const same = 'Aufgabe Ferien vorbereiten'
+    const details = targetDetails([
+      candidate('a', same, { openSteps: ['Pass', 'Koffer', 'Katze'] }),
+      candidate('b', same, { parent: { id: 'p', title: 'Umzug' }, openSteps: ['Kartons'] }),
+      candidate('c', same),
+      candidate('d', 'Aufgabe Ferien buchen', { openSteps: ['Hotel'] }),
+    ])
+    expect(Object.fromEntries(details)).toEqual({
+      a: 'Unteraufgaben: Pass, Koffer und 1 weitere',
+      b: 'Unteraufgabe von «Umzug»',
+      c: 'ohne Orte und Unteraufgaben',
+    })
   })
 })

@@ -46,6 +46,7 @@ export const EMPTY_MODEL_ENTRY: DictationModelEntry = {
   quantity: '',
   places: [],
   removePlaces: [],
+  steps: [],
   neededBy: { ...EMPTY_MODEL_DATE },
   shipmentType: 'NONE',
   merchant: '',
@@ -93,6 +94,7 @@ export function toSampleDraft(draft: DictationDraft): DictationSampleDraft | nul
         dueDate: draft.dueDate,
         estimatedMinutes: draft.estimatedMinutes,
         places: draft.places,
+        steps: draft.steps,
       }
     case 'EVENT':
       return {
@@ -268,7 +270,13 @@ export function sampleSideOf(
     Object.fromEntries(
       Object.entries(values).map(([key, value]): [string, DictationSampleValue] => {
         if (Array.isArray(value)) {
-          return [key, value.map((ref) => shopText(ref as DictationShopRef, names))]
+          // Unteraufgaben sind schon Text, alles übrige sind Orte.
+          return [
+            key,
+            value.map((entry) =>
+              typeof entry === 'string' ? entry : shopText(entry as DictationShopRef, names),
+            ),
+          ]
         }
         if (typeof value === 'object' && value !== null) {
           return [key, shopText(value as DictationShopRef, names)]
@@ -354,12 +362,15 @@ export function sampleCardOf(
   const proposed = sampleSideOf(card.proposed, names)
   const adopted = card.adopted && sampleSideOf(card.adopted, names)
   const changes = adopted ? sampleChanges(proposed, adopted) : []
+  const separate = card.separate.map((draft) => sampleSideOf(draft, names))
+  const edited = changes.length > 0 || separate.length > 0
   return {
     entryId: card.entryId,
-    result: adopted === null ? 'DISCARDED' : changes.length > 0 ? 'EDITED' : 'KEPT',
-    duplicate: adopted === null && card.duplicate,
+    result: edited ? 'EDITED' : adopted === null ? 'DISCARDED' : 'KEPT',
+    duplicate: adopted === null && separate.length === 0 && card.duplicate,
     changes,
     proposed,
     adopted,
+    separate,
   }
 }

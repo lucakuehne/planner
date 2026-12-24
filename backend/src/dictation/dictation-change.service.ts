@@ -7,7 +7,9 @@ import {
   parseInstanceKey,
   revertRequest,
   sameTouched,
+  splitKnownSteps,
   statusOf,
+  createTaskSchema,
   updateEventSchema,
   updateProcurementItemSchema,
   updateShipmentSchema,
@@ -66,6 +68,7 @@ export const CHANGE_MESSAGES = {
   CHANGED_MEANWHILE: 'Der Eintrag wurde inzwischen geändert. Bitte die Karte prüfen.',
   OPEN_SUBTASKS: 'Die Aufgabe hat noch offene Unteraufgaben. Bitte in der Aufgabe abschliessen.',
   DELIVERY_WINDOW: 'Lieferfenster bei der Sendung entfernen.',
+  PARENT_CLOSED: 'Die übergeordnete Aufgabe ist schon erledigt oder gelöscht.',
   UNDO_DONE: 'Zurückgenommen.',
   UNDO_ALREADY: 'Schon so, nichts zurückzunehmen.',
   UNDO_CONFLICT: 'inzwischen geändert',
@@ -98,6 +101,8 @@ export interface DictationUndoData {
   occurrence?: { seriesId: string; occurrenceStart: string; overrideEntityId: string | null }
   /** Läden eines Artikels vorher, mit Preis und Link. */
   shopRows?: Array<{ shopId: string; priceRappen: number | null; url: string | null }>
+  /** Kennungen der angehängten Unteraufgaben. */
+  steps?: string[]
 }
 
 const STATUS_OF_OP: Record<DictationChangeOp, 'CHANGED' | 'DONE' | 'DELETED'> = {
@@ -121,7 +126,7 @@ export function undoDecision(
   op: DictationChangeOp,
   now: DictationTargetSnapshot | null,
   data: Pick<DictationUndoData, 'after' | 'touched'>,
-  extra: { noteStillThere?: boolean; inTrash?: boolean } = {},
+  extra: { noteStillThere?: boolean; inTrash?: boolean; stepsTouched?: boolean } = {},
 ): 'UNDO' | 'ALREADY' | 'CONFLICT' | 'GONE' {
   if (op === 'DELETE') {
     if (extra.inTrash) return 'UNDO'
@@ -137,6 +142,7 @@ export function undoDecision(
     if (now.kind !== 'SHIPMENT' || now.shipmentType !== 'READY' || now.done) return 'CONFLICT'
   }
   if (data.touched.includes('note') && extra.noteStillThere === false) return 'CONFLICT'
+  if (extra.stepsTouched) return 'CONFLICT'
   return 'UNDO'
 }
 
@@ -224,12 +230,18 @@ export class DictationChangeService {
       )
     }
     const planned = applyChange(before, op, draft.changes)
-    if (!sameTouched(now, before, planned.touched)) {
+    // Kämen die Punkte jetzt zu einer anderen Aufgabe als gezeigt, entscheidet die Person neu.
+    const otherParent = planned.steps.length > 0 && parentIdOf(now) !== parentIdOf(before)
+    if (otherParent || !sameTouched(now, before, planned.touched)) {
       throw new DictationChangeFailure(
         'CHANGED_MEANWHILE',
         CHANGE_MESSAGES.CHANGED_MEANWHILE,
         'target',
       )
+    }
+    // Inzwischen gibt es alle genannten Punkte: erfüllt, nichts zu tun.
+    if (applyChange(now, op, draft.changes).flags.some((f) => f.code === 'STEPS_EXIST')) {
+      return this.record(db, ctx, scope, entryId, prepared, loaded.rowId, true, null)
     }
     const request = changeToRequest(now, op, draft.changes)
     if (!request.ok) {
@@ -256,6 +268,12 @@ export class DictationChangeService {
     let rowId = loaded.rowId
     const outcome = await this.execute(ctx, wc, key, now, request.action, resolveShop, undo)
     if (outcome.rowId !== undefined) rowId = outcome.rowId
+    if (undo.steps?.length === 0) {
+      undo.touched = undo.touched.filter((field) => field !== 'steps')
+      if (undo.touched.length === 0) {
+        return this.record(db, ctx, scope, entryId, prepared, rowId, true, null)
+      }
+    }
     /*
      * Ein Serienvorkommen hat nach dem Ändern eine Ausweichzeile: Rückgängig
      * spricht diese Zeile an (ihre UUID), nicht mehr den Instanzschlüssel,
@@ -322,7 +340,10 @@ export class DictationChangeService {
           )
           update.descriptionMd = appendNote(rows[0]?.description_md ?? null, action.noteAppend)
         }
-        await this.tasks.updateWithin(ctx, wc, key, validated(updateTaskSchema, update))
+        if (Object.keys(update).length > 0) {
+          await this.tasks.updateWithin(ctx, wc, key, validated(updateTaskSchema, update))
+        }
+        if (action.steps) undo.steps = await this.addSteps(ctx, wc, key, action.steps)
         return {}
       }
       case 'EVENT': {
@@ -472,6 +493,98 @@ export class DictationChangeService {
         return {}
       }
     }
+  }
+
+  /**
+   * Unteraufgaben anhängen, unten und in der gesagten Reihenfolge. Es gibt
+   * genau eine Ebene: Ist der Eintrag selbst eine Unteraufgabe, kommen sie zu
+   * seiner Elternaufgabe. Was offen schon so heisst, entsteht nicht nochmals;
+   * die Sperre auf der Elternaufgabe hält das auch bei gleichzeitigen
+   * Übernahmen. Liefert die neuen Kennungen.
+   */
+  private async addSteps(
+    ctx: AuthContext,
+    wc: WriteContext,
+    taskId: string,
+    titles: readonly string[],
+  ): Promise<string[]> {
+    const db = wc.manager
+    const [target] = await db.query<Array<{ parent_task_id: string | null }>>(
+      `SELECT parent_task_id FROM tasks WHERE id = $1`,
+      [taskId],
+    )
+    const parentId = target?.parent_task_id ?? taskId
+    if (parentId !== taskId) {
+      await db.query(`SELECT id FROM tasks WHERE id = $1 FOR UPDATE`, [parentId])
+      const open = await db.query<unknown[]>(
+        `SELECT 1 FROM tasks t JOIN statuses s ON s.id = t.status_id
+          WHERE t.id = $1 AND t.deleted_at IS NULL AND s.category NOT IN ('DONE', 'CANCELLED')`,
+        [parentId],
+      )
+      if (open.length === 0) {
+        throw new DictationChangeFailure('PARENT_CLOSED', CHANGE_MESSAGES.PARENT_CLOSED, 'target')
+      }
+    }
+    const existing = await db.query<Array<{ title: string }>>(
+      `SELECT t.title FROM tasks t JOIN statuses s ON s.id = t.status_id
+        WHERE t.parent_task_id = $1 AND t.deleted_at IS NULL
+          AND s.category NOT IN ('DONE', 'CANCELLED')`,
+      [parentId],
+    )
+    // Wie von Hand: Unteraufgaben tragen die Tags ihrer Aufgabe.
+    const tags = await db.query<Array<{ tag_id: string }>>(
+      `SELECT tag_id FROM taggables WHERE entity_type = 'TASK' AND entity_id = $1`,
+      [parentId],
+    )
+    const ids: string[] = []
+    for (const title of splitKnownSteps(
+      titles,
+      existing.map((row) => row.title),
+    ).added) {
+      const request = validated(
+        createTaskSchema,
+        { title, parentTaskId: parentId, tagIds: tags.map((row) => row.tag_id) },
+        'steps',
+      )
+      ids.push((await this.tasks.createWithin(ctx, wc, request)).id)
+    }
+    return ids
+  }
+
+  /**
+   * Die angehängten Unteraufgaben beim Rückgängig: noch vorhandene und ob
+   * jemand seither daran gearbeitet hat (bearbeitet, erledigt, verschoben,
+   * eingeplant, kommentiert, verknüpft, mit Ort versehen: angelegt werden sie
+   * ohne, und ein Ort allein ändert `updated_at` nicht). Umsortieren zählt
+   * nicht; eine schon gelöschte ist erledigt.
+   */
+  private async stepsNow(
+    db: Pick<EntityManager, 'query'>,
+    workspaceId: string,
+    ids: readonly string[],
+  ): Promise<{ left: string[]; touched: boolean }> {
+    if (ids.length === 0) return { left: [], touched: false }
+    await db.query(
+      `SELECT id FROM tasks WHERE id = ANY($1::uuid[]) AND workspace_id = $2 ORDER BY id FOR UPDATE`,
+      [ids, workspaceId],
+    )
+    const rows = await db.query<Array<{ id: string; touched: boolean }>>(
+      `SELECT t.id,
+              (t.updated_at - t.created_at > interval '1 second'
+               OR EXISTS (SELECT 1 FROM time_blocks b WHERE b.task_id = t.id)
+               OR EXISTS (SELECT 1 FROM comments c
+                           WHERE c.entity_type = 'TASK' AND c.entity_id = t.id
+                             AND c.deleted_at IS NULL)
+               OR EXISTS (SELECT 1 FROM task_places p WHERE p.task_id = t.id)
+               OR EXISTS (SELECT 1 FROM task_dependencies d
+                           WHERE d.task_id = t.id OR d.blocked_by_task_id = t.id)
+               OR EXISTS (SELECT 1 FROM tasks sub
+                           WHERE sub.parent_task_id = t.id AND sub.deleted_at IS NULL)) AS touched
+         FROM tasks t
+        WHERE t.id = ANY($1::uuid[]) AND t.workspace_id = $2 AND t.deleted_at IS NULL`,
+      [ids, workspaceId],
+    )
+    return { left: rows.map((row) => row.id), touched: rows.some((row) => row.touched) }
   }
 
   private async shopRowsOf(
@@ -709,8 +822,15 @@ export class DictationChangeService {
       noteStillThere = removed !== false
       if (removed !== false) restoredNote = removed
     }
-    const decision = undoDecision(op, now, data, { noteStillThere })
-    if (decision === 'CONFLICT') return 'CONFLICT'
+    const steps = await this.stepsNow(db, scope.workspaceId, data.steps ?? [])
+    const decision = undoDecision(op, now, data, { noteStillThere, stepsTouched: steps.touched })
+    if (decision === 'GONE' && steps.left.length > 0) {
+      // Der gemeinte Eintrag war eine Unteraufgabe und ist weg; das Angehängte
+      // steht bei der Aufgabe darüber und wird trotzdem zurückgenommen.
+      if (steps.touched) return 'CONFLICT'
+      for (const id of steps.left) await this.tasks.removeWithin(ctx, wc, id)
+      return 'UNDONE'
+    }
     if (decision !== 'UNDO') return decision
 
     if (op === 'DONE') {
@@ -746,7 +866,11 @@ export class DictationChangeService {
         }
         if (Object.keys(update).length > 0) {
           await this.tasks.updateWithin(ctx, wc, key, validated(updateTaskSchema, update))
+        } else if (steps.left.length === 0) {
+          // Nur Unteraufgaben angehängt, und die sind schon alle weg.
+          return 'ALREADY'
         }
+        for (const id of steps.left) await this.tasks.removeWithin(ctx, wc, id)
         break
       case 'EVENT':
         if (restoredNote !== undefined) update.descriptionMd = restoredNote
@@ -877,7 +1001,10 @@ export class DictationChangeService {
   }
 }
 
-/** «Inzwischen geändert»: rollt die Transaktion des Rückgängig zurück. */
+function parentIdOf(snapshot: DictationTargetSnapshot): string | null {
+  return snapshot.kind === 'TASK' ? (snapshot.parent?.id ?? null) : null
+}
+
 /**
  * Ein Serienvorkommen, das schon abgesagt ist (SKIPPED-Ausnahme): «löschen»
  * ist dann schon erfüllt — wie eine Zeile, die schon im Papierkorb liegt.
@@ -913,6 +1040,7 @@ function successorInUseMessage(error: unknown): string | null {
   return typeof message === 'string' ? message : CHANGE_MESSAGES.UNDO_CONFLICT
 }
 
+/** «Inzwischen geändert»: rollt die Transaktion des Rückgängig zurück. */
 class UndoConflict extends Error {
   constructor(readonly title: string | null) {
     super('inzwischen geändert')

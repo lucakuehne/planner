@@ -110,6 +110,12 @@ export const dictationWireEntrySchema = z.strictObject({
   shiftMinutes: z.number().int(),
   /* Nur bei CHANGE: Orte, die wegfallen («nicht in Wetzikon»). */
   removePlaces: z.array(z.string()),
+  /*
+   * Unteraufgaben als Titel: bei TASK alle, bei CHANGE die, die dazukommen.
+   * Bewusst eine Textliste wie `places` und kein Verweis zwischen Einträgen
+   * (Grammatik-Limit; Zählfehler bei Verweisen).
+   */
+  steps: z.array(z.string()),
 })
 export type DictationWireEntry = z.infer<typeof dictationWireEntrySchema>
 

@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common'
 import {
+  DICTATION_SNAPSHOT_STEPS,
   TARGET_EVENT_DAYS_AHEAD,
   TARGET_EVENT_HINT_RADIUS,
   TARGET_EVENT_PAST_LIMIT,
@@ -83,6 +84,9 @@ interface TaskRow {
   created_at: Date
   places: Array<{ shopId: string; name: string }>
   errand: boolean
+  open_steps: string[]
+  parent_id: string | null
+  parent_title: string | null
 }
 
 interface ItemRow {
@@ -117,6 +121,9 @@ interface ShipmentRow {
  * Mögliche Orte (Paket D1) samt Orten im Papierkorb (E12); ein Gang ist eine
  * Aufgabe mit Gang-Ort ausserhalb des Papierkorbs (dann gibt es keine
  * möglichen Orte, sonst löst der Dienst ihn).
+ *
+ * `open_steps`: die offenen Unteraufgaben, neben denen neue entstünden — bei
+ * einer Unteraufgabe die ihrer Elternaufgabe (es gibt genau eine Ebene).
  */
 const TASK_SELECT = `SELECT t.id, t.title, t.earliest_start_at, t.latest_end_at,
          t.estimated_duration_minutes, s.category, t.created_at,
@@ -127,8 +134,21 @@ const TASK_SELECT = `SELECT t.id, t.title, t.earliest_start_at, t.latest_end_at,
              WHERE tp.task_id = t.id),
            '[]'::json) AS places,
          EXISTS (SELECT 1 FROM shops sg
-                  WHERE sg.id = t.shop_id AND sg.deleted_at IS NULL) AS errand
-    FROM tasks t JOIN statuses s ON s.id = t.status_id`
+                  WHERE sg.id = t.shop_id AND sg.deleted_at IS NULL) AS errand,
+         COALESCE(
+           (SELECT json_agg(c.title ORDER BY c.sort_order, c.id)
+              FROM (SELECT st.id, st.title, st.sort_order
+                      FROM tasks st JOIN statuses ss ON ss.id = st.status_id
+                     WHERE st.workspace_id = t.workspace_id
+                       AND st.parent_task_id = COALESCE(t.parent_task_id, t.id)
+                       AND st.deleted_at IS NULL
+                       AND ss.category NOT IN ('DONE', 'CANCELLED')
+                     ORDER BY st.sort_order, st.id
+                     LIMIT ${DICTATION_SNAPSHOT_STEPS}) c),
+           '[]'::json) AS open_steps,
+         pt.id AS parent_id, pt.title AS parent_title
+    FROM tasks t JOIN statuses s ON s.id = t.status_id
+    LEFT JOIN tasks pt ON pt.id = t.parent_task_id`
 
 const ITEM_SELECT = `SELECT pi.id, pi.name, pi.quantity, pi.needed_by::text AS needed_by,
          pi.acquired_at, pi.created_at,
@@ -157,6 +177,8 @@ function taskInput(row: TaskRow, today: PlainDate): TargetCandidateInput {
     statusCategory: row.category,
     places: row.places ?? [],
     errand: row.errand === true,
+    openSteps: row.open_steps ?? [],
+    parent: row.parent_id ? { id: row.parent_id, title: row.parent_title ?? '' } : null,
   })
   return {
     entityKind: 'TASK',

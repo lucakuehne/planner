@@ -188,6 +188,8 @@ describe('Antwort für einen festen Eintrag', () => {
         statusCategory: 'OPEN',
         places: [],
         errand: false,
+        openSteps: [],
+        parent: null,
       }),
     }
     const fixed = withFixedTarget(draft, candidate, { today: HEUTE, shops: SHOPS })

@@ -28,6 +28,7 @@ import {
   type DictationParseResponse,
   type DictationRecheckContext,
   type DictationStatusDto,
+  type DictationTargetCandidate,
   type DictationTargetsRequest,
   type DictationTargetsResponse,
   type DictationUndoResultDto,
@@ -341,6 +342,18 @@ export function applyDuplicatesResponse(
       ...ctx,
       duplicateCheck: result ? { duplicate: result.duplicate, relist: result.relist } : null,
     })
+    // «Stattdessen neu» aus einer Änderung: Deren Kandidaten hat die Person
+    // gesehen; sie sind kein neues Duplikat, das den Haken nähme.
+    const change = card.previousDrafts.CHANGE
+    const found = draft.kind === 'CHANGE_NOTICE' ? null : draft.duplicate
+    if (
+      found?.source === 'EXISTING' &&
+      change?.kind === 'CHANGE' &&
+      change.candidates.some((candidate) => candidate.entityId === found.entityId)
+    ) {
+      const { entityId } = found
+      return { ...card, draft, duplicateAck: { source: 'EXISTING' as const, entityId } }
+    }
     return { ...card, draft }
   })
   return { ...record, cards: markSameTarget(reconcileReview(rechecked, committedMap(record))) }
@@ -895,4 +908,37 @@ export function sectionHeading(section: DictationSection, now: Date): string | n
   const day = localDateOf(dictatedAt)
   const tomorrow = localDateOf(addLocalDays(startOfLocalDay(day), 1))
   return `Diktat von ${formatDictationDay(day, today)}, ‹morgen› = ${formatDictationDay(tomorrow, today)}`
+}
+
+// ── Auswahl unter Kandidaten ─────────────────────────────────────────────────
+
+/** So viele Unteraufgaben nennt der Zusatz, die übrigen nur als Zahl. */
+const DETAIL_STEPS = 2
+
+/**
+ * Zusatz je Aufgabe, deren Kurzbezeichnung mehrfach vorkommt («Aufgabe Ferien
+ * vorbereiten» zweimal): Aufgabe darüber, Tag, Orte und offene Unteraufgaben.
+ */
+export function targetDetails(
+  candidates: readonly DictationTargetCandidate[],
+): Map<string, string> {
+  const count = new Map<string, number>()
+  for (const { label } of candidates) count.set(label, (count.get(label) ?? 0) + 1)
+  return new Map(
+    candidates.flatMap(({ entityId, label, before }): Array<[string, string]> => {
+      if (count.get(label) === 1 || before.kind !== 'TASK') return []
+      const { parent, openSteps = [], places = [] } = before
+      const more = openSteps.length - DETAIL_STEPS
+      const parts = [
+        parent ? `Unteraufgabe von «${parent.title}»` : null,
+        places.length > 0 ? `Ort: ${places.map((place) => place.name).join(', ')}` : null,
+        // Bei einer Unteraufgabe sind es die der Aufgabe darüber.
+        !parent && openSteps.length > 0
+          ? `Unteraufgaben: ${openSteps.slice(0, DETAIL_STEPS).join(', ')}${more > 0 ? ` und ${more} weitere` : ''}`
+          : null,
+        before.estimatedMinutes ? `Dauer ${before.estimatedMinutes} Min.` : null,
+      ].filter((part) => part !== null)
+      return [[entityId, parts.join(' · ') || 'ohne Orte und Unteraufgaben']]
+    }),
+  )
 }

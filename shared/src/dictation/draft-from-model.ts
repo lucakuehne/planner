@@ -39,6 +39,7 @@ import type {
   DictationUnsureField,
 } from './model-entry.js'
 import { validateDraft } from './recheck.js'
+import { cleanSteps, mergeStepsIntoNewTasks, stepLines } from './steps.js'
 import { changeDraftFromModel, changeInitiallyChecked, withTargets } from './change.js'
 import {
   Collector,
@@ -50,6 +51,7 @@ import {
   roleOf,
 } from './collector.js'
 import { markSameTarget, rankTargets, type TargetCandidateInput } from './targets.js'
+import { supplementExisting } from './supplement.js'
 import { startOfLocalDay } from '../time/timezone.js'
 
 /**
@@ -74,7 +76,8 @@ export interface DictationDraftContext {
   /**
    * Bestehende Einträge für Änderungskarten (`docs/spec-diktat-aendern.md`,
    * 9.1). Fehlt es, bleibt eine Änderungskarte ohne Kandidaten (die Suche
-   * kommt im zweiten Durchgang).
+   * kommt im zweiten Durchgang), und eine neue Aufgabe wird nie zur Änderung
+   * (`supplementExisting`).
    */
   targets?: readonly TargetCandidateInput[]
   /** Beginn von heute (Zürich) als ISO, für die Sortierung der Kandidaten. */
@@ -113,6 +116,7 @@ const UNSURE_TARGETS: Record<
     durationMinutes: 'estimatedMinutes',
     location: 'description',
     places: 'places',
+    steps: 'steps',
     tags: 'tags',
     note: 'description',
   },
@@ -222,6 +226,11 @@ function taskDraft(c: Collector, ctx: DictationDraftContext): DictationTaskDraft
     timeLine,
     location === '' || known ? null : `Ort: ${location}`,
   ])
+  const steps = cleanSteps(e.steps)
+  if (steps.clipped) c.mark(['steps'], [{ level: 'UNSURE', code: 'TOO_LONG', detail: null }])
+  if (steps.repeated.length > 0) {
+    c.hints.push({ code: 'STEPS_REPEATED', detail: clipText(steps.repeated.join(', '), 100).text })
+  }
 
   return {
     kind: 'TASK',
@@ -235,6 +244,7 @@ function taskDraft(c: Collector, ctx: DictationDraftContext): DictationTaskDraft
     dueDate,
     estimatedMinutes,
     places,
+    steps: steps.steps,
     tagIds: tagIdsOf(e.tags, ctx.tags),
   }
 }
@@ -520,7 +530,19 @@ export function draftFromModelEntry(
     return withTargets(change, ranked, { today: ctx.today, shops: ctx.shops })
   }
 
-  const c = new Collector(entry, ctx.today)
+  // Auffangnetz: Punkte oder Orte zu einer Aufgabe, die es schon gibt.
+  const supplement = supplementExisting(entry, ctx, fragment)
+  if (supplement !== null) return supplement
+
+  // Nur Aufgaben haben Unteraufgaben; sonst bleiben die Punkte als Zeilen in der Notiz.
+  const said =
+    entry.steps.length > 0 && ['EVENT', 'PURCHASE', 'SHIPMENT'].includes(entry.kind)
+      ? {
+          ...entry,
+          note: joinLines([entry.note, ...stepLines(cleanSteps(entry.steps).steps)]) ?? '',
+        }
+      : entry
+  const c = new Collector(said, ctx.today)
   let draft: Exclude<DictationDraft, { kind: 'CHANGE_NOTICE' | 'CHANGE' }>
   switch (entry.kind) {
     case 'TASK':
@@ -584,14 +606,15 @@ export function buildParsedCards(
   ctx: DictationDraftContext,
   newId: () => string,
 ): { cards: DictationParsedCard[]; truncated: boolean } {
-  const cards = entries.slice(0, DICTATION_MAX_ENTRIES).map((entry): DictationParsedCard => ({
+  const merged = mergeStepsIntoNewTasks(entries)
+  const cards = merged.slice(0, DICTATION_MAX_ENTRIES).map((entry): DictationParsedCard => ({
     entryId: newId(),
     draft: draftFromModelEntry(entry, ctx),
     modelEntry: { ...entry, fragment: clipFragment(entry.fragment) },
   }))
   return {
     cards: markSameTarget(markRepeats(cards)),
-    truncated: entries.length > DICTATION_MAX_ENTRIES,
+    truncated: merged.length > DICTATION_MAX_ENTRIES,
   }
 }
 

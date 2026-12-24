@@ -1,6 +1,6 @@
 # Messreihe Diktat-Erfassung: Datensatz
 
-`dataset.json` enthält 52 **erfundene** Diktate (Version 5; d31 bis d44 sind Änderungsfälle, d45 bis d52 Ortsfälle, siehe unten) für die Messreihe aus Paket 0 von `docs/entwurf-diktat.md` (Entscheid 22). Zu jedem Diktat steht das erwartete Ergebnis im **Modellschema** (Abschnitt «PROMPT UND MODELLSCHEMA»), nicht im Draft-Schema der App. Personen, Firmen und Sendungsnummern sind ausgedacht.
+`dataset.json` enthält 63 **erfundene** Diktate (Version 6; d31 bis d44 sind Änderungsfälle, d45 bis d52 Ortsfälle, d53 bis d63 Unteraufgaben, siehe unten) für die Messreihe aus Paket 0 von `docs/entwurf-diktat.md` (Entscheid 22). Zu jedem Diktat steht das erwartete Ergebnis im **Modellschema** (Abschnitt «PROMPT UND MODELLSCHEMA»), nicht im Draft-Schema der App. Personen, Firmen und Sendungsnummern sind ausgedacht.
 
 Die Texte sind so geschrieben, wie das iPhone mit «Deutsch (Schweiz)» sie aufschreibt: mit Satzzeichen, Zahlen teils als Ziffern, vereinzelt mit Erkennungsfehlern («Rüben Lee», «Nasen Spray»).
 
@@ -30,6 +30,7 @@ Pro erwartetem Eintrag: `kind` (TASK, EVENT, PURCHASE, SHIPMENT, UNKNOWN, CHANGE
 - **Wertvergleiche:** einfacher Wert = gleich (Text ohne Gross/Klein und Rand-Leerzeichen); `{ any: [...] }`; `{ contains: [...] }`; `{ empty: true }` = Platzhalter; `{ nonEmpty: true }`; Liste = gleiche Menge.
 - **Orte** (`merchant`, `pickupPlace`, `targetPlace`, je Eintrag von `places` und `removePlaces`): Der Wert des Modells wird wie `resolveShopQuery` aufgelöst (exakter Name vor eindeutigem Präfix), der Zusatz «(online)» zählt dabei nicht. «beim Coop» muss also «Coop» ergeben, nicht «Coop City» oder «Coop Bahnhof»; ein unbekannter Ort («Landi») bleibt als neuer Ort stehen. Verlangt die Erwartung «(online)» («Interdiscount (online)»), muss das Modell den Ort so markieren.
 - **Ortslisten** (`places`, `removePlaces`): gleiche Anzahl, und jeder erwartete Ort entspricht einem gelieferten (Reihenfolge egal); ein einzelner Text heisst genau ein Ort. Läufe von vor Version 5 (`shop`, `targetShop`) liest der Bewerter als `places` bzw. `targetPlace`.
+- **Unteraufgaben** (`steps`): gleiche Anzahl, und jeder erwartete Text steht im gelieferten Punkt an derselben Stelle (die gesagte Reihenfolge zählt; «Pass» trifft «Pass prüfen»). Ein Element darf eine Liste von Varianten sein.
 - **Sendungsnummern** werden nur über Buchstaben und Ziffern verglichen («99 00 1234 5678» = «99.00.1234.5678»).
 - **`unsureAny`:** Mindestens einer dieser Feldnamen steht in `unsure` des Modells.
 - **Schreibung:** In keinem Textfeld darf ein Eszett stehen.
@@ -53,11 +54,30 @@ Seit 14.12.2026 kann das Diktat Bestehendes ändern (`docs/spec-diktat-aendern.m
 - Bei einer erwarteten Änderung (`kind` CHANGE) vergleicht `titleAny` mit **`targetTitle`** (Rückfall `title`); auch die Zuordnung der Einträge nutzt dann `targetTitle`.
 - Neue Feldnamen: `changeOp` (UPDATE, DONE, DELETE, NONE), `targetKind` (TASK, EVENT, PURCHASE, SHIPMENT, NONE), `targetPlace` (bis Version 4 `targetShop`; wie die Orte über `resolveShopQuery`), `removePlaces` (Liste), `targetDate` (wie die Datumsfelder, Rolle «Anfang»), `targetTime` (wie die Uhrzeitfelder), `shiftMinutes` (Zahl, auch `{ any: [...] }`).
 - Die neuen Werte stehen in den gewohnten Feldern (`date`, `startTime`, `dueDate`, `quantity`, `location`, `sendBy` …).
-- Bewertet wurde bisher nur gegen von Hand geschriebene Antworten (`backend/test/fixtures/aenderungen-von-hand.json`); eine echte Messung der Änderungsfälle steht aus und braucht ein Ja des Nutzers.
+- Gemessen am 24.12.2026 (siehe «Letzte Messung»). Die API-Tests nutzen für d33, d37, d39 und d42 weiterhin von Hand geschriebene Antworten (`backend/test/fixtures/aenderungen-von-hand.json`).
 
 ## Ortsfälle
 
-Seit 15.12.2026 kennt das Diktat Orte (Paket D1, `docs/entwurf-orte-reihenfolge-nachfragen.md`, 10.2). Die Fälle d45 bis d52 (Schwerpunkt `orte`) prüfen: Aufgabe an zwei Orten (`places` mit zwei Orten, `location` leer), Termin an einem bekannten Ort (`location` genau wie in der Liste, `places` leer), Termin an einem freien Ort («bei Anna»), Besorgungen bei einem bekannten und einem neuen Online-Ort, einen Ort einer Aufgabe hinzufügen und einen entfernen, «bestellen» bei einem neuen Ort vor Ort ohne «(online)» (d51) und eine Aufgabe bei einer Person ohne Ort (d52). Der Bewerter zählt ein «(online)» an einem neuen Ort, das die Erwartung nicht verlangt, als Fehler. Gemessen ist das noch nicht; ein Live-Lauf braucht ein Ja des Nutzers.
+Seit 15.12.2026 kennt das Diktat Orte (Paket D1, `docs/entwurf-orte-reihenfolge-nachfragen.md`, 10.2). Die Fälle d45 bis d52 (Schwerpunkt `orte`) prüfen: Aufgabe an zwei Orten (`places` mit zwei Orten, `location` leer), Termin an einem bekannten Ort (`location` genau wie in der Liste, `places` leer), Termin an einem freien Ort («bei Anna»), Besorgungen bei einem bekannten und einem neuen Online-Ort, einen Ort einer Aufgabe hinzufügen und einen entfernen, «bestellen» bei einem neuen Ort vor Ort ohne «(online)» (d51) und eine Aufgabe bei einer Person ohne Ort (d52). Der Bewerter zählt ein «(online)» an einem neuen Ort, das die Erwartung nicht verlangt, als Fehler. Gemessen am 24.12.2026 (siehe «Letzte Messung»).
+
+## Unteraufgaben
+
+Seit 24.12.2026 kennt das Diktat Unteraufgaben (`steps`, Textliste). Die Fälle d53 bis d63 (Schwerpunkt `punkte`, eigene Zeile «Unteraufgaben» in der Auswertung) prüfen: eine neue Aufgabe mit Punkten (d53), Punkte zu einer bestehenden Aufgabe als CHANGE (d54, d55), ein gemischtes Diktat (d56), Punkte zu einer Aufgabe aus demselben Diktat ohne CHANGE (d57), einen einzelnen Punkt streichen, ohne die ganze Aufgabe zu treffen (d63), und fünf Negativfälle, in denen `steps` leer bleibt: Einkäufe mit genanntem Zweck (d58), eine Einkaufsliste (d59), ein Vorhaben ohne genannte Punkte (d60), drei unabhängige Aufgaben mit «danach» (d61) und ein Tag als Überschrift einer Aufzählung (d62). Läufe von vor Version 6 kennen `steps` nicht; der Bewerter zählt das als Schemalücke.
+
+## Letzte Messung (24.12.2026)
+
+Alle 63 Fälle, `claude-sonnet-5-5`: 57 ganz richtig, 917 von 929 Prüfungen, keine API-Fehler, 0.56 $. d45 bis d63 sind damit erstmals gemessen; Unteraufgaben (d53 bis d63): 10 von 11 Fällen, 134 von 136 Prüfungen. Bekannte Fehler:
+
+| Fall | Was falsch ist                                                      |
+| ---- | ------------------------------------------------------------------- |
+| d07  | eine Prüfung: «um sieben» als `BARE` statt `EXACT` oder `DAYPART`   |
+| d23  | Frist «gestern» verloren                                            |
+| d31  | `targetKind` leer                                                   |
+| d41  | Frist einer Rücksendung als neue Sendung statt Änderung             |
+| d49  | Ort zu einer bestehenden Aufgabe als neue Aufgabe statt Änderung    |
+| d54  | Punkte zu einer bestehenden Aufgabe als neue Aufgabe statt Änderung |
+
+d49 und d54 fängt die App ab, wenn der Titel mit einer offenen Aufgabe übereinstimmt (Auffangnetz, `docs/spec-diktat-aendern.md`). Der Bewerter prüft die Antwort der KI und zählt sie weiterhin als Fehler. Ihre echten Antworten liegen in `backend/test/fixtures/messreihe-2026-12-24.json` für die API-Tests.
 
 ## Eigene Fälle (`dataset.local.json`)
 

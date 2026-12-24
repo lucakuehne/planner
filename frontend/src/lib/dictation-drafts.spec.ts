@@ -61,6 +61,7 @@ function modelEntry(overrides: Partial<DictationModelEntry> = {}): DictationMode
     targetTitle: '',
     targetPlace: '',
     removePlaces: [],
+    steps: [],
     shiftMinutes: 0,
     targetDate: date,
     targetTime: time,
@@ -81,6 +82,7 @@ function taskDraft(overrides: Partial<DictationTaskDraft> = {}): DictationTaskDr
     dueDate: '2026-12-04',
     estimatedMinutes: null,
     places: [],
+    steps: [],
     tagIds: [],
     ...overrides,
   }

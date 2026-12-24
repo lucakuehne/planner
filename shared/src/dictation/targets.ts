@@ -15,6 +15,7 @@ import { resolveShopQuery } from '../procurement/shop-query.js'
 import type { PlainDate } from '../time/timezone.js'
 import { duplicateKey } from './duplicates.js'
 import { addFlag } from './flags.js'
+import { onlyAddsSteps } from './steps.js'
 
 /**
  * Kandidatensuche für Änderungen (`docs/spec-diktat-aendern.md`, 8).
@@ -291,7 +292,8 @@ export function targetQueryOf(
 /**
  * Zeigt eine spätere Änderungskarte auf denselben Eintrag wie eine frühere,
  * bekommt sie rot «Derselbe Eintrag wie in einer Karte weiter oben»; sonst
- * fällt die Marke weg.
+ * fällt die Marke weg. Karten, die nur Unteraufgaben anhängen, zählen nicht:
+ * Sie vertragen sich mit jeder anderen Änderung derselben Aufgabe.
  */
 export function markSameTarget<T extends { draft: { kind: string } }>(cards: readonly T[]): T[] {
   const seen = new Set<string>()
@@ -299,8 +301,9 @@ export function markSameTarget<T extends { draft: { kind: string } }>(cards: rea
     const draft = card.draft as DictationChangeDraft
     if (draft.kind !== 'CHANGE') return card
     const without = draft.flags.filter((f) => f.code !== 'TARGET_SAME')
-    const same = draft.targetId !== null && seen.has(draft.targetId)
-    if (draft.targetId !== null) seen.add(draft.targetId)
+    const targetId = draft.op === 'UPDATE' && onlyAddsSteps(draft.changes) ? null : draft.targetId
+    const same = targetId !== null && seen.has(targetId)
+    if (targetId !== null) seen.add(targetId)
     let flags: DictationFlag[] = without
     if (same)
       flags = addFlag(without, 'target', { level: 'INVALID', code: 'TARGET_SAME', detail: null })

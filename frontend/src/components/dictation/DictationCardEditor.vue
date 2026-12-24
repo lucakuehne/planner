@@ -13,6 +13,7 @@ import { computed, ref, useId, watch } from 'vue'
 import PlaceCombo from '@/components/place/PlaceCombo.vue'
 import Button from '@/components/ui/Button.vue'
 import DictationPlacesField from './DictationPlacesField.vue'
+import DictationStepsField from './DictationStepsField.vue'
 import { injectDictation } from '@/composables/useDictation'
 import type { DictationCard } from '@/lib/dictation-drafts'
 
@@ -269,6 +270,19 @@ const shipmentDateField = computed(() => {
           @update:model-value="editTask({ places: $event })"
         />
       </div>
+      <DictationStepsField
+        :model-value="draft.steps"
+        @update:model-value="editTask({ steps: $event })"
+      />
+      <Button
+        v-if="draft.steps.length > 0"
+        type="button"
+        variant="outline"
+        size="sm"
+        @click="dictation.separateSteps(entryId)"
+      >
+        Als eigene Aufgaben
+      </Button>
     </template>
 
     <!-- Termin -->
@@ -500,7 +514,7 @@ const shipmentDateField = computed(() => {
       <Button
         variant="outline"
         size="sm"
-        :disabled="draft.kind === 'UNTYPED'"
+        :disabled="draft.kind === 'UNTYPED' || dictation.adding.value.has(card.entryId)"
         @click="emit('details')"
       >
         Details …

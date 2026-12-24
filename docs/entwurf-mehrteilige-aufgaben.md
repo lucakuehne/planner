@@ -1,7 +1,8 @@
 # Mehrteilige Aufgaben (Abläufe und Vorhaben), Diktate aufbewahren — Entwurf
 
 Stand: Donnerstag, 24.12.2026, erste Fassung. **P0 (Diktate aufbewahren) ist gebaut**, Abweichungen
-in Abschnitt 15; P1 bis P4 sind noch nicht gebaut. Grundlage ist der Code von Commit d7bea00 («Erfassen per Diktat zuerst; Sendungen als
+in Abschnitt 15; P1 bis P4 sind noch nicht gebaut. **Vorgezogen und gebaut** sind Unteraufgaben im
+Diktat ohne Reihenfolge und Wartezeit (Feld `steps`, Abschnitt 16); P4 baut darauf auf. Grundlage ist der Code von Commit d7bea00 («Erfassen per Diktat zuerst; Sendungen als
 eigener Bereich; Zustand ‹bestellt›»). Der parallel laufende, noch nicht committete Bau
 «Handy-Feinschliff, Ortssuche» berührt dieses Thema nicht; wo er Dateien ändert (Einstellungen,
 `app.module.ts`, `env.ts`), beschreibt der Entwurf das Ziel, nicht die Zeile.
@@ -102,8 +103,8 @@ Stand vor P0. Die Zeile «Diktattext» ist seit dem 24.12.2026 überholt: siehe 
 Schalter «nach vorherigem». Neu ist eine **Wartezeit an der Abhängigkeitskante** («frühestens
 X Minuten nach Erledigung des Vorgängers») mit einem abgeleiteten, minutengenauen
 **«bereit ab»** (`ready_at`). Dazu **Ablaufvorlagen** über die vorbereiteten `template_items`, ein
-**Selbstabschluss** der Elternaufgabe bei Abläufen und im Diktat **drei skalare Felder**
-(`group`, `afterPrevious`, `waitAfterMinutes`).
+**Selbstabschluss** der Elternaufgabe bei Abläufen und im Diktat **zwei Felder** neben den schon
+gebauten `steps` (`stepsInOrder`, `stepWaits`; Abschnitt 8).
 
 - Muster A = Schritte mit Wartezeiten an den Kanten.
 - Muster B = Schritte mit Kanten ohne Wartezeit, teils ganz ohne Kante.
@@ -123,7 +124,8 @@ X Minuten nach Erledigung des Vorgängers») mit einem abgeleiteten, minutengena
 - **Wenig Aufdringlichkeit.** Keine automatisch erzeugten Termine oder Zeitblöcke, die der Nutzer
   nie angelegt hat und die beim Wiederöffnen oder beim Rückgängig im Diktat aufgeräumt werden
   müssten. Die Auslastung stimmt trotzdem: Eine Wartezeit ohne Zeitblock zählt ohnehin als frei.
-- **Kleinstes Wachstum der Diktat-Grammatik:** drei Skalare, kein neues Objekt, kein Enum.
+- **Kleinstes Wachstum der Diktat-Grammatik:** ein Schalter und eine Zahlenliste, kein neues Objekt,
+  kein Enum.
 - **Verständlich:** «Schritte», «nach vorherigem», «Wartezeit» — drei Begriffe.
 
 ### 4.3 Verworfene Alternativen (kurz)
@@ -320,89 +322,74 @@ Handy und Computer gleich:
 
 ## 8. Diktat
 
-### 8.1 Schema-Änderung (26 → 29 Eigenschaften, kein neues Objekt, kein Enum)
+**Stand 24.12.2026:** Die Textliste `steps` ist gebaut (Abschnitt 16): eine Aufgabe trägt ihre
+Schritte selbst, statt dass jeder Schritt ein eigener Eintrag mit gemeinsamem Gruppennamen ist. Der
+frühere Entwurf mit `group` und `afterPrevious` je Eintrag ist damit **abgelöst**; es soll keine
+zwei Wege für dasselbe geben. P4 ergänzt nur, was `steps` nicht sagt: Reihenfolge und Wartezeit.
 
-Am Wire-Eintrag in `backend/src/dictation/dictation-model-schema.ts`, alle **nicht nullbar**:
+### 8.1 Schema-Änderung (27 → 29 Eigenschaften, kein neues Objekt, kein Enum)
 
-| Feld               | Typ     | Bedeutung                                                                                                                              |
-| ------------------ | ------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `group`            | string  | Name des Vorhabens, wörtlich, sonst `""`. Alle Einträge mit gleichem `group` gehören zusammen; Reihenfolge = Reihenfolge der Einträge. |
-| `afterPrevious`    | boolean | Dieser Schritt kommt ausdrücklich nach dem vorherigen Eintrag derselben Gruppe («zuerst … dann …»).                                    |
-| `waitAfterMinutes` | integer | Gesagte Wartezeit **nach** diesem Schritt («die läuft anderthalb Stunden» → 90), sonst 0.                                              |
+Am Wire-Eintrag in `backend/src/dictation/dictation-model-schema.ts`, beide **nicht nullbar**:
 
-- Die Wartezeit steht am Schritt, bei dem sie gesagt wird. Das liegt näher an der gesprochenen
-  Form als «Wartezeit vor dem Folgeschritt». Der Server legt sie auf die Kante i → i+1, falls i+1
-  `afterPrevious` hat; sonst verfällt sie mit Hinweis auf der Karte.
-- **Kein Index-Feld** («folgt Eintrag 3»): Zählfehler eines Sprachmodells wären wahrscheinlich;
-  Zweige lassen sich in der Prüfliste nachstellen.
+| Feld           | Typ       | Bedeutung                                                                                                                      |
+| -------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `stepsInOrder` | boolean   | Die Schritte in `steps` kommen ausdrücklich nacheinander («zuerst … dann …»). Gilt für die ganze Liste.                        |
+| `stepWaits`    | integer[] | Gesagte Wartezeit in Minuten **nach** dem Schritt an derselben Stelle von `steps`, sonst 0; ohne Wartezeiten eine leere Liste. |
+
+- Die Wartezeit steht am Schritt, bei dem sie gesagt wird. Der Server legt sie auf die Kante i → i+1;
+  nach dem letzten Schritt verfällt sie mit Hinweis auf der Karte.
+- Ist `stepWaits` kürzer als `steps`, gilt für den Rest 0; Überzähliges verfällt mit Hinweis.
+- Einzelne freie Schritte in einer sonst geordneten Liste kennt das Diktat nicht; die Kante löst man in
+  der Prüfliste.
 - **Gate vor dem Bau:** die erweiterte Grammatik einmal gegen die API kompilieren lassen (ein
   Aufruf, kleine Kosten, nur mit Ja) und den Hash-Test in `dictation-model-schema.spec.ts`
   nachziehen.
-- **Rückfall**, falls die Grammatik zu gross wird: nur `group` und `waitAfterMinutes`.
-  `afterPrevious` ist dann implizit wahr bei `waitAfterMinutes > 0` am Vorgänger; sonst setzt man
-  die Reihenfolge in der Prüfliste.
-- CHANGE-Einträge setzen die drei Felder nie (Prompt-Regel; der Server ignoriert sie dort).
+- **Rückfall**, falls die Grammatik zu gross wird: nur `stepWaits`. Die Reihenfolge ist dann implizit,
+  sobald eine Wartezeit grösser 0 vorkommt; sonst setzt man sie in der Prüfliste.
+- CHANGE-Einträge setzen die zwei Felder nie (Prompt-Regel; der Server ignoriert sie dort). An
+  Bestehendes hängt das Diktat weiter nur Schritte ohne Kanten an.
 
-### 8.2 Prompt-Regeln (zusätzlich; die bestehenden bleiben unverändert)
+### 8.2 Prompt-Regeln (zusätzlich; der Abschnitt «Unteraufgaben (steps)» bleibt unverändert)
 
-- «Beschreibt jemand ein Vorhaben mit ausdrücklich genannten Teilschritten (Doppelpunkt,
-  ‹zuerst … dann …›, ‹dafür muss ich …›), gib jedem Schritt einen eigenen Eintrag und trage bei
-  allen denselben Namen des Vorhabens in `group` ein.» Verträglich mit «leg nie etwas zusammen»:
-  die Einträge bleiben einzeln.
-- «Setze `afterPrevious` nur bei ausdrücklicher Reihenfolge (zuerst, dann, danach, anschliessend,
-  sobald, wenn … fertig). Bei ‹und›, ‹irgendwann›, ‹auch noch› bleibt es false.»
-- «Erfinde keine Schritte, keine Dauern und keine Wartezeiten. ‹Wäsche waschen› allein ist ein
-  einzelner Eintrag mit leerem `group`.»
-- «‹Läuft 90 Minuten›, ‹warten›, ‹trocknen lassen› ist kein eigener Eintrag, sondern
-  `waitAfterMinutes` am Schritt davor.»
-- «Eine Frist für das Ganze gehört an den letzten Schritt.»
-- «Einkäufe innerhalb eines Vorhabens bleiben PURCHASE mit Ort und demselben `group`.»
-- «Zwei unabhängige Dinge, auch mit ‹dann› verbunden, sind keine Gruppe» (mit Beispiel).
+- «Setze `stepsInOrder` nur bei ausdrücklicher Reihenfolge der Schritte (zuerst, dann, danach,
+  anschliessend, sobald, wenn … fertig). Bei ‹und›, ‹irgendwann›, ‹auch noch› bleibt es false.»
+- «‹Läuft 90 Minuten›, ‹warten›, ‹trocknen lassen› ist kein eigener Schritt, sondern steht in
+  `stepWaits` beim Schritt davor. Erfinde keine Wartezeiten.»
+- Eine Frist für das Ganze gehört wie schon gebaut zur Aufgabe selbst.
+- «Muss die Person für ein Vorhaben etwas einkaufen, ist der Gang ein Schritt (‹Einkauf Baumarkt›),
+  und die genannten Dinge sind zusätzlich einzelne PURCHASE mit diesem Ort.»
 
-### 8.3 Server (`shared/src/dictation/convert.ts`, Commit)
+### 8.3 Server (Commit)
 
-- Eine Gruppe (gleiches, nicht leeres `group`, mindestens zwei Einträge) wird in der Prüfliste zu
-  einer **Elternkarte** mit eingerückten Schrittkarten. Eine «Gruppe» mit nur einem Eintrag wird
-  aufgelöst.
-- PURCHASE-Einträge derselben Gruppe und desselben Orts ergeben Besorgungen **plus** einen Schritt
-  «Einkauf ‹Ort›» als Gang-Aufgabe mit `shopId`. Dieser Schritt erbt `afterPrevious` des ersten
-  Artikels. PURCHASE ohne Ort bleiben lose Besorgungen (kein Schritt), mit Hinweis.
-- TASK, EVENT: Ein EVENT in einer Gruppe bleibt ein Termin (kein Schritt, keine Kante), die Karte
-  zeigt «gehört zu: Kabel verlegen» nur als Hinweis. (Gemischte Schrittarten nur über Gänge.)
-- **Vorlagenabgleich:** Ein TASK ohne Gruppe, dessen Titel normalisiert (Kleinschreibung, ohne
+- Aufgabe und Schritte legt das Übernehmen schon heute in einer Transaktion an
+  (`dictation-commit.service.ts`). P4 ergänzt dort die Kanten zwischen aufeinanderfolgenden Schritten
+  samt `wait_minutes`. Neu im Entwurf der Aufgabenkarte: `stepsInOrder` und `stepWaits`, neben `steps`.
+- Ein Schritt «Einkauf ‹Ort›», zu dem dasselbe Diktat Besorgungen mit genau diesem Ort nennt, wird als
+  Gang-Aufgabe mit `shopId` angelegt. Die Besorgungen bleiben eigene Karten. Ohne Treffer bleibt er
+  ein gewöhnlicher Schritt.
+- Ein EVENT bleibt ein Termin (kein Schritt, keine Kante).
+- **Vorlagenabgleich:** Ein TASK ohne `steps`, dessen Titel normalisiert (Kleinschreibung, ohne
   Artikel, «ss») dem Namen einer Ablaufvorlage entspricht, bekommt auf der Karte den Schalter
   **«Vorlage ‹Wäsche waschen› verwenden (3 Schritte)»**. Bei exaktem Treffer standardmässig an,
   bei Teiltreffer aus (Entscheid 5). Den Vorschlag macht der Server, nicht das Modell;
   «nur was gesagt wurde» bleibt gewahrt.
 - Eine Uhrzeit bei TASK bleibt der Hinweis `TASK_TIME`; im ersten Wurf kein automatischer Zeitblock
   für Schritt 1.
-- **Commit-Request:** je Karte neu `groupKey`, `afterPrevious`, `waitMinutes`. `parentTaskId` bleibt
-  aus dem Draft verbannt; die Zuordnung läuft über `groupKey`. Der Server legt Eltern, Schritte und
-  Kanten in einer Transaktion an. `dictation_entries` erhält die Eltern-ID (`createdParentId`),
-  damit Rückgängig alles entfernt.
 
 ### 8.4 Prüfliste
 
-- **Elternkarte:** «Wäsche waschen · 3 Schritte», Titel bearbeitbar, Schalter **«Als Ablauf
-  anlegen»** (Standard an). Ausgeschaltet = «Gruppe auflösen»: lose Einträge wie heute.
-- **Schrittkarten** eingerückt, mit Kennzeichen «nach vorherigem» und «danach 90 Min. warten»,
-  beides antippbar zum Ändern. Schritte lassen sich einzeln verwerfen.
+- **Eine Karte** je Vorhaben, wie gebaut: Titel, darunter die Schritte, bearbeitbar in
+  `DictationStepsField.vue`, und «Als eigene Aufgaben» zum Auflösen. P4 ergänzt den Schalter «nach
+  vorherigem» und «danach 90 Min. warten» je Zeile, beides antippbar zum Ändern.
 - Vorlagen-Schalter auf einer einzelnen TASK-Karte, darunter aufklappbar die Schritte der Vorlage.
-- Auf dem Handy bleibt die Prüfliste eine Spalte; Einrückung 16 px, damit nichts umbricht.
 
 ### 8.5 Beispiele: Diktat → Karten
 
 **Wäsche, erstes Mal.** Diktat: «Wäsche waschen: zuerst Maschine füllen und starten, die läuft
 anderthalb Stunden, dann in den Trockner, der braucht zwei Stunden, danach zusammenlegen.»
 
-| #   | Art  | Titel                       | group          | afterPrevious | waitAfterMinutes |
-| --- | ---- | --------------------------- | -------------- | ------------- | ---------------- |
-| 0   | TASK | Maschine füllen und starten | Wäsche waschen | false         | 90               |
-| 1   | TASK | In den Trockner             | Wäsche waschen | true          | 120              |
-| 2   | TASK | Zusammenlegen               | Wäsche waschen | true          | 0                |
-
-Prüfliste: Elternkarte «Wäsche waschen · 3 Schritte», darunter die drei Schritte mit «danach
-90 Min. warten» bzw. «danach 120 Min. warten». Ergebnis: Elternaufgabe, drei Schritte, Kanten
+Ein TASK «Wäsche waschen»: `steps` [Maschine füllen und starten, In den Trockner, Zusammenlegen],
+`stepsInOrder` true, `stepWaits` [90, 120, 0]. Ergebnis: Elternaufgabe, drei Schritte, Kanten
 0→1 (90) und 1→2 (120).
 
 Ablauf: Schritt 0 um 09:40 abgehakt → «In den Trockner» bereit ab 11:10, Aktuell zeigt «Wäsche
@@ -418,30 +405,23 @@ Server findet die Vorlage, der Schalter «Vorlage ‹Wäsche waschen› verwende
 ich in den Baumarkt und kaufe Kabelkanäle und Zubehör, dann montiere ich den Kanal und verlege das
 Kabel, bis Ende Januar.»
 
-| #   | Art      | Titel                         | Ort      | group                        | afterPrevious |
-| --- | -------- | ----------------------------- | -------- | ---------------------------- | ------------- |
-| 0   | TASK     | Planen                        | –        | Kabel ins Esszimmer verlegen | false         |
-| 1   | PURCHASE | Kabelkanäle                   | Baumarkt | Kabel ins Esszimmer verlegen | true          |
-| 2   | PURCHASE | Zubehör                       | Baumarkt | Kabel ins Esszimmer verlegen | false         |
-| 3   | TASK     | Kabelkanal montieren          | –        | Kabel ins Esszimmer verlegen | true          |
-| 4   | TASK     | Kabel verlegen (Frist 31.01.) | –        | Kabel ins Esszimmer verlegen | true          |
+- TASK «Kabel ins Esszimmer verlegen», bis 31.01.: `steps` [Planen, Einkauf Baumarkt, Kabelkanal
+  montieren, Kabel verlegen], `stepsInOrder` true.
+- PURCHASE «Kabelkanäle» und PURCHASE «Zubehör», je Ort Baumarkt.
 
 Server: Elternaufgabe mit den Schritten Planen → «Einkauf Baumarkt» (Gang, `shopId` Baumarkt) →
-Kabelkanal montieren → Kabel verlegen. Die zwei Besorgungen stehen beim Baumarkt (Prüfliste zeigt
-sie unter dem Gang-Schritt). «Montieren» ist blockiert bis zum Gang. Hätte die Person «und
-irgendwann das Kabel» gesagt, fehlt die letzte Kante; der Schritt bleibt frei. «Zubehör» ist vage;
-die Karte ist bearbeitbar.
+Kabelkanal montieren → Kabel verlegen. Die zwei Besorgungen stehen beim Baumarkt. «Montieren» ist
+blockiert bis zum Gang. «Zubehör» ist vage; die Karte ist bearbeitbar.
 
-**Negativfall.** Diktat: «Wäsche waschen und dann Milch kaufen.» → zwei lose Einträge, `group`
-leer (zwei unabhängige Dinge).
+**Negativfall.** Diktat: «Wäsche waschen und dann Milch kaufen.» → zwei lose Einträge, `steps` leer
+(zwei unabhängige Dinge).
 
 ### 8.6 Messreihe
 
-- `backend/scripts/dictation-eval/dataset.json` Version 6 mit etwa 8 neuen Fällen: Wäsche mit
-  Wartezeiten, Wäsche ohne Wartezeiten, Kabel mit Einkauf, Vorhaben mit freiem Schritt, Frist am
-  Ende, und mindestens drei Negativfälle («Wäsche waschen» allein, «Wäsche waschen und Milch
-  kaufen», zwei unabhängige Dinge mit «dann»).
-- Fixtures und Fake des Diktats um die drei Felder ergänzen.
+- Version 6 des Datensatzes enthält schon elf Fälle zu `steps` (d53 bis d63, fünf davon negativ). P4
+  ergänzt in Version 7: Wäsche mit und ohne Wartezeiten, Kabel mit Einkauf, geordnete gegen lose
+  Aufzählung.
+- Fixtures und Fake des Diktats um die zwei Felder ergänzen.
 - Ein Messlauf nach P4, nur mit Ja (Kosten).
 
 ---
@@ -521,32 +501,32 @@ Der Nutzer hat das am 24.12.2026 ausdrücklich aufgehoben (Entscheid 6, Abschnit
 
 Jedes Paket kann allein ausgeliefert werden. Aufwand inkl. Tests.
 
-| Paket                                  | Inhalt                                                                                                                                                                                                                                                                        | Aufwand     |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| **P0** Diktate aufbewahren             | `dictation_samples`, Schalter und Knopf, Senden am Ende des Durchgangs, Aufräumen, Ansicht in den Einstellungen, Export-Skript und `dataset.local.json`, Eval-Läufer liest beide, Hinweis in `betrieb.md`                                                                     | 2–3 Tage    |
-| **P1** Schritte-Grundlage              | Tipp auf Schritt → Detailansicht, Schalter «nach vorherigem», Dauer-Summe, «nächster Schritt» in Liste und Board, Planen-Ausnahme, Selbstabschluss mit Rückgängig. Danach ist Muster B ohne Diktat brauchbar                                                                  | 3 Tage      |
-| **P2** Wartezeit                       | `wait_minutes`, `ready_at` mit `recomputeReadiness`, `WAITING_UNTIL`, pg-boss-Auftrag «bereit», Aktuell-Zeile «läuft bis …», Schnellwahl, Wiederöffnen, Papierkorb, Diktat-Rückgängig, API-Tests                                                                              | 3–4 Tage    |
-| **P3** Ablaufvorlagen und Wiederholung | `template_items`-Vertrag, Anwenden in einer Transaktion, «Als Vorlage speichern», Auswahl unter Manuell, `tasks.template_id`, Neuaufbau des Nachfolgers in `task-series.service.ts`                                                                                           | 2–3 Tage    |
-| **P4** Diktat                          | Gate: Grammatik messen (mit Ja), dann drei Felder, Prompt, `convert.ts` mit Gruppen und Gang-Schritt, Elternkarte in der Prüfliste, Commit mit `groupKey`, `createdParentId` für Rückgängig, Vorlagenabgleich, Fixtures und Fake, `dataset.json` Version 6, Messlauf (mit Ja) | 4–5 Tage    |
-| **P5** Web-Push (eigener Entscheid)    | VAPID-Schlüssel, Service Worker, Abo je Gerät, Einstellungen; nutzt auch Termin-Erinnerungen. iPhone nur als installierte PWA ab iOS 16.4                                                                                                                                     | 3–4 Tage    |
-| **P6** später, optional                | `procurement_items.task_id` (freiwillig) und «Gang abschliessen?», abgeleitete Einblendung der Wartezeit im Kalender, Kanten per Ziehen auf dem Computer                                                                                                                      | je 1–2 Tage |
+| Paket                                  | Inhalt                                                                                                                                                                                                                                                                                     | Aufwand     |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- |
+| **P0** Diktate aufbewahren             | `dictation_samples`, Schalter und Knopf, Senden am Ende des Durchgangs, Aufräumen, Ansicht in den Einstellungen, Export-Skript und `dataset.local.json`, Eval-Läufer liest beide, Hinweis in `betrieb.md`                                                                                  | 2–3 Tage    |
+| **P1** Schritte-Grundlage              | Tipp auf Schritt → Detailansicht, Schalter «nach vorherigem», Dauer-Summe, «nächster Schritt» in Liste und Board, Planen-Ausnahme, Selbstabschluss mit Rückgängig. Danach ist Muster B ohne Diktat brauchbar                                                                               | 3 Tage      |
+| **P2** Wartezeit                       | `wait_minutes`, `ready_at` mit `recomputeReadiness`, `WAITING_UNTIL`, pg-boss-Auftrag «bereit», Aktuell-Zeile «läuft bis …», Schnellwahl, Wiederöffnen, Papierkorb, Diktat-Rückgängig, API-Tests                                                                                           | 3–4 Tage    |
+| **P3** Ablaufvorlagen und Wiederholung | `template_items`-Vertrag, Anwenden in einer Transaktion, «Als Vorlage speichern», Auswahl unter Manuell, `tasks.template_id`, Neuaufbau des Nachfolgers in `task-series.service.ts`                                                                                                        | 2–3 Tage    |
+| **P4** Diktat                          | Baut auf `steps` auf (gebaut, Abschnitt 16). Gate: Grammatik messen (mit Ja), dann `stepsInOrder` und `stepWaits`, Prompt, Kanten und Gang-Schritt beim Übernehmen, Schalter je Schritt in der Prüfliste, Vorlagenabgleich, Fixtures und Fake, `dataset.json` Version 7, Messlauf (mit Ja) | 3–4 Tage    |
+| **P5** Web-Push (eigener Entscheid)    | VAPID-Schlüssel, Service Worker, Abo je Gerät, Einstellungen; nutzt auch Termin-Erinnerungen. iPhone nur als installierte PWA ab iOS 16.4                                                                                                                                                  | 3–4 Tage    |
+| **P6** später, optional                | `procurement_items.task_id` (freiwillig) und «Gang abschliessen?», abgeleitete Einblendung der Wartezeit im Kalender, Kanten per Ziehen auf dem Computer                                                                                                                                   | je 1–2 Tage |
 
 Summe P0–P4 etwa **14–18 Tage**, mit P5 etwa 18–22.
 
 Reihenfolge: **P0 → P1 → P2 → P3 → P4**, P5 kann direkt nach P2 kommen. P0 zuerst, weil es klein
 ist, nichts voraussetzt und ein bis zwei Wochen echte mehrteilige Diktate liefert, bevor das
-Diktat-Schema (P4) gebaut wird. P4 setzt P1–P3 voraus (sonst gibt es nichts, worauf die Gruppe
+Diktat-Schema (P4) gebaut wird. P4 setzt P1–P3 voraus (sonst gibt es nichts, worauf die Reihenfolge
 abgebildet wird); der Vorlagenabgleich in P4 setzt P3 voraus.
 
 ---
 
 ## 11. Risiken
 
-1. **Grammatik-Grenze des Diktats:** drei Skalare gelten als billig, gemessen ist es nicht. Erst ein
-   Aufruf beweist es (mit Ja). Rückfall auf zwei Felder ist definiert.
-2. **Übergruppierung durch das Modell:** lose Aufzählungen mit «dann» werden zu einer Gruppe.
-   Abhilfe: Prompt-Regel mit Negativbeispiel, Negativfälle in der Messreihe, «Gruppe auflösen» in
-   der Prüfliste.
+1. **Grammatik-Grenze des Diktats:** Schalter und Zahlenliste gelten als billig, gemessen ist es
+   nicht. Erst ein Aufruf beweist es (mit Ja). Rückfall auf ein Feld ist definiert.
+2. **Übergruppierung durch das Modell:** lose Aufzählungen mit «dann» werden zu Schritten einer Aufgabe.
+   Abhilfe: Prompt-Regel mit Negativbeispiel, Negativfälle in der Messreihe (d58 bis d61), «Als
+   eigene Aufgaben» in der Prüfliste (alles gebaut).
 3. **Zwei Zeitbegriffe:** `ready_at` (minutengenau, abgeleitet) neben `earliestStartAt`
    (tagesgenau, von Hand). Klar benennen, nie mischen, in der Oberfläche unterschiedlich beschriften
    («ab 11:10» gegen «frühestens Mo 28.12.»).
@@ -666,3 +646,25 @@ Migration `1788700000000-DictationSamples`. Abweichungen von Abschnitt 9 und Pr�
   fallen die Parameter jetzt weg (`quiet-dictation-logger.ts`).
 - **Nicht erfasst:** Texte, in denen die KI gar nichts fand (es gibt keine Prüfliste), und ein späteres
   «Rückgängig» übernommener Änderungen.
+
+---
+
+## 16. Unteraufgaben im Diktat, vorgezogen (24.12.2026)
+
+Anlass (Luca): «Ich wollte mittels Diktat Unteraufgaben oder Punkte zu einer Aufgabe hinzufügen. Das
+hat aber nicht geklappt. Er hat dies alles als eigene Aufgaben erkannt.» Bewilligt samt Messreihe.
+
+- **Umfang:** neue Aufgabe mit Punkten und Punkte zu einer bestehenden Aufgabe. **Ohne** Reihenfolge
+  zwischen den Punkten, Wartezeiten und Vorlagen (P1 bis P4).
+- **Feld:** eine Textliste `steps` am Eintrag statt eines Gruppennamens je Schritt. Kleinste Änderung
+  der Grammatik (59 Zeichen), keine Zuordnung über Namen, und Aufgabe und Punkte stehen auf einer Karte.
+  Ein Punkt hat dafür nur einen Titel: Eigene Fristen, Orte und Dauern bleiben im Text.
+- **Verhalten:** `docs/spec-diktat.md` (neue Aufgabe) und `docs/spec-diktat-aendern.md` (ergänzen,
+  Rückgängig), je oberster Hinweis.
+- **Messreihe vom 24.12.2026:** 57 von 63 Fällen ganz richtig, 917 von 929 Prüfungen, 0.56 $;
+  Unteraufgaben (d53 bis d63) 10 von 11. Der eine Fehler ist der Hauptwunsch: d54 «Bei Ferien
+  vorbereiten noch Reiseapotheke und Ladekabel dazu» kam als neue Aufgabe (ebenso d49 mit einem Ort).
+- **Auffangnetz statt neuer Anleitung:** Der Server kennt die offenen Aufgaben, die KI nicht. Stimmt der
+  Titel genau und ist sonst nichts gesagt, wird daraus die Änderungskarte; sonst hilft der Knopf «Zu
+  ‹Titel› hinzufügen». Weicht der Titel ab, bleibt es eine neue Aufgabe: Raten wäre schlimmer.
+- In der Oberfläche heissen die Punkte wie im Aufgabendialog **«Unteraufgaben»**; «Schritte» kommt mit P1.

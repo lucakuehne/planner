@@ -25,13 +25,19 @@ const names = new Map(SHOPS.map((shop) => [shop.id, shop.name]))
 const ctx = context()
 const edit = { today: ctx.today, shops: ctx.shops }
 
-function card(proposed: DictationDraft, adopted: DictationDraft | null, duplicate = false) {
+function card(
+  proposed: DictationDraft,
+  adopted: DictationDraft | null,
+  duplicate = false,
+  separate: DictationDraft[] = [],
+) {
   const wire: DictationSampleWireCard = {
     entryId: '00000000-0000-4000-8000-000000000001',
     modelEntry: {},
     proposed: toSampleDraft(proposed)!,
     adopted: adopted && toAdoptedSampleDraft(adopted, toSampleDraft(proposed)!),
     duplicate,
+    separate: separate.map((draft) => toSampleDraft(draft)!),
   }
   return sampleCardOf(wire, names)
 }
@@ -59,6 +65,8 @@ const target = (entityId: string, title: string) => ({
     statusCategory: 'OPEN' as const,
     places: [],
     errand: false,
+    openSteps: [],
+    parent: null,
   },
 })
 const change = {

@@ -8,6 +8,7 @@ import type {
   DictationFlagField,
   DictationShopRef,
 } from '../contracts/dictation.js'
+import { DICTATION_MAX_STEPS } from '../contracts/dictation.js'
 import { MAX_TASK_PLACES } from '../contracts/tasks.js'
 import { addPlainDays } from '../procurement/plain-date.js'
 import { resolveShopQuery, shopNameFromQuery } from '../procurement/shop-query.js'
@@ -111,6 +112,7 @@ function derivedInvalid(
         for (const code of shopProblems(ref, shops)) need(true, 'places', code)
       }
       need(draft.places.length > MAX_TASK_PLACES, 'places', 'PLACES_TOO_MANY')
+      need(draft.steps.length > DICTATION_MAX_STEPS, 'steps', 'STEPS_TOO_MANY')
       break
     case 'EVENT': {
       need(titleEmpty, 'title', 'TITLE_MISSING')
@@ -388,7 +390,11 @@ export function applyDraftEdit<D extends DictationCommittableDraft>(
     (draft.kind === 'EVENT' &&
       (changed.includes('date') || changed.includes('endDate') || endDateDerived)) ||
     (draft.kind === 'SHIPMENT' && changed.includes('tracking'))
-  let result: DictationCommittableDraft = { ...next, flags }
+  // «Zweimal genannt …» beschreibt die gesagten Unteraufgaben, nicht die bearbeiteten.
+  const hints = changed.includes('steps')
+    ? next.hints.filter((h) => h.code !== 'STEPS_REPEATED')
+    : next.hints
+  let result: DictationCommittableDraft = { ...next, flags, hints }
   if (keyChanged) {
     result = { ...result, duplicate: null }
     if (result.kind === 'ITEM' && !changed.includes('relist')) result = { ...result, relist: false }

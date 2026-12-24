@@ -1,6 +1,6 @@
 {
-  "version": 5,
-  "description": "Messreihe Diktat-Erfassung (Paket 0, docs/entwurf-diktat.md): 30 erfundene Diktate mit erwartetem Modellergebnis. Keine echten Personendaten. Ab Version 4 (14.12.2026) dazu Änderungen an Bestehendem: d31 und d32 umgeschrieben, d33 bis d44 neu (docs/spec-diktat-aendern.md, 17). Ab Version 5 (15.12.2026) Orte im Diktat (Paket D1, docs/entwurf-orte-reihenfolge-nachfragen.md 10.2): shop heisst places (Liste), targetShop heisst targetPlace, neu removePlaces; d45 bis d52 neu.",
+  "version": 6,
+  "description": "Messreihe Diktat-Erfassung (Paket 0, docs/entwurf-diktat.md): 30 erfundene Diktate mit erwartetem Modellergebnis. Keine echten Personendaten. Ab Version 4 (14.12.2026) dazu Änderungen an Bestehendem: d31 und d32 umgeschrieben, d33 bis d44 neu (docs/spec-diktat-aendern.md, 17). Ab Version 5 (15.12.2026) Orte im Diktat (Paket D1, docs/entwurf-orte-reihenfolge-nachfragen.md 10.2): shop heisst places (Liste), targetShop heisst targetPlace, neu removePlaces; d45 bis d52 neu. Ab Version 6 (24.12.2026) Unteraufgaben im Diktat: neu steps; d53 bis d63 neu.",
   "context": {
     "dictatedAt": "2026-12-02T09:15:00+01:00",
     "timezone": "Europe/Zurich",
@@ -63,7 +63,8 @@
       "removePlaces": "nur CHANGE: Orte, die wegfallen (Liste)",
       "shiftMinutes": "relative Verschiebung in Minuten, frueher negativ; 0 = Platzhalter",
       "targetDate": "bisheriges Datum des bestehenden Eintrags (Datumsfeld)",
-      "targetTime": "bisherige Uhrzeit des bestehenden Eintrags (Uhrzeitfeld)"
+      "targetTime": "bisherige Uhrzeit des bestehenden Eintrags (Uhrzeitfeld)",
+      "steps": "Liste kurzer Titel: Aufgabe ihre Unteraufgaben, Aenderung an einer Aufgabe die, die dazukommen"
     },
     "scorerAliases": {
       "busy": "Erwartungsschluessel; der Bewerter liest ihn als !showAsFree",
@@ -92,7 +93,8 @@
       "maxEntries": "hoechstens so viele Eintraege",
       "forbiddenTitles": "kein Eintrag enthaelt eines dieser Woerter im Titel"
     },
-    "placeListRule": "places und removePlaces: gleiche Anzahl, jeder erwartete Ort entspricht einem gelieferten (Reihenfolge egal). Ein einzelner Text als Erwartung heisst genau dieser eine Ort."
+    "placeListRule": "places und removePlaces: gleiche Anzahl, jeder erwartete Ort entspricht einem gelieferten (Reihenfolge egal). Ein einzelner Text als Erwartung heisst genau dieser eine Ort.",
+    "stepListRule": "steps: gleiche Anzahl, jeder erwartete Text steht im gelieferten Punkt an derselben Stelle (ohne Gross/Klein, gesagte Reihenfolge). Ein Element darf auch eine Liste von Varianten sein."
   },
   "cases": [
     {
@@ -2017,6 +2019,332 @@
             "titleAny": ["Lampe"],
             "fields": {},
             "mustNotHave": ["places", "location"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d53-aufgabe-mit-punkten",
+      "title": "Neue Aufgabe mit drei Unteraufgaben",
+      "text": "Ferien vorbereiten: Pass prüfen, Koffer packen, Katze organisieren.",
+      "focus": ["punkte", "neue aufgabe"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "TASK",
+            "titleAny": ["Ferien"],
+            "fields": {
+              "steps": ["Pass", "Koffer", "Katze"]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d54-punkte-ergaenzen",
+      "title": "Zwei Punkte zu einer bestehenden Aufgabe",
+      "text": "Bei Ferien vorbereiten noch Reiseapotheke und Ladekabel dazu.",
+      "focus": ["punkte", "aenderung inhalt", "punkte ergaenzen"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "CHANGE",
+            "titleAny": ["Ferien"],
+            "fields": {
+              "changeOp": "UPDATE",
+              "targetKind": {
+                "any": ["TASK", "NONE"]
+              },
+              "steps": ["Reiseapotheke", "Ladekabel"]
+            },
+            "mustNotHave": ["note", "places"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d55-unteraufgaben-hinzufuegen",
+      "title": "Mehrere Unteraufgaben ausdrücklich hinzufügen",
+      "text": "Füge zur Aufgabe Velo flicken die Unteraufgaben Schlauch wechseln, Kette ölen und Bremsen einstellen hinzu.",
+      "focus": ["punkte", "aenderung inhalt", "punkte ergaenzen"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "CHANGE",
+            "titleAny": ["Velo"],
+            "fields": {
+              "changeOp": "UPDATE",
+              "targetKind": {
+                "any": ["TASK", "NONE"]
+              },
+              "steps": ["Schlauch", "Kette", "Bremsen"]
+            },
+            "mustNotHave": ["note", "places"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d56-punkte-gemischt",
+      "title": "Aufgabe mit Punkten, dazu Termin und Einkauf",
+      "text": "Umzug organisieren bis Ende Monat, mit den Punkten Nachmieter suchen, Zügelfirma anfragen und Adresse ändern. Am Freitag um 14 Uhr Coiffeur, und Abfallsäcke im Coop.",
+      "focus": ["punkte", "neue aufgabe", "gemischt"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "TASK",
+            "titleAny": ["Umzug"],
+            "fields": {
+              "dueDate": {
+                "value": "2026-12-31",
+                "basis": "MONTH_END",
+                "offset": 0
+              },
+              "steps": ["Nachmieter", ["Zügelfirma", "Umzugsfirma"], "Adresse"]
+            }
+          },
+          {
+            "kind": "EVENT",
+            "titleAny": ["Coiffeur"],
+            "fields": {
+              "date": {
+                "value": "2026-12-04",
+                "basis": "WEEKDAY",
+                "weekday": "FR"
+              },
+              "startTime": {
+                "value": "14:00",
+                "basis": "EXACT"
+              }
+            },
+            "mustNotHave": ["steps"]
+          },
+          {
+            "kind": "PURCHASE",
+            "titleAny": ["Abfallsäcke"],
+            "fields": {
+              "places": ["Coop"]
+            },
+            "mustNotHave": ["steps"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d57-punkte-im-selben-diktat",
+      "title": "Punkte zu einer eben erst genannten Aufgabe",
+      "text": "Neue Aufgabe Weihnachtsessen vorbereiten, mit Menü festlegen und Wein auswählen. Ach ja, zum Weihnachtsessen gehört auch noch Tischdekoration basteln.",
+      "focus": ["punkte", "neue aufgabe", "selbes diktat"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "TASK",
+            "titleAny": ["Weihnachtsessen"],
+            "fields": {
+              "steps": ["Menü", "Wein", ["Tischdeko", "dekoration"]]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d58-zweck-kein-vorhaben",
+      "title": "Negativ: Einkäufe mit genanntem Zweck",
+      "text": "Für das Fondue muss ich noch Käse, Brot und Weisswein kaufen.",
+      "focus": ["punkte", "negativ"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "PURCHASE",
+            "titleAny": ["Käse"],
+            "fields": {},
+            "mustNotHave": ["steps"]
+          },
+          {
+            "kind": "PURCHASE",
+            "titleAny": ["Brot"],
+            "fields": {},
+            "mustNotHave": ["steps"]
+          },
+          {
+            "kind": "PURCHASE",
+            "titleAny": ["Weisswein"],
+            "fields": {},
+            "mustNotHave": ["steps"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d59-einkaufsliste",
+      "title": "Negativ: Einkaufsliste nach einem Doppelpunkt",
+      "text": "In der Migros: Milch, Butter und Spaghetti.",
+      "focus": ["punkte", "negativ"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "PURCHASE",
+            "titleAny": ["Milch"],
+            "fields": {
+              "places": ["Migros"]
+            },
+            "mustNotHave": ["steps"]
+          },
+          {
+            "kind": "PURCHASE",
+            "titleAny": ["Butter"],
+            "fields": {
+              "places": ["Migros"]
+            },
+            "mustNotHave": ["steps"]
+          },
+          {
+            "kind": "PURCHASE",
+            "titleAny": ["Spaghetti"],
+            "fields": {
+              "places": ["Migros"]
+            },
+            "mustNotHave": ["steps"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d60-vorhaben-ohne-punkte",
+      "title": "Negativ: ein Vorhaben ohne genannte Punkte",
+      "text": "Bis Ende Monat die Wohnungsübergabe vorbereiten.",
+      "focus": ["punkte", "negativ", "nichts erfinden"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "TASK",
+            "titleAny": ["Wohnungsübergabe"],
+            "fields": {
+              "dueDate": {
+                "value": "2026-12-31",
+                "basis": "MONTH_END",
+                "offset": 0
+              }
+            },
+            "mustNotHave": ["steps"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d61-drei-unabhaengige-danach",
+      "title": "Negativ: drei unabhängige Aufgaben mit «danach»",
+      "text": "Morgen die Blumen giessen, danach die Eltern anrufen und am Samstag das Altglas entsorgen.",
+      "focus": ["punkte", "negativ"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "TASK",
+            "titleAny": ["Blumen"],
+            "fields": {
+              "onDate": {
+                "value": "2026-12-03",
+                "basis": "TODAY_OFFSET",
+                "offset": 1
+              }
+            },
+            "mustNotHave": ["steps"]
+          },
+          {
+            "kind": "TASK",
+            "titleAny": ["Eltern"],
+            "fields": {},
+            "mustNotHave": ["steps"]
+          },
+          {
+            "kind": "TASK",
+            "titleAny": ["Altglas"],
+            "fields": {
+              "onDate": {
+                "value": "2026-12-05",
+                "basis": "WEEKDAY",
+                "weekday": "SA"
+              }
+            },
+            "mustNotHave": ["steps"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d62-ueberschrift-tag",
+      "title": "Negativ: ein Tag als Überschrift einer Aufzählung",
+      "text": "Am Samstag noch: Altpapier bündeln, Velo putzen und Grosi anrufen.",
+      "focus": ["punkte", "negativ"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "TASK",
+            "titleAny": ["Altpapier"],
+            "fields": {
+              "onDate": {
+                "value": "2026-12-05",
+                "basis": "WEEKDAY",
+                "weekday": "SA"
+              }
+            },
+            "mustNotHave": ["steps"]
+          },
+          {
+            "kind": "TASK",
+            "titleAny": ["Velo"],
+            "fields": {
+              "onDate": {
+                "value": "2026-12-05",
+                "basis": "WEEKDAY",
+                "weekday": "SA"
+              }
+            },
+            "mustNotHave": ["steps"]
+          },
+          {
+            "kind": "TASK",
+            "titleAny": ["Grosi"],
+            "fields": {
+              "onDate": {
+                "value": "2026-12-05",
+                "basis": "WEEKDAY",
+                "weekday": "SA"
+              }
+            },
+            "mustNotHave": ["steps"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d63-punkt-streichen",
+      "title": "Einen einzelnen Punkt streichen, nicht die ganze Aufgabe",
+      "text": "Bei Ferien vorbereiten den Punkt Koffer packen streichen.",
+      "focus": ["punkte", "aenderung loeschen"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "CHANGE",
+            "titleAny": ["Koffer"],
+            "fields": {
+              "changeOp": "DELETE",
+              "targetKind": {
+                "any": ["TASK", "NONE"]
+              }
+            },
+            "mustNotHave": ["steps"]
           }
         ]
       }

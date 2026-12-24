@@ -47,13 +47,16 @@ function schedule(id: number): void {
  * **Nichts wird versendet** — kein E-Mail, kein Push. Was eine Benachrichtigung
  * ist, steht ausserdem dauerhaft im Benachrichtigungszentrum; wer die
  * Einblendung verpasst, findet sie dort.
+ *
+ * Liefert die Kennung für `dismissNotice`, falls der Hinweis vorher ungültig wird.
  */
-export function showNotice(title: string, body: string, action?: NoticeAction): void {
+export function showNotice(title: string, body: string, action?: NoticeAction): number {
   counter += 1
   const id = counter
   notices.value = [...notices.value, action ? { id, title, body, action } : { id, title, body }]
   lifetimes.set(id, action ? ACTION_LIFETIME_MS : LIFETIME_MS)
   schedule(id)
+  return id
 }
 
 /**

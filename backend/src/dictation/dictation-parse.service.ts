@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
 import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common'
 import {
+  asSupplement,
   buildParsedCards,
   dictationResultPayloadSchema,
   effectiveDictatedAt,
@@ -305,18 +306,16 @@ export class DictationParseService {
       .map((card) => probeOf(card.draft))
       .filter((probe): probe is DuplicateProbe => probe !== null)
     // Änderungskarten: der Server sucht den gemeinten Eintrag (nach dem Aufruf, nichts geht an Claude).
-    const searches: TargetSearch[] = first.cards.flatMap((card) =>
-      card.draft.kind === 'CHANGE'
-        ? [
-            {
-              targetKind: card.draft.targetKind,
-              query: card.draft.query,
-              op: card.draft.op,
-              ready: card.draft.changes.ready === true,
-            },
-          ]
-        : [],
-    )
+    const searches: TargetSearch[] = first.cards.flatMap(({ draft, modelEntry }) => {
+      if (draft.kind === 'CHANGE') {
+        const { targetKind, query, op, changes } = draft
+        return [{ targetKind, query, op, ready: changes.ready === true }]
+      }
+      // Auffangnetz: Vielleicht gibt es die «neue» Aufgabe schon und sie wird nur ergänzt.
+      if (draft.kind !== 'TASK' || asSupplement(modelEntry) === null) return []
+      const query = { title: draft.title, day: null, dayFlexible: false, time: null, shop: null }
+      return [{ targetKind: 'TASK', query, op: 'UPDATE', ready: false }]
+    })
 
     let built = first
     if (probes.length > 0 || searches.length > 0) {

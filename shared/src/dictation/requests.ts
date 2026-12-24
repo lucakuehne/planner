@@ -22,6 +22,7 @@ import { endOfLocalDayExclusive, startOfLocalDay, type PlainDate } from '../time
 import { resolveWallClock } from '../time/wall-clock.js'
 import { isRedFlag } from './flags.js'
 import { validateDraft } from './recheck.js'
+import { cleanSteps } from './steps.js'
 
 /**
  * Vom Entwurf zum Create-Request (`docs/spec-diktat.md`, 3.4.8). Wanduhrzeit
@@ -41,7 +42,11 @@ export type DictationCreateRequest =
   | {
       kind: 'TASK'
       /** `places` statt `placeIds`: neue Orte legt erst der Server an (Paket D1). */
-      request: Omit<CreateTaskRequest, 'placeIds'> & { places?: DictationShopInput[] }
+      request: Omit<CreateTaskRequest, 'placeIds'> & {
+        places?: DictationShopInput[]
+        /** Titel der Unteraufgaben, in Reihenfolge; der Server legt sie mit an. */
+        steps?: string[]
+      }
     }
   | { kind: 'EVENT'; request: CreateEventRequest }
   | {
@@ -124,6 +129,7 @@ function taskRequest(draft: DictationTaskDraft): DictationRequestResult {
     }
   }
   const places = shopInputs(draft.places)
+  const { steps } = cleanSteps(draft.steps)
   return {
     ok: true,
     value: {
@@ -131,6 +137,7 @@ function taskRequest(draft: DictationTaskDraft): DictationRequestResult {
       request: {
         // Mögliche Orte (Paket D1); diktierte Aufgaben werden nie Gänge (kein `shopId`).
         ...(places.length > 0 ? { places } : {}),
+        ...(steps.length > 0 ? { steps } : {}),
         title: draft.title.trim(),
         descriptionMd: draft.description,
         // Nicht schon exklusiv: `normalizeTaskDate` macht auf dem Server den Folgetag daraus.

@@ -500,6 +500,12 @@ async function submit(): Promise<void> {
         >
           ‹{{ dictationDraft.fragment }}›
         </p>
+        <p
+          v-if="draftMode && dictationDraft && dictationDraft.steps.length > 0"
+          class="w-full text-sm text-muted-foreground"
+        >
+          Unteraufgaben (in der Karte bearbeiten): {{ dictationDraft.steps.join(', ') }}
+        </p>
         <SaveAsTemplate
           v-if="task"
           entity-type="TASK"

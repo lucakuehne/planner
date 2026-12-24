@@ -1,18 +1,21 @@
 <script setup lang="ts">
 import type { DictationTargetCandidate } from '@planner/shared'
-import { useId } from 'vue'
+import { computed, useId } from 'vue'
+import { targetDetails } from '@/lib/dictation-review'
 
 /**
  * Welcher bestehende Eintrag gemeint ist (`docs/spec-diktat-aendern.md`,
  * 10.1): eine Radio-Gruppe mit den Kandidaten der Suche, je mit ihrer
- * Kurzbezeichnung. Trefferfläche mindestens 44 px.
+ * Kurzbezeichnung, bei gleich lautenden mit dem, was sie unterscheidet.
+ * Trefferfläche mindestens 44 px.
  */
-defineProps<{
+const props = defineProps<{
   candidates: DictationTargetCandidate[]
   selected: string | null
 }>()
 const emit = defineEmits<{ choose: [string] }>()
 const name = useId()
+const details = computed(() => targetDetails(props.candidates))
 </script>
 
 <template>
@@ -31,7 +34,12 @@ const name = useId()
         :checked="selected === candidate.entityId"
         @change="emit('choose', candidate.entityId)"
       />
-      <span class="min-w-0 break-words">{{ candidate.label }}</span>
+      <span class="min-w-0 py-1 break-words">
+        {{ candidate.label }}
+        <span v-if="details.has(candidate.entityId)" class="block text-xs text-muted-foreground">
+          {{ details.get(candidate.entityId) }}
+        </span>
+      </span>
     </label>
   </div>
 </template>

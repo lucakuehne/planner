@@ -172,6 +172,7 @@ export class DictationSamplesService {
       request.cards.flatMap((card) => [
         ...sampleShopIds(card.proposed),
         ...(card.adopted ? sampleShopIds(card.adopted) : []),
+        ...card.separate.flatMap(sampleShopIds),
       ]),
     )
     if (ids.size === 0) return new Map()
@@ -214,7 +215,9 @@ export class DictationSamplesService {
     )
     const row = rows[0]
     if (!row) throw new NotFoundException(NOT_FOUND)
-    return { ...toListItem(row), text: row.text, model: row.model, cards: row.outcome }
+    // Proben von vor den Unteraufgaben kennen `separate` nicht.
+    const cards = row.outcome.map((card) => ({ ...card, separate: card.separate ?? [] }))
+    return { ...toListItem(row), text: row.text, model: row.model, cards }
   }
 
   async update(

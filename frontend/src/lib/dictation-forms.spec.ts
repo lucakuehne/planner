@@ -78,6 +78,7 @@ const task: DictationTaskDraft = {
   dueDate: '2026-12-04',
   estimatedMinutes: 45,
   places: [],
+  steps: [],
   tagIds: ['tag-arbeit'],
 }
 

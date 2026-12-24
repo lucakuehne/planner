@@ -150,6 +150,7 @@ export const DICTATION_UNSURE_FIELDS = [
   'quantity',
   'places',
   'removePlaces',
+  'steps',
   'shipmentType',
   'merchant',
   'pickupPlace',
@@ -227,6 +228,13 @@ export const dictationModelEntrySchema = z.strictObject({
   /** Nur bei CHANGE: Orte, die eine Aufgabe bzw. Besorgung nicht mehr hat. */
   removePlaces: z.array(z.string()).default([]),
   neededBy: dateField,
+
+  /**
+   * Aufgabe: ihre Unteraufgaben («Ferien vorbereiten: Pass prüfen, …»);
+   * Änderung an einer Aufgabe: Punkte, die dazukommen. Je Punkt ein kurzer
+   * Titel. Mit Vorgabe für ältere gespeicherte Formen.
+   */
+  steps: z.array(z.string()).default([]),
 
   // Sendung
   shipmentType: z.enum(DICTATION_SHIPMENT_TYPES),

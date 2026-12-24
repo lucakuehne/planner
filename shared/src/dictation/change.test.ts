@@ -76,6 +76,8 @@ const offerte: Extract<DictationTargetSnapshot, { kind: 'TASK' }> = {
   estimatedMinutes: null,
   places: [],
   errand: false,
+  openSteps: [],
+  parent: null,
   statusCategory: 'OPEN',
 }
 const eier: Extract<DictationTargetSnapshot, { kind: 'ITEM' }> = {
@@ -656,7 +658,7 @@ describe('stattdessen neu anlegen', () => {
     const asEvent = switchCardKind(cardState, 'EVENT', ctx)
     expect(asEvent.draft.kind).toBe('EVENT')
     expect(asEvent.previousDrafts.CHANGE?.kind).toBe('CHANGE')
-    expect(restoreChangeCard(asEvent).draft.kind).toBe('CHANGE')
+    expect(restoreChangeCard(asEvent, ctx).draft.kind).toBe('CHANGE')
   })
 
   it('Suche im Kontext: Kandidaten mit vorher', () => {

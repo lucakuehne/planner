@@ -49,6 +49,8 @@ describe('undoDecision', () => {
       estimatedMinutes: null,
       places: [],
       errand: false,
+      openSteps: [],
+      parent: null,
       statusCategory: 'DONE',
     }
     expect(
@@ -71,6 +73,8 @@ describe('undoDecision', () => {
       estimatedMinutes: null,
       places: [],
       errand: false,
+      openSteps: [],
+      parent: null,
       statusCategory: 'OPEN',
     }
     const legacy = ['priority', 'title'] as unknown as TouchedField[]

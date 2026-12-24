@@ -103,6 +103,25 @@ watch(
   },
 )
 
+/** Auf den Titel: Er sagt, welche Karte es ist. Der erste Knopf wechselte bloss die Art. */
+function focusCard(entryId: string): void {
+  root.value
+    ?.querySelector<HTMLElement>(`[id="dictation-card-${entryId}"] [data-card-title]`)
+    ?.focus()
+}
+
+// Trennen, Zusammenfassen und «Neue Aufgabe …» entfernen den gedrückten Knopf:
+// Der Fokus geht zur Karte, die daraus wurde, statt verloren.
+watch(
+  () => dictation.landingCardId.value,
+  async (entryId) => {
+    if (!entryId) return
+    dictation.landingCardId.value = null
+    await nextTick()
+    focusCard(entryId)
+  },
+)
+
 function toggleOpen(entryId: string): void {
   openCardId.value = openCardId.value === entryId ? null : entryId
 }
@@ -228,7 +247,7 @@ function restoreFocus(entryId: string): void {
       target.focus()
       return
     }
-    root.value?.querySelector<HTMLElement>(`[id="dictation-card-${entryId}"] button`)?.focus()
+    focusCard(entryId)
   })
 }
 

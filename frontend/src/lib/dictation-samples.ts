@@ -5,6 +5,7 @@ import {
   localDateOf,
   toAdoptedSampleDraft,
   toSampleDraft,
+  type DictationDraft,
   type DictationParseResponse,
   type DictationSampleCard,
   type DictationSampleListItem,
@@ -36,6 +37,7 @@ export function traceOf(cards: DictationParseResponse['cards']): DictationSample
             proposed,
             adopted: null,
             duplicate: false,
+            separate: [],
           },
         ]
       : []
@@ -48,16 +50,45 @@ export function traceAdopted(
   saved: ReadonlySet<string>,
 ): DictationSection[] {
   const drafts = new Map(record.cards.map((card) => [card.entryId, card.draft]))
+  // «Als eigene Aufgaben» übernommene Unteraufgaben zählen zu ihrer Karte.
+  const separate = new Map<string, DictationSampleWireCard['separate']>()
+  for (const card of record.cards) {
+    const draft = card.splitFrom && saved.has(card.entryId) ? toSampleDraft(card.draft) : null
+    if (!draft || !card.splitFrom) continue
+    separate.set(card.splitFrom, [...(separate.get(card.splitFrom) ?? []), draft])
+  }
   return record.sections.map((section) => {
-    if (!section.trace?.some((card) => saved.has(card.entryId))) return section
+    if (!section.trace?.some((c) => saved.has(c.entryId) || separate.has(c.entryId))) {
+      return section
+    }
     return {
       ...section,
       trace: section.trace.map((card) => {
         const draft = saved.has(card.entryId) ? drafts.get(card.entryId) : undefined
-        return draft ? { ...card, adopted: toAdoptedSampleDraft(draft, card.proposed) } : card
+        const own = separate.get(card.entryId)
+        return {
+          ...card,
+          ...(draft ? { adopted: toAdoptedSampleDraft(draft, card.proposed) } : {}),
+          ...(own ? { separate: [...(card.separate ?? []), ...own] } : {}),
+        }
       }),
     }
   })
+}
+
+/**
+ * Weggelassen, weil es das schon gibt: als Duplikat, als Ergänzung einer
+ * bestehenden Aufgabe (Auffangnetz) oder weil alle Punkte schon dort stehen.
+ * Die KI hat dann nichts Falsches gehört.
+ */
+function existsAlready(draft: DictationDraft): boolean {
+  if (draft.kind === 'CHANGE') {
+    return (
+      draft.flags.some((flag) => flag.code === 'STEPS_EXIST') ||
+      draft.hints.some((hint) => hint.code === 'TASK_EXISTS')
+    )
+  }
+  return 'duplicate' in draft && draft.duplicate !== null
 }
 
 // ── Am Ende des Durchgangs ───────────────────────────────────────────────────
@@ -88,9 +119,13 @@ export function finishedSamples(
     if (!section.trace?.length || !section.parseId || !section.dictatedAt) return []
     const flagged = section.flagged ?? null
     if (options.flaggedOnly && !flagged) return []
-    if (!flagged && section.trace.some((card) => !card.adopted && uncertain.has(card.entryId))) {
-      return []
-    }
+    const unanswered =
+      section.trace.some((card) => !card.adopted && uncertain.has(card.entryId)) ||
+      from.cards.some(
+        (card) =>
+          card.splitFrom && card.sectionId === section.sectionId && uncertain.has(card.entryId),
+      )
+    if (!flagged && unanswered) return []
     return [
       {
         dictationId: from.dictationId,
@@ -102,12 +137,7 @@ export function finishedSamples(
         note: flagged?.note?.trim() || null,
         cards: section.trace.map((trace) => {
           const draft = cards.get(trace.entryId)?.draft
-          const duplicate =
-            trace.adopted === null &&
-            draft !== undefined &&
-            'duplicate' in draft &&
-            draft.duplicate !== null
-          return { ...trace, duplicate }
+          return { ...trace, duplicate: trace.adopted === null && !!draft && existsAlready(draft) }
         }),
       },
     ]
@@ -131,6 +161,7 @@ const FIELD_LABELS: Record<string, string> = {
   durationMinutes: 'Dauer (Minuten)',
   shiftMinutes: 'Verschieben (Minuten)',
   places: 'Orte',
+  steps: 'Unteraufgaben',
   shops: 'Orte',
   removePlaces: 'Orte entfernen',
   allDay: 'Ganztägig',
@@ -235,6 +266,14 @@ export function sampleRows(card: DictationSampleCard, today?: string): SampleRow
       changed: changed.has(field),
     }))
     .filter((row) => row.proposed !== '–' || (row.adopted !== null && row.adopted !== '–'))
+}
+
+/** Unteraufgaben, die als eigene Einträge übernommen wurden: «Keller aufräumen (Aufgabe)». */
+export function separateEntries(card: Pick<DictationSampleCard, 'separate'>): string[] {
+  return (card.separate ?? []).map((side) => {
+    const kind = SAMPLE_KIND_LABELS[side.kind] ?? side.kind
+    return `${String(side.values.title ?? '')} (${kind})`
+  })
 }
 
 /** «2 bearbeitet, 1 verworfen» bzw. «3 unverändert». */

@@ -2,6 +2,7 @@
 import {
   DICTATION_FLAG_TEXTS,
   DICTATION_HINT_TEXTS,
+  canRestoreChange,
   formatDictationDay,
   type DictationExistingDuplicate,
   type DictationFlag,
@@ -11,12 +12,14 @@ import {
   type ShopDto,
   type TagDto,
 } from '@planner/shared'
-import { Check, Copy, Info, X } from 'lucide-vue-next'
+import { Check, Copy, Info, ListPlus, X } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
+import Button from '@/components/ui/Button.vue'
 import { injectDictation } from '@/composables/useDictation'
 import { formatDuration } from '@/composables/useFormat'
 import type { DictationCard } from '@/lib/dictation-drafts'
 import { DICTATION_KIND_LABELS, isRed } from '@/lib/dictation-review'
+import { addableTarget } from '@/lib/dictation-steps'
 import { TAGS_ENABLED } from '@/lib/features'
 import DictationCardEditor from './DictationCardEditor.vue'
 import DictationChangeCard from './DictationChangeCard.vue'
@@ -58,6 +61,18 @@ const pickerOpen = ref(false)
 const activeChip = ref<string | null>(null)
 
 const draft = computed(() => props.card.draft)
+/** «Als eigene Aufgaben» zurücknehmen: der Titel der ursprünglichen Aufgabe. */
+const rejoinTitle = computed(() =>
+  props.card.splitFrom ? dictation.rejoinOffer(props.card.entryId) : null,
+)
+
+/** Die Aufgabe gibt es schon: Punkte und Orte lassen sich dort anhängen. */
+const addable = computed(() => addableTarget(props.card) !== null)
+const adding = computed(() => dictation.adding.value.has(props.card.entryId))
+/** «Zurück zur Änderung» nur, solange dort noch etwas zu ändern bliebe. */
+const restorable = computed(() =>
+  canRestoreChange(props.card, { today: props.today, shops: props.shops }),
+)
 
 /** Ein Wort je Feld, für Marken ohne eigenen Wert («! Ende»). */
 const FIELD_WORDS: Record<DictationFlagField, string> = {
@@ -81,6 +96,7 @@ const FIELD_WORDS: Record<DictationFlagField, string> = {
   neededBy: 'bis',
   shops: 'Ort',
   places: 'Orte',
+  steps: 'Unteraufgaben',
   shipmentType: 'Sendungsart',
   merchant: 'Händler',
   pickupPlace: 'Abholort',
@@ -450,6 +466,7 @@ function chipClass(chip: Chip): string {
       <button
         type="button"
         class="min-h-11 min-w-0 flex-1 py-2 text-left font-medium"
+        data-card-title
         :aria-expanded="open"
         @click="emit('toggleOpen')"
       >
@@ -518,6 +535,33 @@ function chipClass(chip: Chip): string {
     </ul>
     <p v-if="activeReasons" class="text-xs" role="status">{{ activeReasons }}</p>
 
+    <!--
+      Unteraufgaben; aufgeklappt zeigt sie der Editor. Ein Tipp öffnet die Karte wie
+      der Titel; für Tastatur und Vorlesen bleibt der Titel der Knopf dazu.
+    -->
+    <ul
+      v-if="draft.kind === 'TASK' && draft.steps.length > 0 && !open"
+      class="cursor-pointer space-y-0.5 border-l-2 pl-3 text-sm"
+      aria-label="Unteraufgaben"
+      data-testid="dictation-card-steps"
+      @click="emit('toggleOpen')"
+    >
+      <li v-for="(step, index) in draft.steps" :key="index" class="break-words">{{ step }}</li>
+    </ul>
+
+    <Button
+      v-if="addable"
+      type="button"
+      variant="outline"
+      class="h-auto min-h-11 max-w-full min-w-0 py-2 text-left whitespace-normal max-md:h-auto"
+      data-testid="dictation-add-to-task"
+      :loading="adding"
+      @click="dictation.addToExisting(card.entryId)"
+    >
+      <ListPlus v-if="!adding" class="size-4 shrink-0" aria-hidden="true" />
+      <span class="min-w-0 break-words">Zu «{{ draft.title }}» hinzufügen</span>
+    </Button>
+
     <!-- Graue Hinweise -->
     <div class="space-y-1 text-xs text-muted-foreground">
       <button
@@ -542,6 +586,23 @@ function chipClass(chip: Chip): string {
       <p v-if="card.lostCheck" class="text-foreground">
         Haken entfernt: inzwischen gibt es einen gleichen Eintrag.
       </p>
+      <button
+        v-if="rejoinTitle !== null"
+        type="button"
+        class="block min-h-11 max-w-full text-left break-words underline underline-offset-2"
+        data-testid="dictation-rejoin"
+        @click="dictation.rejoinSteps(card.entryId)"
+      >
+        Wieder als Unteraufgaben von «{{ rejoinTitle }}» zusammenfassen
+      </button>
+      <button
+        v-if="restorable"
+        type="button"
+        class="block min-h-11 text-left underline underline-offset-2"
+        @click="dictation.restoreChange(card.entryId)"
+      >
+        Zurück zur Änderung
+      </button>
     </div>
 
     <p v-if="card.lastError" class="text-sm text-destructive" role="alert">

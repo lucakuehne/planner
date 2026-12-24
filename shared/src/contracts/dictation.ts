@@ -81,6 +81,14 @@ export const DICTATION_TARGET_MAX_CANDIDATES = 5
 export const DICTATION_TARGETS_MAX_ENTRIES = 60
 export const DICTATION_UNDO_MAX_ENTRIES = 100
 export const DICTATION_UNDO_TTL_HOURS = 24
+/** Höchstens so viele Unteraufgaben legt eine Karte an; mehr sind rot. */
+export const DICTATION_MAX_STEPS = 30
+/** So viele trägt eine Karte überhaupt (darüber hinaus Genanntes fällt weg). */
+export const DICTATION_STEPS_WIRE_MAX = 100
+/** Wie der Titel einer Aufgabe (`nameSchema`). */
+export const DICTATION_STEP_TITLE_MAX = 200
+/** So viele offene Unteraufgaben nennt ein Schnappschuss «vorher». */
+export const DICTATION_SNAPSHOT_STEPS = 50
 
 export const DICTATION_FLAG_LEVELS = ['UNSURE', 'INVALID', 'PAST'] as const
 export type DictationFlagLevel = (typeof DICTATION_FLAG_LEVELS)[number]
@@ -108,6 +116,8 @@ export const DICTATION_FLAG_FIELDS = [
   'shops',
   /** Mögliche Orte einer Aufgabe (Paket D1). */
   'places',
+  /** Unteraufgaben einer Aufgabe. */
+  'steps',
   'shipmentType',
   'merchant',
   'pickupPlace',
@@ -162,6 +172,11 @@ export const DICTATION_FLAG_CODES = [
   /** Ein Einkaufsgang hat genau einen Ort (Entwurf Orte, E3). */
   'PLACES_ERRAND',
   'PLACES_TOO_MANY',
+  'STEPS_TOO_MANY',
+  /** Alle genannten Unteraufgaben gibt es schon. */
+  'STEPS_EXIST',
+  /** «Erledigt» oder «löschen» mit genannten Unteraufgaben: gemeint waren wohl nur diese. */
+  'STEPS_MEANT',
 ] as const
 export type DictationFlagCode = (typeof DICTATION_FLAG_CODES)[number]
 
@@ -203,15 +218,32 @@ export const DICTATION_FLAG_TEXTS: Record<DictationFlagCode, string> = {
   SHIFT_ROUNDED: 'auf ganze Tage gerundet',
   PLACES_ERRAND: 'Ein Einkaufsgang hat genau einen Ort',
   PLACES_TOO_MANY: 'Höchstens 10 Orte je Aufgabe',
+  STEPS_TOO_MANY: `Höchstens ${DICTATION_MAX_STEPS} Unteraufgaben auf einmal`,
+  STEPS_EXIST: 'Diese Unteraufgaben gibt es schon',
+  STEPS_MEANT: 'Betrifft die ganze Aufgabe, genannt war nur eine Unteraufgabe',
 }
 
 /** Graue Hinweise ohne Wertung. */
-export const DICTATION_HINT_CODES = ['RECURRENCE', 'TASK_TIME', 'SERIES_ONLY_THIS'] as const
+export const DICTATION_HINT_CODES = [
+  'RECURRENCE',
+  'TASK_TIME',
+  'SERIES_ONLY_THIS',
+  'STEPS_REPEATED',
+  'STEPS_KNOWN',
+  'STEPS_TO_PARENT',
+  'TASK_EXISTS',
+  'LEFT_OUT',
+] as const
 export type DictationHintCode = (typeof DICTATION_HINT_CODES)[number]
 export const DICTATION_HINT_TEXTS: Record<DictationHintCode, string> = {
   RECURRENCE: 'Wiederholung in den Details einstellen',
   TASK_TIME: 'Uhrzeit im Kalender einplanen',
   SERIES_ONLY_THIS: 'Nur dieser Termin; die ganze Serie im Kalender ändern',
+  STEPS_REPEATED: 'Zweimal genannt, kommt nur einmal dazu',
+  STEPS_KNOWN: 'Gibt es schon, kommt nicht nochmals dazu',
+  STEPS_TO_PARENT: 'Ist selbst eine Unteraufgabe; Neues kommt zur Aufgabe darüber',
+  TASK_EXISTS: 'Diese Aufgabe gibt es schon: wird ergänzt statt neu angelegt',
+  LEFT_OUT: 'Kommt nicht mit',
 }
 
 export const DICTATION_COMMIT_STATUSES = [
@@ -310,6 +342,7 @@ const draftCommon = {
   duplicate: dictationDuplicateSchema.nullable(),
 }
 const tagIds = z.array(z.string()).max(50)
+const steps = z.array(z.string().max(DICTATION_STEP_TITLE_MAX)).max(DICTATION_STEPS_WIRE_MAX)
 
 // ── Entwürfe (Inhalt einer Karte, als Wanduhrzeit) ───────────────────────────
 
@@ -327,6 +360,8 @@ export const dictationTaskDraftSchema = z.object({
    * Fehlt bei Karten von davor: leer.
    */
   places: z.array(dictationShopRefSchema).max(20).default([]),
+  /** Unteraufgaben, die mit der Aufgabe entstehen, in Reihenfolge. Fehlt bei älteren Karten: leer. */
+  steps: steps.default([]),
   tagIds,
 })
 
@@ -414,6 +449,21 @@ export const dictationTargetSnapshotSchema = z.discriminatedUnion('kind', [
     places: z.array(shopName).max(20).default([]),
     /** Ein Einkaufsgang (Gang-Ort gesetzt): mögliche Orte gibt es dann nicht. */
     errand: z.boolean().default(false),
+    /**
+     * Offene Unteraufgaben (Titel), neben denen neue entstünden; bei einer
+     * Unteraufgabe die ihrer Elternaufgabe. Nur für den Hinweis «gibt es
+     * schon», kein Teil des Vergleichs «inzwischen geändert». Fehlt bei
+     * älteren: leer.
+     */
+    openSteps: z
+      .array(z.string().max(DICTATION_STEP_TITLE_MAX))
+      .max(DICTATION_SNAPSHOT_STEPS)
+      .default([]),
+    /** Die Elternaufgabe, wenn der Eintrag selbst eine Unteraufgabe ist. */
+    parent: z
+      .object({ id: z.string(), title: z.string().max(500) })
+      .nullable()
+      .default(null),
   }),
   z.object({
     kind: z.literal('EVENT'),
@@ -496,6 +546,8 @@ export const dictationChangeValuesSchema = z.object({
   shops: z.array(dictationShopRefSchema).min(1).max(20).nullable(),
   /** Orte, die wegfallen (Aufgabe, Besorgung; Paket D1). Fehlt bei älteren Karten. */
   removePlaces: z.array(dictationShopRefSchema).min(1).max(20).nullable().default(null),
+  /** Aufgabe: Unteraufgaben, die dazukommen. Fehlt bei älteren Karten. */
+  steps: steps.min(1).nullable().default(null),
   // Sendung
   expectedOn: plainDate.nullable(),
   pickupUntil: plainDate.nullable(),

@@ -251,6 +251,8 @@ describe('Antwort sagen (Paket V2)', () => {
       statusCategory: 'OPEN' as const,
       places: [{ shopId: 's', name: 'Waschstrasse Hinwil' }],
       errand: false,
+      openSteps: [],
+      parent: null,
     }
     expect(
       answeredFields(task(), { after, touched: ['estimatedMinutes', 'dates', 'places'] }),

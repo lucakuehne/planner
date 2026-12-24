@@ -1,4 +1,9 @@
-import type { DictationShipmentKind, DictationTargetSnapshot } from '../contracts/dictation.js'
+import {
+  DICTATION_SNAPSHOT_STEPS,
+  DICTATION_STEP_TITLE_MAX,
+  type DictationShipmentKind,
+  type DictationTargetSnapshot,
+} from '../contracts/dictation.js'
 import type { EventStatus, StatusCategory } from '../constants.js'
 import { deadlineDayStart } from '../tasks/dates.js'
 import { localDateOf, type PlainDate } from '../time/timezone.js'
@@ -36,6 +41,9 @@ export function taskSnapshot(row: {
   places?: ReadonlyArray<{ shopId: string; name: string }>
   /** Gang-Ort gesetzt (Einkaufsgang). */
   errand?: boolean
+  /** Titel der offenen Unteraufgaben (bei einer Unteraufgabe: die der Elternaufgabe). */
+  openSteps?: readonly string[]
+  parent?: { id: string; title: string } | null
 }): TaskSnapshot {
   const due = deadlineDayStart(row.latestEndAt)
   return {
@@ -50,6 +58,10 @@ export function taskSnapshot(row: {
       .map(({ shopId, name }) => ({ shopId, name }))
       .sort((a, b) => a.name.localeCompare(b.name, 'de-CH') || a.shopId.localeCompare(b.shopId)),
     errand: row.errand ?? false,
+    openSteps: (row.openSteps ?? [])
+      .slice(0, DICTATION_SNAPSHOT_STEPS)
+      .map((title) => title.slice(0, DICTATION_STEP_TITLE_MAX)),
+    parent: row.parent ?? null,
   }
 }
 

@@ -321,6 +321,7 @@ const taskDraft: DictationCommittableDraft = {
   dueDate: '2026-12-04',
   estimatedMinutes: null,
   places: [],
+  steps: [],
   tagIds: [],
 }
 const itemDraft: DictationCommittableDraft = {

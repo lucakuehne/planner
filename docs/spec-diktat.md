@@ -1,5 +1,29 @@
 # Spezifikation: Diktat-Erfassung, Stufe 1
 
+> **Hinweis (24.12.2026, Unteraufgaben):** Das Schema an die KI trägt neu die Textliste `steps`
+> (27 Eigenschaften, 2629 Zeichen, vorher 26 und 2570). «Ferien vorbereiten: Pass prüfen, Koffer
+> packen» ergibt **eine** Aufgabenkarte mit Unteraufgaben; das Übernehmen legt Aufgabe und
+> Unteraufgaben in einer Transaktion an (mit den Tags der Aufgabe, in der gesagten Reihenfolge).
+> Höchstens 30 je Karte (mehr: rot), je Titel 200 Zeichen, Doppeltes nur einmal mit Hinweis. Die
+> Karte zeigt die Unteraufgaben, im Bearbeiten lassen sie sich ändern, weglassen und ergänzen; **«Als
+> eigene Aufgaben»** macht aus jeder eine eigene Karte (mit «Rückgängig» im Hinweis; danach steht an der ersten dieser Karten «Wieder als Unteraufgaben von
+> ‹…› zusammenfassen», auch nach einem Neuladen, solange nichts davon übernommen ist. Änderungen an der
+> Hauptkarte und an den Titeln bleiben dabei, übrige Angaben der einzelnen Karten fallen nach
+> Rückfrage weg). Nennt die KI
+> Punkte zu einem Termin, einer Besorgung oder Sendung oder wechselt man die Art, stehen sie als
+> Zeilen in Beschreibung bzw. Notiz. Punkte, die dasselbe Diktat zu einer eben erst genannten Aufgabe
+> nachreicht, gehen direkt in deren Karte (`mergeStepsIntoNewTasks`). Regeln in
+> `shared/src/dictation/steps.ts`; Bestehendes ergänzen: `docs/spec-diktat-aendern.md` (auch das
+> **Auffangnetz**: Eine «neue» Aufgabe, die nur Punkte oder Orte nennt und die es offen schon genau so
+> gibt, wird beim Aufteilen zur Änderungskarte). Ein Tipp auf die Liste der Unteraufgaben öffnet die
+> Karte wie der Titel; der Hinweis «… eigene Aufgaben · Rückgängig» verschwindet, sobald es nichts mehr
+> zurückzunehmen gibt (auch wenn ein früheres Trennen samt diesem zurückgenommen wurde). Karten,
+> Ergebnisse und Geräte-Entwürfe ohne das Feld bleiben lesbar.
+>
+> Aufbewahrte Diktate vergleichen Unteraufgaben wie jedes andere Feld. Was als eigene Aufgabe
+> übernommen wurde, steht bei seiner Karte in `separate` und wird beim Export ein eigener erwarteter
+> Eintrag.
+
 > **Hinweis (24.12.2026, `docs/entwurf-mehrteilige-aufgaben.md`, Abschnitte 9 und 15):** Der Grundsatz «nie Diktattext auf
 > dem Server» gilt nicht mehr. Ist ein Diktat übernommen oder verworfen, bewahrt der Server Text,
 > Vorschlag der KI und Korrekturen in `dictation_samples` auf, **standardmässig ein**, je Person

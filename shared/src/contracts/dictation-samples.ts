@@ -5,6 +5,7 @@ import {
   DICTATION_ENTITY_KINDS,
   DICTATION_MAX_ENTRIES,
   DICTATION_MAX_TEXT_CHARS,
+  DICTATION_STEPS_WIRE_MAX,
   dictationChangeValuesSchema,
   dictationEventDraftSchema,
   dictationItemDraftSchema,
@@ -84,6 +85,11 @@ export const dictationSampleWireCardSchema = z.object({
   adopted: dictationSampleDraftSchema.nullable(),
   /** Nicht übernommen und als mögliches Duplikat markiert: richtig erkannt, nur schon vorhanden. */
   duplicate: z.boolean().default(false),
+  /**
+   * «Als eigene Aufgaben»: Unteraufgaben dieser Karte, die die Person als eigene
+   * Einträge übernommen hat (die KI hat sie zu Unrecht zusammengefasst).
+   */
+  separate: z.array(dictationSampleDraftSchema).max(DICTATION_STEPS_WIRE_MAX).default([]),
 })
 export type DictationSampleWireCard = z.infer<typeof dictationSampleWireCardSchema>
 
@@ -144,6 +150,8 @@ export const dictationSampleCardSchema = z.object({
   ),
   proposed: dictationSampleSideSchema,
   adopted: dictationSampleSideSchema.nullable(),
+  /** Unteraufgaben, die als eigene Einträge übernommen wurden. */
+  separate: z.array(dictationSampleSideSchema).default([]),
 })
 export type DictationSampleCard = z.infer<typeof dictationSampleCardSchema>
 

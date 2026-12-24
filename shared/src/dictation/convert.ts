@@ -1,4 +1,5 @@
 import type {
+  DictationChangeDraft,
   DictationDraft,
   DictationDraftKind,
   DictationEntityKind,
@@ -14,9 +15,13 @@ import type {
 } from '../contracts/dictation.js'
 import { replaceEszett } from '../text/fold.js'
 import { formatDictationDay } from './format.js'
+import { selectedCandidate, stepsAreNote, validateChangeDraft } from './change.js'
+import { placeRefs, shopRefKey } from './collector.js'
 import { draftFromModelEntry, type DictationDraftContext } from './draft-from-model.js'
 import { addFlag, clipText, isStickyInvalid, joinLines, planTaskOf } from './flags.js'
 import type { DictationEntryKind, DictationModelEntry } from './model-entry.js'
+import { stepLines } from './steps.js'
+import { withLeftOut } from './supplement.js'
 import { validateDraft } from './recheck.js'
 
 /**
@@ -79,7 +84,10 @@ function keptHints(hints: readonly DictationHint[]): DictationHint[] {
   return hints.filter((hint) => hint.code === 'RECURRENCE')
 }
 
-function shopName(ref: DictationShopRef | null, ctx: DraftContextLite): string | null {
+function shopName(
+  ref: DictationShopRef | null,
+  ctx: Pick<DraftContextLite, 'shops'>,
+): string | null {
   if (ref === null) return null
   if (ref.kind === 'NEW') return ref.newShop
   if (ref.kind === 'AMBIGUOUS') return ref.query
@@ -241,6 +249,7 @@ function toTask(draft: Committable, ctx: DraftContextLite): DictationTaskDraft {
     dueDate,
     estimatedMinutes: null,
     places,
+    steps: [],
     tagIds,
   }
 }
@@ -252,6 +261,7 @@ function shipmentPlaceLabel(type: DictationShipmentKind | null): string {
 function taskExtraLines(draft: DictationTaskDraft): Array<string | null> {
   return [
     draft.estimatedMinutes ? `Geschätzte Dauer: ${durationText(draft.estimatedMinutes)}` : null,
+    ...stepLines(draft.steps),
   ]
 }
 
@@ -464,6 +474,24 @@ function untypedTitleOf(entry: DictationModelEntry): string {
   return clipText(replaceEszett(entry.title).trim(), UNTYPED_TITLE_MAX).text
 }
 
+/** Kann diese Änderung einer Aufgabe gelten? Nur dort haben Punkte und mögliche Orte ihren Platz. */
+function forTask(change: DictationChangeDraft): boolean {
+  const kind = selectedCandidate(change)?.entityKind ?? change.targetKind
+  return kind === null || kind === 'TASK'
+}
+
+/** Die Orte der Änderungskarte, wenn sie dort bearbeitet wurden; sonst `null` (es gelten die gesagten). */
+function editedPlaces(
+  change: DictationChangeDraft,
+  entry: DictationModelEntry,
+  ctx: DraftContextLite,
+): DictationShopRef[] | null {
+  if (!forTask(change)) return null
+  const now = change.changes.shops ?? []
+  const keysOf = (refs: readonly DictationShopRef[]) => refs.map(shopRefKey).sort().join('|')
+  return keysOf(now) === keysOf(placeRefs(entry.places, ctx.shops)) ? null : now
+}
+
 /**
  * Feste Abbildungen; was die Zielart nicht kennt, kommt als Zeile in
  * Beschreibung bzw. Notiz. UNTYPED → X: `draftFromModelEntry({ ...modelEntry,
@@ -482,12 +510,27 @@ export function convertDraft(
 ): DictationDraft {
   if (draft.kind === 'CHANGE_NOTICE' || draft.kind === toKind) return draft
   if (draft.kind === 'CHANGE') {
-    const converted = draftFromModelEntry(asNewEntry(original.modelEntry, toKind), {
+    // Unteraufgaben wie in der Karte bearbeitet, nicht wie die KI sie nannte.
+    const steps = draft.changes.steps ?? (stepsAreNote(original.modelEntry) ? undefined : [])
+    const places = editedPlaces(draft, original.modelEntry, ctx)
+    const entry = {
+      ...original.modelEntry,
+      ...(steps ? { steps } : {}),
+      ...(places
+        ? { places: places.map((ref) => shopName(ref, ctx)).filter((name) => name !== null) }
+        : {}),
+    }
+    const converted = draftFromModelEntry(asNewEntry(entry, toKind), {
       ...ctx,
       candidates: [],
       acquiredItemNames: [],
     })
     if (converted.kind === 'CHANGE_NOTICE' || converted.kind === 'CHANGE') return converted
+    if (converted.kind === 'TASK' && places) {
+      // Die gewählten Bezüge selbst: Über den Namen fände sich vielleicht ein anderer Ort.
+      const flags = converted.flags.filter((flag) => flag.field !== 'places')
+      return validateDraft({ ...converted, places, flags, duplicate: null }, ctx.shops)
+    }
     return validateDraft({ ...converted, duplicate: null }, ctx.shops)
   }
   if (draft.kind === 'UNTYPED') {
@@ -554,6 +597,55 @@ function withTitleOf<D extends Convertible>(remembered: D, from: Convertible): D
   return { ...remembered, title: fitted.text ?? '', flags: fitted.flags }
 }
 
+/**
+ * Trägt diese Änderung Punkte und Orte, die mit der neuen Aufgabe hin- und
+ * hergehen? Nicht bei «erledigt» und «löschen» und nicht bei anderen Arten.
+ */
+function sharesWithTask({ op, changes }: DictationChangeDraft): boolean {
+  return op === 'UPDATE' || (changes.steps ?? changes.shops) !== null
+}
+
+/** Orte, die nur das Ziel beschreiben («das Autowaschen in Hinwil»): keine Ergänzung. */
+function describingPlaces(entry: DictationModelEntry, ctx: Pick<DraftContextLite, 'shops'>) {
+  return placeRefs(entry.kind === 'CHANGE' ? [entry.targetPlace] : [], ctx.shops).map(shopRefKey)
+}
+
+/**
+ * Die Aufgabe, die diese Änderungskarte vorher war (umgewandelt mit «Zu ‹…›
+ * hinzufügen» oder schon einmal «stattdessen neu»): mit den heutigen
+ * Unteraufgaben und Orten der Änderung, ohne die übrigen Eingaben zu verlieren.
+ */
+function taskBehind(card: DictationKindHistory, ctx: DraftContextLite): DictationTaskDraft | null {
+  const { draft, previousDrafts, modelEntry } = card
+  const task = previousDrafts.TASK
+  if (draft.kind !== 'CHANGE' || task?.kind !== 'TASK') return null
+  if (!forTask(draft) || !sharesWithTask(draft)) return { ...task, duplicate: null }
+  const { shops, removePlaces, steps } = draft.changes
+  // Auf der Änderungskarte entfernte Orte bleiben weg; was die bestehende Aufgabe
+  // schon hatte oder nur beschreibt, steht dort nicht unter «kommt dazu».
+  const before = selectedCandidate(draft)?.before
+  const removed = new Set((removePlaces ?? []).map(shopRefKey))
+  const kept = new Set([
+    ...(shops ?? []).map(shopRefKey),
+    ...describingPlaces(modelEntry, ctx),
+    ...(before?.kind === 'TASK' ? (before.places ?? []) : [])
+      .map(({ shopId }) => `id:${shopId}`)
+      .filter((key) => !removed.has(key)),
+  ])
+  const places = task.places.filter((ref) => kept.has(shopRefKey(ref)))
+  const known = new Set(places.map(shopRefKey))
+  const next = validateDraft(
+    {
+      ...task,
+      duplicate: null,
+      steps: steps ?? [],
+      places: [...places, ...(shops ?? []).filter((ref) => !known.has(shopRefKey(ref)))],
+    },
+    ctx.shops,
+  )
+  return next.kind === 'TASK' ? next : null
+}
+
 /** Zurück zu einer schon besuchten Art stellt deren Stand wieder her («wieder wie vorher»). */
 export function switchCardKind<T extends DictationKindHistory>(
   card: T,
@@ -563,15 +655,17 @@ export function switchCardKind<T extends DictationKindHistory>(
   const from = card.draft
   if (from.kind === 'CHANGE_NOTICE' || from.kind === toKind) return card
   const remembered = card.previousDrafts[toKind]
+  const behind = taskBehind(card, ctx)
   const draft =
     remembered !== undefined &&
     remembered.kind !== 'CHANGE_NOTICE' &&
     remembered.kind !== 'CHANGE' &&
     from.kind !== 'CHANGE'
       ? validateDraft({ ...withTitleOf(remembered, from), duplicate: null }, ctx.shops)
-      : convertDraft(from, toKind, card, ctx)
+      : convertDraft(behind ?? from, toKind, card, ctx)
   const previousDrafts: Partial<Record<DictationDraftKind, DictationDraft>> = {
     ...card.previousDrafts,
+    ...(behind ? { TASK: behind } : {}),
     [from.kind]: from,
   }
   delete previousDrafts[toKind]
@@ -690,11 +784,69 @@ function asNewEntry(entry: DictationModelEntry, toKind: DictationEntityKind): Di
   return next
 }
 
+/** Gesagte Orte, die auf dem Umweg über eine andere Art eine Zeile wurden («Ort: Coop»). */
+const PLACE_LINE = /^(Ort|Orte|Weiterer Ort|Weitere Orte): /
+
+/**
+ * Die gemerkte Änderung mit den heutigen Punkten und Orten der neuen Aufgabe:
+ * Was dort dazukam oder wegfiel (auch über «Als eigene Aufgaben»), gilt.
+ */
+function changeWithTask(
+  change: DictationChangeDraft,
+  task: DictationTaskDraft,
+  entry: DictationModelEntry,
+  ctx: Pick<DraftContextLite, 'today' | 'shops'>,
+): DictationChangeDraft {
+  if (!forTask(change) || !sharesWithTask(change)) return change
+  const lines = (task.description ?? '').split('\n')
+  const wereSteps = change.changes.steps ?? []
+  const wereShops = change.changes.shops ?? []
+  // Termin und zurück: Punkte und Orte stehen in der Beschreibung, weggelassen hat sie niemand.
+  const steps = [
+    ...task.steps,
+    ...wereSteps.filter((step) => !task.steps.includes(step) && lines.includes(`- ${step}`)),
+  ]
+  const placeLines = lines.filter((text) => PLACE_LINE.test(text))
+  const inText = (ref: DictationShopRef) => {
+    const name = shopName(ref, ctx)
+    return name !== null && placeLines.some((text) => text.includes(name))
+  }
+  const own = new Set(wereShops.map(shopRefKey))
+  const describing = new Set(describingPlaces(entry, ctx))
+  const present = new Set(task.places.map(shopRefKey))
+  const shops = [
+    ...task.places.filter((ref) => own.has(shopRefKey(ref)) || !describing.has(shopRefKey(ref))),
+    ...wereShops.filter((ref) => !present.has(shopRefKey(ref)) && inText(ref)),
+  ]
+  const same = (a: readonly string[], b: readonly string[]) =>
+    JSON.stringify(a) === JSON.stringify(b)
+  const sameSteps = same(steps, wereSteps)
+  const sameShops = same(shops.map(shopRefKey), wereShops.map(shopRefKey))
+  return {
+    ...change,
+    // Marken und «Zweimal genannt …» beschreiben das Gesagte, nicht das Bearbeitete.
+    flags: change.flags.filter(
+      ({ field }) => (sameSteps || field !== 'steps') && (sameShops || field !== 'shops'),
+    ),
+    hints: change.hints.filter((hint) => sameSteps || hint.code !== 'STEPS_REPEATED'),
+    changes: {
+      ...change.changes,
+      steps: steps.length > 0 ? steps : null,
+      shops: shops.length > 0 ? shops : null,
+    },
+  }
+}
+
 /**
  * Zurück zur Änderungskarte, nachdem sie «stattdessen neu angelegt» werden
  * sollte (gemerkter Stand in `previousDrafts.CHANGE`); sonst unverändert.
+ * Punkte und Orte gelten wie zuletzt auf der neuen Aufgabe; was sie sonst
+ * trägt, bleibt dort gemerkt und wird genannt (`LEFT_OUT`).
  */
-export function restoreChangeCard<T extends DictationKindHistory>(card: T): T {
+export function restoreChangeCard<T extends DictationKindHistory>(
+  card: T,
+  ctx: Pick<DraftContextLite, 'today' | 'shops'> & { tagsVisible?: boolean },
+): T {
   const remembered = card.previousDrafts.CHANGE
   if (remembered === undefined || remembered.kind !== 'CHANGE' || card.draft.kind === 'CHANGE') {
     return card
@@ -704,5 +856,24 @@ export function restoreChangeCard<T extends DictationKindHistory>(card: T): T {
     [card.draft.kind]: card.draft,
   }
   delete previousDrafts.CHANGE
-  return { ...card, draft: remembered, previousDrafts }
+  const task = previousDrafts.TASK
+  if (task?.kind !== 'TASK') return { ...card, draft: remembered, previousDrafts }
+  const draft = withLeftOut(
+    changeWithTask(remembered, task, card.modelEntry, ctx),
+    task,
+    card.modelEntry,
+    ctx,
+  )
+  return { ...card, draft: validateChangeDraft(draft, ctx), previousDrafts }
+}
+
+/** Gibt es eine Änderung, zu der es zurückgeht, und änderte sie noch etwas? */
+export function canRestoreChange(
+  card: DictationKindHistory,
+  ctx: Pick<DraftContextLite, 'today' | 'shops'>,
+): boolean {
+  if (card.draft.kind === 'CHANGE') return false
+  const { draft } = restoreChangeCard(card, ctx)
+  if (draft.kind !== 'CHANGE') return false
+  return draft.op !== 'UPDATE' || Object.values(draft.changes).some((value) => value !== null)
 }

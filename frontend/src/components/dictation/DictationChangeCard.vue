@@ -17,15 +17,26 @@ import {
   type PlainDate,
   type ShopDto,
 } from '@planner/shared'
-import { CalendarClock, Check, CircleCheck, Info, PencilLine, Trash2, X } from 'lucide-vue-next'
+import {
+  CalendarClock,
+  Check,
+  CircleCheck,
+  Info,
+  ListPlus,
+  PencilLine,
+  Trash2,
+  X,
+} from 'lucide-vue-next'
 import { computed, ref, useId, watch } from 'vue'
 import PlaceCombo from '@/components/place/PlaceCombo.vue'
 import Button from '@/components/ui/Button.vue'
 import { injectDictation } from '@/composables/useDictation'
 import type { DictationCard } from '@/lib/dictation-drafts'
 import { isRed } from '@/lib/dictation-review'
+import { stepsOf } from '@/lib/dictation-steps'
 import DictationKindPicker from './DictationKindPicker.vue'
 import DictationPlacesField from './DictationPlacesField.vue'
+import DictationStepsField from './DictationStepsField.vue'
 import DictationTargetPicker from './DictationTargetPicker.vue'
 
 /**
@@ -81,10 +92,15 @@ const summary = computed(() =>
 const isDelete = computed(() => draft.value.op === 'DELETE')
 const noTarget = computed(() => draft.value.candidates.length === 0)
 const red = computed(() => isRed(draft.value))
+/** Unteraufgaben, die dazukommen sollen (ohne gewählte Aufgabe steht kein «nachher» da). */
+const steps = computed(() => stepsOf(draft.value))
+/** «Neue Aufgabe ‹…› mit diesen Unteraufgaben» steht da und ersetzt «Stattdessen neu anlegen». */
+const offersNewTask = computed(() => !selected.value && steps.value.length > 0)
 
 const OP_ICONS = {
   Verschieben: CalendarClock,
   Ändern: PencilLine,
+  'Unteraufgaben ergänzen': ListPlus,
   Löschen: Trash2,
   Absagen: Trash2,
 } as const
@@ -299,9 +315,15 @@ function openInPlanner(): void {
   )
 }
 
+function openByList(): void {
+  if (!props.open) emit('toggleOpen')
+}
+
 function createInstead(toKind: DictationEntityKind): void {
   newKindOpen.value = false
   dictation.switchKind(entryId.value, toKind)
+  // Diese Karte verschwindet samt Artauswahl: der Fokus geht zur neuen.
+  dictation.landingCardId.value = entryId.value
 }
 </script>
 
@@ -329,6 +351,7 @@ function createInstead(toKind: DictationEntityKind): void {
       <button
         type="button"
         class="min-h-11 min-w-0 flex-1 py-1 text-left"
+        data-card-title
         :aria-expanded="open"
         @click="emit('toggleOpen')"
       >
@@ -375,15 +398,36 @@ function createInstead(toKind: DictationEntityKind): void {
     </p>
 
     <!-- Zeile 3: vorher → nachher -->
-    <ul v-if="summary.length > 0" class="space-y-0.5 text-sm" aria-label="Änderung">
+    <!-- Ein Tipp auf die Liste öffnet die Karte wie der Titel (der Knopf für Tastatur und Vorlesen). -->
+    <ul
+      v-if="summary.length > 0"
+      class="space-y-0.5 text-sm"
+      :class="open ? '' : 'cursor-pointer'"
+      aria-label="Änderung"
+      @click="openByList"
+    >
       <li v-for="(line, index) in summary" :key="index" class="break-words">
         <span v-if="line.label" class="text-muted-foreground">{{ line.label }}: </span>
-        <span class="sr-only">von </span>
-        <span v-if="line.from" class="text-muted-foreground">{{ line.from }}</span>
-        <span aria-hidden="true"> → </span>
-        <span class="sr-only"> zu </span>
+        <!-- Dazugekommenes (Unteraufgabe, Notiz) hat kein «vorher». -->
+        <template v-if="line.from">
+          <span class="sr-only">von </span>
+          <span class="text-muted-foreground">{{ line.from }}</span>
+          <span aria-hidden="true"> → </span>
+          <span class="sr-only"> zu </span>
+        </template>
         <span class="font-medium" :class="isDelete ? 'text-destructive' : ''">{{ line.to }}</span>
       </li>
+    </ul>
+
+    <!-- Noch keine Aufgabe gewählt: was dazukommen soll; aufgeklappt steht unten das Feld. -->
+    <ul
+      v-if="offersNewTask && !open"
+      class="cursor-pointer space-y-0.5 border-l-2 pl-3 text-sm"
+      aria-label="Unteraufgaben"
+      data-testid="dictation-card-steps"
+      @click="openByList"
+    >
+      <li v-for="(step, index) in steps" :key="index" class="break-words">{{ step }}</li>
     </ul>
 
     <!-- Mehrere Kandidaten -->
@@ -413,6 +457,21 @@ function createInstead(toKind: DictationEntityKind): void {
         @choose="dictation.chooseTarget(card.entryId, $event)"
       />
     </template>
+
+    <!-- Unter den Kandidaten, damit ein Fehltipp nicht an der Auswahl vorbeiführt. -->
+    <Button
+      v-if="offersNewTask"
+      type="button"
+      variant="outline"
+      class="h-auto min-h-11 max-w-full min-w-0 py-2 text-left whitespace-normal max-md:h-auto"
+      data-testid="dictation-steps-new-task"
+      @click="dictation.stepsAsNewTask(card.entryId)"
+    >
+      <span class="min-w-0 break-words">
+        Neue Aufgabe «{{ draft.query.title || 'ohne Titel' }}» mit
+        {{ steps.length === 1 ? 'dieser Unteraufgabe' : `diesen ${steps.length} Unteraufgaben` }}
+      </span>
+    </Button>
 
     <!-- Marken und Hinweise -->
     <ul v-if="yellowFlags.length > 0" class="space-y-0.5 text-xs">
@@ -565,6 +624,11 @@ function createInstead(toKind: DictationEntityKind): void {
               @update:model-value="editTaskPlaces"
             />
           </div>
+          <DictationStepsField
+            label="Neue Unteraufgaben"
+            :model-value="steps"
+            @update:model-value="edit({ steps: $event.length > 0 ? $event : null })"
+          />
         </template>
 
         <!-- Besorgung -->
@@ -685,11 +749,20 @@ function createInstead(toKind: DictationEntityKind): void {
         </div>
       </template>
 
+      <!-- Noch keine Aufgabe gewählt: Die Punkte lassen sich trotzdem schon bearbeiten. -->
+      <DictationStepsField
+        v-else-if="draft.op === 'UPDATE' && draft.targetKind === 'TASK'"
+        label="Neue Unteraufgaben"
+        :model-value="steps"
+        @update:model-value="edit({ steps: $event.length > 0 ? $event : null })"
+      />
+
       <div class="flex flex-wrap items-center gap-2">
         <Button v-if="selected" type="button" variant="outline" size="sm" @click="openInPlanner">
           Ansehen
         </Button>
         <Button
+          v-if="!offersNewTask"
           type="button"
           variant="outline"
           size="sm"
@@ -698,12 +771,25 @@ function createInstead(toKind: DictationEntityKind): void {
         >
           Stattdessen neu anlegen
         </Button>
+        <Button
+          v-if="steps.length > 0"
+          type="button"
+          variant="outline"
+          size="sm"
+          @click="dictation.separateSteps(card.entryId)"
+        >
+          Als eigene Aufgaben
+        </Button>
         <Button type="button" variant="ghost" size="sm" @click="dictation.hide(card.entryId)">
           <X class="size-4" aria-hidden="true" />
           Entfernen
         </Button>
       </div>
-      <DictationKindPicker v-if="newKindOpen" current="UNTYPED" @pick="createInstead" />
+      <DictationKindPicker
+        v-if="newKindOpen && !offersNewTask"
+        current="UNTYPED"
+        @pick="createInstead"
+      />
     </div>
 
     <!-- Kein Kandidat: entfernen oder neu anlegen, auch ohne Aufklappen -->
@@ -712,6 +798,7 @@ function createInstead(toKind: DictationEntityKind): void {
         ‹{{ draft.fragment }}›
       </p>
       <Button
+        v-if="!offersNewTask"
         type="button"
         variant="outline"
         size="sm"
@@ -724,7 +811,11 @@ function createInstead(toKind: DictationEntityKind): void {
         <X class="size-4" aria-hidden="true" />
         Entfernen
       </Button>
-      <DictationKindPicker v-if="newKindOpen" current="UNTYPED" @pick="createInstead" />
+      <DictationKindPicker
+        v-if="newKindOpen && !offersNewTask"
+        current="UNTYPED"
+        @pick="createInstead"
+      />
     </div>
     <details v-else-if="draft.fragment" class="text-xs text-muted-foreground">
       <summary class="min-h-11 cursor-pointer py-3.5">Satzteil und Gründe</summary>

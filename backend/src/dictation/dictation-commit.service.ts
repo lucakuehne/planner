@@ -414,7 +414,7 @@ export class DictationCommitService {
     switch (prepared.kind) {
       case 'TASK': {
         // Mögliche Orte (Paket D1): bestehende prüfen, neue anlegen; nie ein Gang.
-        const { places, ...rest } = prepared.request
+        const { places, steps, ...rest } = prepared.request
         const inputs = places ?? []
         await this.assertShopsExist(
           wc.manager,
@@ -431,6 +431,14 @@ export class DictationCommitService {
           ...(placeIds.length > 0 ? { placeIds } : {}),
         })
         const task = await this.tasks.createWithin(ctx, wc, request)
+        // Unteraufgaben in derselben Transaktion, in der gesagten Reihenfolge.
+        for (const title of steps ?? []) {
+          await this.tasks.createWithin(
+            ctx,
+            wc,
+            validated(createTaskSchema, { title, parentTaskId: task.id, tagIds: rest.tagIds }),
+          )
+        }
         return { entityId: task.id, relisted: false }
       }
       case 'EVENT': {

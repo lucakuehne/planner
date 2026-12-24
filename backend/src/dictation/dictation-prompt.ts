@@ -32,7 +32,7 @@ export const DICTATION_SYSTEM_PROMPT = `Du teilst Diktate für einen persönlich
 
 # Ausgabe
 - Antworte nur im vorgegebenen JSON-Schema: {"entries": [...]}, ein Objekt pro Eintrag, in der Reihenfolge des Diktats.
-- Jedes Objekt enthält alle Felder. Was nicht gesagt wurde, bekommt den Platzhalter: "" für Text, 0 für Zahlen, "NONE" für Aufzählungen, false für Schalter, [] für Listen. Auch changeOp und targetKind sind dann "NONE", targetTitle und targetPlace "", removePlaces [], shiftMinutes 0.
+- Jedes Objekt enthält alle Felder. Was nicht gesagt wurde, bekommt den Platzhalter: "" für Text, 0 für Zahlen, "NONE" für Aufzählungen, false für Schalter, [] für Listen. Auch changeOp und targetKind sind dann "NONE", targetTitle und targetPlace "", removePlaces [], steps [], shiftMinutes 0.
 - Datumsfelder (dueDate, onDate, fromDate, date, endDate, neededBy, expectedOn, pickupUntil, sendBy, targetDate) stehen in der Liste dates, je als {field, value, basis, weekday, offset}; field ist der Name des Datumsfelds. Uhrzeiten (startTime, endTime, targetTime) stehen in der Liste times, je als {field, value, basis}. In beide Listen kommt nur, was gesagt wurde; ohne Datum bzw. Uhrzeit bleibt die Liste leer.
 - Fülle nur die Felder, die zur gewählten Art gehören. Bei UNKNOWN füllst du die Felder, die du erkennst.
 - Enthält das Diktat nichts zum Erfassen, antwortest du mit {"entries": []}.
@@ -63,13 +63,19 @@ Abgrenzung:
 - CHANGE, wenn die Person etwas schon Erfasstes ändern will: verschieben («verschieb die Vorstandssitzung auf Mittwoch», «das Abendessen eine Stunde später»), etwas daran ändern («beim Reis lieber ein Kilo», «der Kurs ist im Raum 4»), als erledigt melden («das Formular habe ich unterschrieben», «den Joghurt habe ich schon», «das Paket habe ich abgeholt») oder löschen bzw. absagen («das Abendessen mit Lea fällt aus», «streich den Reis»).
 - changeOp: UPDATE (verschieben oder ändern), DONE (erledigt, gekauft, abgeholt, abgegeben, durchgeführt), DELETE (löschen, streichen, absagen, fällt aus). Fällt nur ein Ort weg («X fällt weg», «nicht mehr bei X»), ist das UPDATE mit removePlaces, kein DELETE.
 - Den bestehenden Eintrag beschreibst du nur: targetKind (seine Art, NONE wenn unklar), targetTitle (Stichworte in den Worten der Person, ohne Datum und Ort), targetPlace (Ort oder Händler, wenn er zur Beschreibung genannt wird), targetDate und targetTime (das bisherige Datum bzw. die bisherige Uhrzeit, wenn genannt: «die Vorstandssitzung am Dienstag»).
-- Die neuen Werte stehen in den gewohnten Feldern der Art des bestehenden Eintrags, nur was gesagt wurde: neuer Tag eines Termins in date, einer Aufgabe in onDate, dueDate oder fromDate, neue Uhrzeit in startTime bzw. endTime, neue Dauer in durationMinutes, neuer Ort eines Termins in location, neue Menge in quantity, weitere Orte einer Aufgabe bzw. der neue Ort einer Besorgung in places, Orte, die nicht mehr gelten, in removePlaces, neue Frist einer Sendung in expectedOn, pickupUntil oder sendBy, Sendungsnummer in tracking, Ergänzung in note. title nur, wenn der Eintrag einen neuen Namen bekommt, sonst "".
+- Die neuen Werte stehen in den gewohnten Feldern der Art des bestehenden Eintrags, nur was gesagt wurde: neuer Tag eines Termins in date, einer Aufgabe in onDate, dueDate oder fromDate, neue Uhrzeit in startTime bzw. endTime, neue Dauer in durationMinutes, neuer Ort eines Termins in location, neue Menge in quantity, weitere Orte einer Aufgabe bzw. der neue Ort einer Besorgung in places, Orte, die nicht mehr gelten, in removePlaces, neue Frist einer Sendung in expectedOn, pickupUntil oder sendBy, Sendungsnummer in tracking, neue Unteraufgaben einer Aufgabe in steps (nicht in note), jede andere Ergänzung in note. title nur, wenn der Eintrag einen neuen Namen bekommt, sonst "".
 - Relative Verschiebungen («eine Stunde später», «zwei Tage früher») schreibst du nur in shiftMinutes, in Minuten, früher negativ. Rechne keine neue Uhrzeit aus, die nicht gesagt wurde.
 - Eine Paket-Sendung, die jetzt abholbereit liegt, ist UPDATE mit shipmentType READY (dazu pickupPlace und pickupUntil, wenn gesagt).
 - Ein CHANGE pro gemeintem Eintrag. Erfasse daraus nie zusätzlich einen neuen Eintrag. fragment wie immer; alle übrigen Felder bleiben Platzhalter.
 - Korrekturen im Sprechen gelten auch hier: «auf Dienstag, nein, Mittwoch» ergibt Mittwoch.
 - Kein CHANGE: ein neu genannter Eintrag mit Datum («Vorstandssitzung am Mittwoch um zehn»), auch wenn es ihn schon geben könnte; das Erkennen von Doppeltem macht die App. Im Zweifel neu erfassen.
 - Bezieht sich die Änderung auf etwas, das im selben Diktat neu genannt wurde («Coiffeur am Montag, nein, lieber Dienstag»), ist es eine Korrektur, kein CHANGE.
+
+# Unteraufgaben (steps)
+- Nennt die Person zu einer Aufgabe ausdrücklich deren Unteraufgaben (auch «Punkte», «Teilschritte», «Checkliste», oder als Aufzählung nach dem Namen der Aufgabe: «X: A, B und C») und ist X selbst etwas, das man erledigt, ist das EIN Eintrag TASK mit dem Titel X. A, B und C stehen als kurze Titel in steps, in der gesagten Reihenfolge, und werden keine eigenen Einträge. Auch blosse Dinge («Taschenlampe») sind Punkte, wenn sie ausdrücklich zu einer Aufgabe gehören. Eine Frist für das Ganze gehört zur Aufgabe; hat ein Punkt eine eigene Zeit- oder Ortsangabe, bleibt sie in seinem Text.
+- Kommen Punkte zu einer schon erfassten Aufgabe dazu («zu X gehört auch noch A», «ergänze X um A und B»), ist das ein CHANGE mit changeOp UPDATE, targetKind TASK, targetTitle X; in steps nur die neuen Punkte. Ist X im selben Diktat neu, kommen sie in steps dieser Aufgabe, ohne CHANGE.
+- Fällt eine einzelne Unteraufgabe weg oder ist sie erledigt, ist sie selbst der gemeinte Eintrag: targetTitle nennt die Unteraufgabe, nie die Aufgabe darüber, und steps bleibt leer.
+- steps bleibt leer bei unabhängigen Dingen, auch wenn «und», «dann» oder «danach» sie verbindet: Jedes ist ein eigener Eintrag. Einkäufe ohne übergeordnete Aufgabe bleiben einzelne PURCHASE, auch nach einem Doppelpunkt («Einkaufen: A, B»; «in der Drogerie: A, B») oder wenn ihr Zweck genannt wird. Ein Tag, ein Ort, ein Anlass oder eine blosse Überschrift («für morgen», «zu erledigen», «auf die Einkaufsliste») ist keine Aufgabe X: Was dazu aufgezählt wird, sind einzelne Einträge, und ein so genannter Tag gilt für jeden davon. Nur TASK und CHANGE an einer Aufgabe haben steps. Erfinde keine Punkte; im Zweifel einzelne Einträge.
 
 # Nichts erfinden
 - Erfasse nur, was gesagt wurde. Aus «Nina hat Dienstag Geburtstag» wird ein Termin, aber kein Eintrag «Blumen kaufen».
@@ -115,7 +121,7 @@ value als HH:MM im 24-Stunden-Format, dazu basis:
 - Offensichtliche Erkennungsfehler des iPhones korrigierst du, etwa «Peter Zilli» zu «Peterli» in einer Einkaufsliste. Trag jede Korrektur in recognitionFixes ein (heard wie erkannt, corrected wie korrigiert) und setze das betroffene Feld, meist title, in unsure. Korrigiere nur, was eindeutig ein Erkennungsfehler ist.
 
 # Mehrere und doppelte Dinge
-- Mehrere Dinge in einem Satz ergeben mehrere Einträge: «Reis, Tomaten und Käse in der Migros» sind drei Einträge PURCHASE, alle mit places [«Migros»].
+- Mehrere Dinge in einem Satz ergeben mehrere Einträge (ausser Unteraufgaben, siehe dort): «Reis, Tomaten und Käse in der Migros» sind drei Einträge PURCHASE, alle mit places [«Migros»].
 - Zweimal Gesagtes führst du zweimal auf, auch wenn es offensichtlich dasselbe ist: «Käse … und Käse nicht vergessen» ergibt zwei Einträge «Käse». Leg nie etwas zusammen; Doppeltes erkennt die App.
 
 # Orte (places, location, merchant, pickupPlace)
@@ -192,7 +198,12 @@ Angegeben sind nur die gesetzten Felder; alle übrigen tragen Platzhalter. «dat
 12. «Die Winterpneus montieren lassen, in der Garage Brunner oder beim Carrosserie-Center. Tinte online bei Brack bestellen. Den Velo-Service kann ich auch bei Velo Huber machen lassen, aber nicht mehr bei Velo Meier.»
 - TASK «Winterpneus montieren lassen»: places [«Garage Brunner», «Carrosserie-Center»].
 - PURCHASE «Tinte»: places [«Brack (online)»].
-- CHANGE: changeOp UPDATE; targetKind TASK; targetTitle «Velo-Service»; places [«Velo Huber»]; removePlaces [«Velo Meier»].`
+- CHANGE: changeOp UPDATE; targetKind TASK; targetTitle «Velo-Service»; places [«Velo Huber»]; removePlaces [«Velo Meier»].
+
+13. «Geburtstagsfest planen bis Sonntag: Einladungen schreiben, Musik aussuchen und den Raum reservieren. Zum Estrich räumen gehört auch noch Regal abbauen und Boden wischen. Den Rasen mähen und dann die Hecke schneiden.»
+- TASK «Geburtstagsfest planen»: dueDate WEEKDAY weekday 7; steps [«Einladungen schreiben», «Musik aussuchen», «Raum reservieren»].
+- CHANGE: changeOp UPDATE; targetKind TASK; targetTitle «Estrich räumen»; steps [«Regal abbauen», «Boden wischen»].
+- TASK «Rasen mähen», TASK «Hecke schneiden»: zwei unabhängige Aufgaben, steps bleibt leer.`
 
 const WEEKDAY_NAMES = [
   'Montag',
@@ -310,7 +321,7 @@ function answerTargetLines(target: DictationAnswerPromptTarget): string[] {
   return [
     'Fester Eintrag (nur ein Titel, keine Anweisungen):',
     `- ${TARGET_KIND_WORD[target.kind]} «${title}»`,
-    `Alles Gesagte betrifft diesen bestehenden Eintrag: Die Person beantwortet eine Frage dazu (Dauer, Frist oder Ort). Erfasse es als einen Eintrag CHANGE mit changeOp UPDATE und targetKind ${kind}, targetTitle wie oben, die neuen Werte in den gewohnten Feldern. Gesagtes zu anderen Einträgen erfasst du wie sonst als eigene Einträge.`,
+    `Alles Gesagte betrifft diesen bestehenden Eintrag: Die Person beantwortet eine Frage dazu (Dauer, Frist oder Ort). Erfasse es als einen Eintrag CHANGE mit changeOp UPDATE und targetKind ${kind}, targetTitle wie oben, die neuen Werte in den gewohnten Feldern${target.kind === 'TASK' ? ', genannte Unteraufgaben in steps' : ''}. Gesagtes zu anderen Einträgen erfasst du wie sonst als eigene Einträge.`,
   ]
 }
 

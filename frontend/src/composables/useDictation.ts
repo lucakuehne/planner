@@ -13,6 +13,8 @@ import {
   switchCardKind,
   validateChangeDraft,
   validateDraft,
+  withLeftOut,
+  type DictationChangeDraft,
   type DictationChangeOp,
   type DictationChangeValues,
   type DictationCommittableDraft,
@@ -49,7 +51,7 @@ import {
 import { qk } from '@/api/queryKeys'
 import { useDictationSamples } from '@/composables/useDictationSamples'
 import { dictationSurfaceOpen, openDictation } from '@/composables/useDictationSurface'
-import { showNotice } from '@/composables/useNotices'
+import { dismissNotice, showNotice } from '@/composables/useNotices'
 import { useDictationVoice, type DictationVoiceEngine } from '@/composables/useDictationVoice'
 import { LIVE_RECONNECTED_EVENT } from '@/composables/useServerEvents'
 import {
@@ -61,6 +63,7 @@ import {
   type DictationCard,
   type DictationRecord,
   type DictationSection,
+  type DictationStepSplit,
 } from '@/lib/dictation-drafts'
 import {
   createDictationQueue,
@@ -80,6 +83,17 @@ import {
   type SendSectionDeps,
 } from '@/lib/dictation-queue'
 import { finishedSamples } from '@/lib/dictation-samples'
+import {
+  addRefusal,
+  addToTask,
+  addableTarget,
+  canUndoSplit,
+  losesDetails,
+  splitSteps,
+  splitToUndo,
+  undoSplit,
+} from '@/lib/dictation-steps'
+import { TAGS_ENABLED } from '@/lib/features'
 import {
   addTally,
   applyCommitResults,
@@ -165,6 +179,28 @@ const committing = shallowRef(false)
 const commitError = shallowRef<string | null>(null)
 /** Die Karte, die nach dem Übernehmen offen sein soll (Sprungziel). */
 const focusCardId = shallowRef<string | null>(null)
+/**
+ * Die Karte, auf die der Fokus soll, weil der gedrückte Knopf mit seiner Karte
+ * verschwindet (trennen, zusammenfassen, neue Aufgabe). Die Prüfliste setzt sie zurück.
+ */
+const landingCardId = shallowRef<string | null>(null)
+/** Karten, für die «Zu ‹…› hinzufügen» gerade den Stand der Aufgabe holt. */
+const adding = shallowRef<ReadonlySet<string>>(new Set())
+
+/**
+ * Stehende Hinweise «3 eigene Aufgaben · Rückgängig» und ihr Trennen. Sobald
+ * es sich nicht mehr zurücknehmen lässt (zusammengefasst, übernommen,
+ * verworfen), geht der Hinweis.
+ */
+const splitNotices = new Map<number, DictationStepSplit>()
+watch(record, () => {
+  const latest = visible()
+  for (const [id, split] of splitNotices) {
+    if (latest && canUndoSplit(latest, split)) continue
+    splitNotices.delete(id)
+    dismissNotice(id)
+  }
+})
 
 // ── Mikrofon (`docs/spec-diktat-stimme.md`, 6.2) ─────────────────────────────
 
@@ -599,6 +635,7 @@ export function useDictation(options: { runner?: boolean } = {}) {
   const today = () => localDateOf(new Date())
   const shopList = () => shops.data.value ?? []
   const editContext = () => ({ today: today(), shops: shopList() })
+  const leftOutContext = () => ({ today: today(), tagsVisible: TAGS_ENABLED })
 
   /**
    * Läden und Tags für die Neuprüfung. Ohne geladene Listen keine Neuprüfung:
@@ -941,8 +978,18 @@ export function useDictation(options: { runner?: boolean } = {}) {
             !(Object.keys(patch) as string[]).includes(flag.field) &&
             flag.code !== 'TARGET_CHANGED',
         )
-        const draft = validateChangeDraft({ ...card.draft, changes, flags }, editContext())
-        return { ...card, draft, lastError: null }
+        // «Zweimal genannt …» beschreibt die gesagten Unteraufgaben, nicht die bearbeiteten.
+        const hints =
+          'steps' in patch
+            ? card.draft.hints.filter((hint) => hint.code !== 'STEPS_REPEATED')
+            : card.draft.hints
+        let next: DictationChangeDraft = { ...card.draft, changes, flags, hints }
+        // «Kommt nicht mit (Frist …)» gilt, bis genau das hier eingetragen ist.
+        const task = card.previousDrafts.TASK
+        if (task?.kind === 'TASK') {
+          next = withLeftOut(next, task, card.modelEntry, leftOutContext())
+        }
+        return { ...card, draft: validateChangeDraft(next, editContext()), lastError: null }
       },
       { reconcile: true },
     )
@@ -964,7 +1011,16 @@ export function useDictation(options: { runner?: boolean } = {}) {
 
   /** «Zurück zur Änderung», nachdem die Karte «stattdessen neu angelegt» werden sollte. */
   function restoreChange(entryId: string): void {
-    updateCard(entryId, (card) => restoreChangeCard(card), { reconcile: true })
+    updateCard(
+      entryId,
+      (card) => ({
+        ...restoreChangeCard(card, { ...editContext(), ...leftOutContext() }),
+        lostCheck: false,
+        lastError: null,
+      }),
+      { reconcile: true },
+    )
+    landingCardId.value = entryId
     void recheckTargets([entryId], false)
   }
 
@@ -987,6 +1043,152 @@ export function useDictation(options: { runner?: boolean } = {}) {
     )
     // Die neue Art kann ein Duplikat sein; still im Hintergrund prüfen.
     void recheck([entryId], false)
+  }
+
+  // ── Unteraufgaben ───────────────────────────────────────────────────────
+
+  /**
+   * «Als eigene Aufgaben»: falsch zusammengefasste Punkte werden eigene Karten;
+   * der Hinweis bietet «Rückgängig» an, danach steht an der ersten der neuen
+   * Karten «Wieder … zusammenfassen» (`rejoinSteps`).
+   */
+  function separateSteps(entryId: string): void {
+    const current = visible()
+    if (!current) return
+    if (current.pendingCommit.includes(entryId)) {
+      // Vielleicht schon angelegt (Antwort verloren): Getrenntes entstünde doppelt.
+      showNotice('Diktat', 'Vielleicht schon gespeichert. Bitte zuerst nochmals «Übernehmen».')
+      return
+    }
+    const split = splitSteps(current, entryId, newUuid, editContext())
+    if (!split) return
+    commitError.value = null
+    setRecord(reconciled(split.record))
+    landingCardId.value = split.added[0] ?? null
+    void recheck(split.added, false)
+    const count = split.added.length
+    const notice = showNotice(
+      'Diktat',
+      count === 1 ? 'Eine eigene Aufgabe' : `${count} eigene Aufgaben`,
+      {
+        label: 'Rückgängig',
+        run: () => rejoin(split),
+      },
+    )
+    splitNotices.set(notice, { original: split.original, added: split.added })
+  }
+
+  function rejoin(split: DictationStepSplit): void {
+    const latest = visible()
+    const joined = latest && !committing.value ? undoSplit(latest, split, editContext()) : null
+    if (!latest || !joined) {
+      showNotice('Diktat', 'Schon übernommen oder geändert, nichts zurückzunehmen.')
+      return
+    }
+    if (
+      losesDetails(latest, split) &&
+      !window.confirm(
+        'Fristen, Orte und andere Angaben der einzelnen Aufgaben gehen verloren, nur ihre Titel bleiben.',
+      )
+    ) {
+      return
+    }
+    commitError.value = null
+    setRecord(reconciled(joined))
+    landingCardId.value = split.original.entryId
+    void recheck([split.original.entryId], false)
+  }
+
+  /** Titel der Karte, zu der sich diese getrennte Aufgabe wieder zusammenfassen lässt. */
+  function rejoinOffer(entryId: string): string | null {
+    const current = visible()
+    const split = current && splitToUndo(current, entryId)
+    return split ? split.original.draft.title || 'ohne Titel' : null
+  }
+
+  function rejoinSteps(entryId: string): void {
+    const current = visible()
+    const split = current && splitToUndo(current, entryId)
+    if (split) rejoin(split)
+  }
+
+  /**
+   * Eine Änderung ohne passende Aufgabe wird eine neue Aufgabe mit den
+   * genannten Punkten, gleich angehakt.
+   */
+  function stepsAsNewTask(entryId: string): void {
+    switchKind(entryId, 'TASK')
+    updateCard(
+      entryId,
+      (card) =>
+        card.draft.kind === 'TASK' && card.draft.duplicate === null
+          ? { ...card, checked: true, lostCheck: false }
+          : card,
+      { reconcile: true },
+    )
+    landingCardId.value = entryId
+  }
+
+  /**
+   * «Zu ‹…› hinzufügen»: Die Aufgabe gibt es schon; ihre Karte wird die
+   * Änderung, die Unteraufgaben und Orte dort anhängt. Der heutige Stand der
+   * Aufgabe kommt frisch vom Server.
+   */
+  async function addToExisting(entryId: string): Promise<void> {
+    const find = () => visible()?.cards.find((card) => card.entryId === entryId)
+    const refused = () => committing.value || visible()?.pendingCommit.includes(entryId) === true
+    const card = find()
+    const targetId = card && addableTarget(card)
+    if (!card || !targetId || card.draft.kind !== 'TASK' || adding.value.has(entryId)) return
+    if (refused()) {
+      showNotice('Diktat', 'Vielleicht schon gespeichert. Bitte zuerst nochmals «Übernehmen».')
+      return
+    }
+    let result: DictationTargetsResponse['results'][number] | undefined
+    adding.value = new Set([...adding.value, entryId])
+    try {
+      const title = Array.from(card.draft.title.trim()).slice(0, 200).join('')
+      const response = await targetsMutation.mutateAsync({
+        entries: [
+          {
+            entryId,
+            op: 'UPDATE',
+            targetKind: 'TASK',
+            query: { title, day: null, dayFlexible: false, time: null, shop: null },
+            targetId,
+            ready: false,
+          },
+        ],
+      })
+      result = response.results[0]
+    } catch (error) {
+      showNotice('Diktat', error instanceof ApiError ? error.message : NO_SIGNAL_REVIEW)
+      return
+    } finally {
+      adding.value = new Set([...adding.value].filter((id) => id !== entryId))
+    }
+    // Inzwischen geändert, übernommen oder verworfen: nichts mehr umwandeln.
+    const latest = find()
+    if (!latest || refused() || addableTarget(latest) !== targetId) return
+    const added = addToTask(latest, targetId, result?.candidates ?? [], editContext())
+    if (result?.targetGone || !added) {
+      showNotice('Diktat', 'Diese Aufgabe ist nicht mehr offen.')
+      void recheck([entryId], false)
+      return
+    }
+    const refusal = addRefusal(added.draft)
+    if (refusal) {
+      showNotice('Diktat', refusal)
+      return
+    }
+    // Wer inzwischen anderswo tippt oder etwas geöffnet hat, behält den Fokus.
+    const active = document.activeElement
+    const elsewhere =
+      active !== null &&
+      active !== document.body &&
+      !active.closest(`[id="dictation-card-${entryId}"]`)
+    updateCard(entryId, () => added, { reconcile: true })
+    if (!elsewhere) landingCardId.value = entryId
   }
 
   function changeShipmentType(entryId: string, type: DictationShipmentKind): void {
@@ -1260,6 +1462,7 @@ export function useDictation(options: { runner?: boolean } = {}) {
     committing: computed(() => committing.value),
     commitError: computed(() => commitError.value),
     focusCardId,
+    landingCardId,
     setText,
     split,
     tryNow,
@@ -1279,6 +1482,12 @@ export function useDictation(options: { runner?: boolean } = {}) {
     setChangeOp,
     restoreChange,
     changeShipmentType,
+    separateSteps,
+    rejoinOffer,
+    rejoinSteps,
+    stepsAsNewTask,
+    addToExisting,
+    adding: computed(() => adding.value),
     reopen,
     commit,
     discard,

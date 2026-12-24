@@ -74,6 +74,16 @@ export interface DictationSection {
 export interface DictationCard extends DictationReviewCard, DictationKindHistory {
   sectionId: string
   lastError: { message: string; path: string | null } | null
+  /** «Als eigene Aufgaben»: aus einer Unteraufgabe dieser Karte (`entryId`) entstanden. */
+  splitFrom?: string
+}
+
+/** Ein «Als eigene Aufgaben», solange es sich zurücknehmen lässt. */
+export interface DictationStepSplit {
+  /** Die Karte vor dem Trennen. */
+  original: DictationCard
+  /** Kennungen der daraus entstandenen Karten. */
+  added: string[]
 }
 
 export interface DictationRecord {
@@ -85,6 +95,8 @@ export interface DictationRecord {
   workspaceId: string
   sections: DictationSection[]
   cards: DictationCard[]
+  /** Getrennte Unteraufgaben, für «zusammenfassen» (auch nach einem Neuladen). */
+  splits?: DictationStepSplit[]
   /** entryId → angelegt. */
   committed: Record<string, { kind: DictationEntityKind; id: string }>
   /**
@@ -190,7 +202,10 @@ const cardSchema = z.object({
   duplicateAck: duplicateAckSchema.nullable(),
   lostCheck: z.boolean(),
   lastError: z.object({ message: z.string(), path: z.string().nullable() }).nullable(),
+  splitFrom: z.string().optional(),
 })
+
+const splitSchema = z.object({ original: cardSchema, added: z.array(z.string()) })
 
 const recordSchema = z.object({
   key: z.literal(RECORD_KEY),
@@ -200,6 +215,7 @@ const recordSchema = z.object({
   sections: z.array(sectionSchema),
   /** Einzeln geprüft (siehe `parseRecord`). */
   cards: z.array(z.unknown()),
+  splits: z.array(z.unknown()).optional(),
   committed: z.record(
     z.string(),
     z.object({ kind: z.enum(DICTATION_ENTITY_KINDS), id: z.string() }),
@@ -225,7 +241,17 @@ export function parseRecord(raw: unknown): DictationRecord | null {
     if (card.success) cards.push(card.data as DictationCard)
   }
   const sections = envelope.data.sections.map(migrateSection)
-  return { ...envelope.data, sections, cards } as DictationRecord
+  const { splits, ...rest } = envelope.data
+  const kept = (splits ?? []).flatMap((candidate) => {
+    const split = splitSchema.safeParse(candidate)
+    return split.success ? [split.data as DictationStepSplit] : []
+  })
+  return {
+    ...rest,
+    sections,
+    cards,
+    ...(kept.length > 0 ? { splits: kept } : {}),
+  } as DictationRecord
 }
 
 /** Eine reine Kopie ohne Vue-Proxys (IndexedDB klont keine Proxys). */

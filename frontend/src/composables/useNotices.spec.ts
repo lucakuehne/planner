@@ -20,6 +20,15 @@ afterEach(() => {
   for (const notice of useNotices().notices.value) dismissNotice(notice.id)
 })
 
+describe('showNotice', () => {
+  it('liefert die Kennung, mit der sich genau dieser Hinweis schliessen lässt', () => {
+    const first = showNotice('Diktat', '3 eigene Aufgaben')
+    showNotice('Diktat', 'anderer')
+    dismissNotice(first)
+    expect(useNotices().notices.value.map((notice) => notice.body)).toEqual(['anderer'])
+  })
+})
+
 describe('runNoticeAction', () => {
   it('meldet ein gescheitertes «Rückgängig» mit neuem Hinweis statt still', async () => {
     showNotice('Besorgen', 'Einkauf abgeschlossen', {

@@ -62,6 +62,8 @@ const EVAL_DIR = join(__dirname, '..', 'scripts', 'dictation-eval')
 // Auszug aus der Messreihe (results/ ist nicht eingecheckt): nur Kontext und
 // erkannte Einträge, damit die Tests auch in der CI laufen.
 const RUN_FILE = join(__dirname, 'fixtures', 'messreihe-2026-12-02.json')
+/** Auszug aus der Messreihe vom 24.12.2026: Ergänzungen, die als neue Aufgabe kamen. */
+const SUPPLEMENT_FILE = join(__dirname, 'fixtures', 'messreihe-2026-12-24.json')
 const DATASET_FILE = join(EVAL_DIR, 'dataset.json')
 
 interface RunFile {
@@ -94,7 +96,10 @@ function readRunFile(file: string): RunFile {
 }
 
 function loadRun(): RunFile {
-  run ??= readRunFile(RUN_FILE)
+  if (!run) {
+    const base = readRunFile(RUN_FILE)
+    run = { ...base, cases: [...base.cases, ...readRunFile(SUPPLEMENT_FILE).cases] }
+  }
   return run
 }
 
@@ -159,6 +164,7 @@ export function flatToWire(entry: DictationModelEntry): DictationWireEntry {
     targetPlace: entry.targetPlace,
     shiftMinutes: entry.shiftMinutes,
     removePlaces: entry.removePlaces,
+    steps: entry.steps,
   }
 }
 
@@ -279,6 +285,7 @@ export function taskDraft(over: Partial<DictationTaskDraft> = {}): DictationTask
     dueDate: null,
     estimatedMinutes: null,
     places: [],
+    steps: [],
     tagIds: [],
     ...over,
   }

@@ -1,0 +1,217 @@
+{
+  "quelle": "Auszug aus der Messreihe vom 24.12.2026 (erfundene Diktate, echte Antworten): d49 und d54 kamen als neue Aufgabe statt als Änderung. Prüft das Auffangnetz beim Aufteilen.",
+  "cases": [
+    {
+      "id": "d49-ort-hinzufuegen",
+      "output": {
+        "entries": [
+          {
+            "kind": "TASK",
+            "title": "Auto waschen",
+            "fragment": "Das Autowaschen geht übrigens auch bei der Waschanlage Wetzikon.",
+            "recognitionFixes": [],
+            "tags": [],
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "places": ["Waschanlage Wetzikon"],
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "changeOp": "NONE",
+            "targetKind": "NONE",
+            "targetTitle": "",
+            "targetPlace": "",
+            "shiftMinutes": 0,
+            "removePlaces": [],
+            "steps": [],
+            "unsure": ["kind"],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "targetDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "targetTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "d54-punkte-ergaenzen",
+      "output": {
+        "entries": [
+          {
+            "kind": "TASK",
+            "title": "Ferien vorbereiten",
+            "fragment": "Bei Ferien vorbereiten noch Reiseapotheke und Ladekabel dazu.",
+            "recognitionFixes": [],
+            "tags": [],
+            "note": "",
+            "recurrence": "",
+            "durationMinutes": 0,
+            "allDay": false,
+            "showAsFree": false,
+            "location": "",
+            "quantity": "",
+            "places": [],
+            "shipmentType": "NONE",
+            "merchant": "",
+            "pickupPlace": "",
+            "tracking": "",
+            "changeOp": "NONE",
+            "targetKind": "NONE",
+            "targetTitle": "",
+            "targetPlace": "",
+            "shiftMinutes": 0,
+            "removePlaces": [],
+            "steps": ["Reiseapotheke", "Ladekabel"],
+            "unsure": [],
+            "dueDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "onDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "fromDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "date": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "endDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "neededBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "expectedOn": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "pickupUntil": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "sendBy": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "targetDate": {
+              "value": "",
+              "basis": "NONE",
+              "weekday": 0,
+              "offset": 0
+            },
+            "startTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "endTime": {
+              "value": "",
+              "basis": "NONE"
+            },
+            "targetTime": {
+              "value": "",
+              "basis": "NONE"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

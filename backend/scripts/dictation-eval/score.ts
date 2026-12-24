@@ -166,6 +166,8 @@ function fieldOf(entry: Entry, name: string): { value: unknown; gap: boolean } {
 const SHOP_FIELDS = new Set(['shop', 'merchant', 'pickupPlace', 'targetShop', 'targetPlace'])
 /** Listen von Orten (Paket D1): jeder erwartete Ort muss einem gelieferten entsprechen. */
 const PLACE_LIST_FIELDS = new Set(['places', 'removePlaces'])
+/** Unteraufgaben: kurze Texte, deren genauen Wortlaut die KI wählen darf. */
+const STEP_LIST_FIELD = 'steps'
 const ONLINE_MARK = /\s*\(\s*online\s*\)\s*$/i
 const TIME_FIELDS = new Set(['startTime', 'endTime', 'targetTime'])
 
@@ -214,6 +216,19 @@ function placeListEquals(got: unknown, expected: readonly string[], shopEq: Shop
   return true
 }
 
+/**
+ * Gleiche Anzahl Unteraufgaben, und jeder erwartete Text (oder eine seiner
+ * Varianten) steht im gelieferten Punkt an derselben Stelle: Die gesagte
+ * Reihenfolge gehört zum Ergebnis.
+ */
+function stepListEquals(got: unknown, expected: readonly unknown[]): boolean {
+  if (!Array.isArray(got) || got.length !== expected.length) return false
+  return expected.every((want, i) => {
+    const text = norm(String(got[i]))
+    return (Array.isArray(want) ? want : [want]).some((v) => text.includes(norm(String(v))))
+  })
+}
+
 function scalarEquals(field: string, got: unknown, expected: unknown, shopEq: ShopMatcher) {
   if (SHOP_FIELDS.has(field) && typeof expected === 'string') return shopEq(got, expected)
   if (field === 'tracking' && typeof expected === 'string') {
@@ -235,6 +250,7 @@ function matchValue(field: string, got: unknown, expected: unknown, shopEq: Shop
     if (isObject(expected) && expected.nonEmpty === true) return !isPlaceholder(got)
     return one(expected)
   }
+  if (field === STEP_LIST_FIELD && Array.isArray(expected)) return stepListEquals(got, expected)
   if (Array.isArray(expected)) {
     if (!Array.isArray(got)) return false
     const a = new Set(got.map((v) => norm(String(v))))
@@ -826,6 +842,7 @@ function main(): void {
     { name: 'Übrige Fälle', pick: (s: CaseScore) => !s.focus.includes('beispiel') },
     // Änderungen an Bestehendem (d31 bis d44), zusätzlich als eigene Zeile.
     { name: 'Änderungen', pick: isChangeCase },
+    { name: 'Unteraufgaben', pick: (s: CaseScore) => s.focus.includes('punkte') },
   ].map(({ name, pick }) => {
     const group = scored.filter(pick)
     const checks = group.flatMap((s) => s.checks).filter((c) => !c.gap)

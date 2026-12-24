@@ -1,4 +1,5 @@
 import {
+  EMPTY_CHANGE_VALUES,
   EMPTY_MODEL_ENTRY,
   sampleCardOf,
   type DictationModelEntry,
@@ -20,6 +21,7 @@ const task: DictationSampleDraft = {
   dueDate: '2026-12-04',
   estimatedMinutes: null,
   places: [],
+  steps: [],
 }
 const item: DictationSampleDraft = {
   kind: 'ITEM',
@@ -29,6 +31,8 @@ const item: DictationSampleDraft = {
   neededBy: null,
   shops: [{ kind: 'NEW', newShop: 'Coop' }],
 }
+const { placeId: _placeId, ...changes } = EMPTY_CHANGE_VALUES
+void _placeId
 const taskEntry = { ...EMPTY_MODEL_ENTRY, kind: 'TASK' as const, dueDate: FRIDAY }
 
 function build(
@@ -37,6 +41,7 @@ function build(
     proposed: DictationSampleDraft
     adopted: DictationSampleDraft | null
     duplicate?: boolean
+    separate?: DictationSampleDraft[]
   }>,
 ) {
   return evalCaseOf(
@@ -46,9 +51,16 @@ function build(
       note: null,
       referenceAt: new Date('2026-12-02T08:15:00Z'),
       modelOutput: cards.map((card) => card.model),
-      outcome: cards.map(({ proposed, adopted, duplicate }, index) =>
+      outcome: cards.map(({ proposed, adopted, duplicate, separate }, index) =>
         sampleCardOf(
-          { entryId: `${index}`, modelEntry: {}, proposed, adopted, duplicate: duplicate ?? false },
+          {
+            entryId: `${index}`,
+            modelEntry: {},
+            proposed,
+            adopted,
+            duplicate: duplicate ?? false,
+            separate: separate ?? [],
+          },
           new Map(),
         ),
       ),
@@ -58,6 +70,60 @@ function build(
 }
 
 describe('evalCaseOf', () => {
+  it('Unteraufgaben: bestätigt, entfernt und «als eigene Aufgaben»', () => {
+    const steps = ['Schrauben (online)', 'Regal bauen']
+    const model = { ...EMPTY_MODEL_ENTRY, kind: 'TASK' as const, title: 'Keller', steps }
+    const keller: DictationSampleDraft = { ...task, title: 'Keller', dueDate: null, steps }
+    const own: DictationSampleDraft = { ...task, title: 'Regal bauen', dueDate: null }
+
+    const kept = build([{ model, proposed: keller, adopted: keller }])
+    expect(kept.expected.entries).toEqual([
+      { kind: 'TASK', titleAny: ['Keller'], fields: { steps } },
+    ])
+    const apart = build([
+      { model, proposed: keller, adopted: { ...keller, steps: [] }, separate: [own] },
+    ])
+    expect(apart.expected.countExact).toBe(true)
+    expect(apart.expected.entries).toEqual([
+      { kind: 'TASK', titleAny: ['Keller'], fields: {}, mustNotHave: ['steps'] },
+      { kind: 'TASK', titleAny: ['Regal bauen'], fields: {} },
+    ])
+  })
+
+  it('Von der KI neu genannt, daraus wurde eine Änderung: Erwartet wird die Änderung', () => {
+    const steps = ['Reiseapotheke']
+    const model = { ...EMPTY_MODEL_ENTRY, kind: 'TASK' as const, title: 'Ferien', steps }
+    const asTask: DictationSampleDraft = { ...task, title: 'Ferien', dueDate: null, steps }
+    const asChange: DictationSampleDraft = {
+      kind: 'CHANGE',
+      title: 'Ferien',
+      op: 'UPDATE',
+      target: { entityKind: 'TASK', entityId: 't1', label: 'Aufgabe Ferien' },
+      changes: { ...changes, steps },
+    }
+    const expected = {
+      kind: 'CHANGE',
+      titleAny: ['Ferien'],
+      fields: { changeOp: 'UPDATE', targetKind: 'TASK', steps },
+    }
+    // Auffangnetz beim Aufteilen bzw. «Zu ‹Ferien› hinzufügen».
+    for (const proposed of [asChange, asTask]) {
+      expect(build([{ model, proposed, adopted: asChange }]).expected.entries).toEqual([expected])
+    }
+    // «Stattdessen neu»: Die KI hatte recht.
+    const kept = build([{ model, proposed: asChange, adopted: asTask }])
+    expect(kept.expected.entries).toEqual([
+      { kind: 'TASK', titleAny: ['Ferien'], fields: { steps } },
+    ])
+    expect(kept.checkByHand).toBeUndefined()
+    // Von Hand Ergänztes hat die KI nicht verpasst: von Hand prüfen, wie ohne Umwandlung.
+    const more = build([
+      { model, proposed: asChange, adopted: { ...asTask, dueDate: '2026-12-10', steps: [] } },
+    ])
+    expect(more.checkByHand).toEqual(['Ferien: dueDate'])
+    expect(more.expected.entries[0]).toMatchObject({ mustNotHave: ['steps'] })
+  })
+
   it('Bestätigtes behält die Angaben der KI; der Fall trägt seinen eigenen Bezugstag', () => {
     const result = build([
       { model: taskEntry, proposed: task, adopted: task },

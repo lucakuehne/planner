@@ -7,6 +7,7 @@ import {
   type DictationModelEntry,
   type DictationSampleCard,
   type DictationSampleExport,
+  type DictationSampleSide,
   type DictationSampleValue,
 } from '@planner/shared'
 import { type EntityManager } from 'typeorm'
@@ -62,6 +63,7 @@ const FIELDS: Record<string, FieldMap> = {
     dueDate: ['dueDate', 'date'],
     estimatedMinutes: ['durationMinutes', 'plain'],
     places: ['places', 'places'],
+    steps: ['steps', 'plain'],
   },
   EVENT: {
     allDay: ['allDay', 'plain'],
@@ -102,6 +104,7 @@ const FIELDS: Record<string, FieldMap> = {
     neededBy: ['neededBy', 'date'],
     shops: ['places', 'places'],
     removePlaces: ['removePlaces', 'places'],
+    steps: ['steps', 'plain'],
     expectedOn: ['expectedOn', 'date'],
     pickupUntil: ['pickupUntil', 'date'],
     sendBy: ['sendBy', 'date'],
@@ -197,6 +200,12 @@ function expectedEntry(
   const kind = adopted && KINDS[adopted.kind]
   if (!adopted || !kind) return null
   const sameKind = card.proposed.kind === adopted.kind
+  // Das Auffangnetz machte aus der Aufgabe der KI eine Änderung (oder die Person mit «Zu ‹…›
+  // hinzufügen»): Verglichen wird dann mit der KI selbst, nicht mit der umgewandelten Karte.
+  const converted =
+    !sameKind &&
+    model?.kind === 'TASK' &&
+    [card.proposed.kind, adopted.kind].sort().join() === 'CHANGE,TASK'
   const edited = new Set(card.changes.map((change) => change.field))
   const fields: Record<string, unknown> = {}
   const mustNotHave: string[] = []
@@ -224,7 +233,10 @@ function expectedEntry(
       if (sameKind || value !== false) {
         Object.assign(fields, expectedFields(target, value!, null))
       }
-    } else if (sameKind) {
+      if (converted && draftField !== 'op' && !said(model![name])) {
+        checkByHand.push(`${String(adopted.values.title ?? '').trim()}: ${name}`)
+      }
+    } else if (sameKind || (converted && adopted.kind === 'TASK' && said(model![name]))) {
       mustNotHave.push(name)
     }
   }
@@ -245,6 +257,13 @@ function expectedEntry(
       const day = resolveModelDate(model.targetDate, 'start', today).date
       if (day !== null) fields.targetDate = confirmedDate(model.targetDate, day)
     }
+    // Die KI hielt es für einen neuen Eintrag (Auffangnetz oder «Zu ‹…› hinzufügen»):
+    // Erwartet wird die Änderung, die daraus wurde.
+    if (model && model.kind !== 'CHANGE') {
+      const target = KINDS[String(adopted.values.targetKind)]
+      if (!isBlank(adopted.values.op)) fields.changeOp = adopted.values.op
+      if (target) fields.targetKind = target
+    }
   }
   return {
     kind,
@@ -261,21 +280,37 @@ const ONLINE_SUFFIX = ' (online)'
  * es ihn, er steht also im Kontext des Falls, und bekannte Orte nennt die KI
  * ohne Zusatz.
  */
-function withKnownPlaces(card: DictationSampleCard, shops: readonly string[]): DictationSampleCard {
-  if (!card.adopted) return card
+function withKnownPlaces(side: DictationSampleSide, shops: readonly string[]): DictationSampleSide {
   const known = new Set(shops.map((name) => name.toLowerCase()))
   const plain = (name: string) => {
     const bare = name.endsWith(ONLINE_SUFFIX) ? name.slice(0, -ONLINE_SUFFIX.length) : name
     return known.has(bare.toLowerCase()) ? bare : name
   }
   const values = Object.fromEntries(
-    Object.entries(card.adopted.values).map(([field, value]): [string, DictationSampleValue] => {
+    Object.entries(side.values).map(([field, value]): [string, DictationSampleValue] => {
+      if (field === 'steps') return [field, value]
       if (Array.isArray(value)) return [field, value.map(plain)]
       const isPlace = field === 'merchant' || field === 'pickupPlace'
       return [field, isPlace && typeof value === 'string' ? plain(value) : value]
     }),
   )
-  return { ...card, adopted: { ...card.adopted, values } }
+  return { ...side, values }
+}
+
+/**
+ * «Als eigene Aufgaben»: Unteraufgaben, die eigene Einträge hätten werden
+ * sollen. Wie ein Eintrag anderer Art: Die KI hat dazu nichts Passendes gesagt.
+ */
+function separateCard(entryId: string, side: DictationSampleSide): DictationSampleCard {
+  return {
+    entryId,
+    result: 'EDITED',
+    duplicate: false,
+    changes: [],
+    proposed: { kind: 'UNTYPED', values: {} },
+    adopted: side,
+    separate: [],
+  }
 }
 
 export function evalCaseOf(
@@ -284,15 +319,19 @@ export function evalCaseOf(
 ): EvalCase {
   const today = localDateOf(sample.referenceAt)
   const checkByHand: string[] = []
+  const known = (side: DictationSampleSide) => withKnownPlaces(side, places.shops)
   const entries = sample.outcome
-    .map((card, index) =>
+    .flatMap((card, index) => [
       expectedEntry(
-        withKnownPlaces(card, places.shops),
+        { ...card, adopted: card.adopted && known(card.adopted) },
         sample.modelOutput[index],
         today,
         checkByHand,
       ),
-    )
+      ...(card.separate ?? []).map((side) =>
+        expectedEntry(separateCard(card.entryId, known(side)), undefined, today, checkByHand),
+      ),
+    ])
     .filter((entry): entry is ExpectedEntry => entry !== null)
   // Als Duplikat weggelassen heisst: richtig erkannt, nur schon vorhanden.
   const duplicates = sample.outcome.filter((card) => card.duplicate).length

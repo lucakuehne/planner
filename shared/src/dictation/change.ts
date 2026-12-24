@@ -1,5 +1,6 @@
 import {
   DICTATION_FLAG_TEXTS,
+  DICTATION_MAX_STEPS,
   type DictationChangeDraft,
   type DictationChangeOp,
   type DictationChangeValues,
@@ -30,6 +31,7 @@ import { duplicateKey } from './duplicates.js'
 import { addFlag, clipText, type FlagMark } from './flags.js'
 import { formatDictationDay } from './format.js'
 import type { DictationModelEntry, DictationUnsureField } from './model-entry.js'
+import { cleanSteps, splitKnownSteps, stepKey, stepLines } from './steps.js'
 import type {
   EventSnapshot,
   ItemSnapshot,
@@ -67,6 +69,8 @@ export const TOUCHED_FIELDS = [
   'shops',
   /** Mögliche Orte einer Aufgabe (Paket D1). */
   'places',
+  /** Unteraufgaben, die dazukommen. */
+  'steps',
   'expectedOn',
   'pickupUntil',
   'sendBy',
@@ -95,6 +99,7 @@ export const EMPTY_CHANGE_VALUES: DictationChangeValues = {
   neededBy: null,
   shops: null,
   removePlaces: null,
+  steps: null,
   expectedOn: null,
   pickupUntil: null,
   sendBy: null,
@@ -133,6 +138,8 @@ const DERIVED_CODES: ReadonlySet<DictationFlagCode> = new Set<DictationFlagCode>
   'SHIFT_ROUNDED',
   'WRONG_FOR_SHIPMENT_TYPE',
   'SHOP_AMBIGUOUS',
+  'STEPS_TOO_MANY',
+  'STEPS_EXIST',
 ])
 
 function isDerived(flag: DictationFlag): boolean {
@@ -165,11 +172,20 @@ const UNSURE_CHANGE: Partial<Record<DictationUnsureField, DictationFlagField>> =
   quantity: 'quantity',
   places: 'shops',
   removePlaces: 'shops',
+  steps: 'steps',
   merchant: 'merchant',
   pickupPlace: 'pickupPlace',
   tracking: 'tracking',
   note: 'note',
   shipmentType: 'op',
+}
+
+/**
+ * Nennt die KI zu einem Termin, einer Besorgung oder Sendung Punkte, bleiben
+ * sie als Notiz: Unteraufgaben hat nur eine Aufgabe.
+ */
+export function stepsAreNote(entry: DictationModelEntry): boolean {
+  return entry.steps.length > 0 && entry.targetKind !== 'TASK' && entry.targetKind !== 'NONE'
 }
 
 /**
@@ -182,9 +198,23 @@ export function changeDraftFromModel(
   fragment: string,
 ): DictationChangeDraft {
   const c = new Collector(entry, ctx.today)
-  const op: DictationChangeOp | null = entry.changeOp === 'NONE' ? null : entry.changeOp
+  const said = cleanSteps(entry.steps)
+  const asNote = stepsAreNote(entry)
+  // «Erledigt» und «löschen» hängen nichts an.
+  const appends = said.steps.length > 0 && !asNote && ['UPDATE', 'NONE'].includes(entry.changeOp)
+  const op: DictationChangeOp | null =
+    entry.changeOp !== 'NONE' ? entry.changeOp : appends ? 'UPDATE' : null
+  if (appends && said.clipped) {
+    c.mark(['steps'], [{ level: 'UNSURE', code: 'TOO_LONG', detail: null }])
+  }
   const saidTitle = replaceEszett(entry.title).trim()
   const target = replaceEszett(entry.targetTitle).trim() || saidTitle
+  const meant = said.steps.filter((title) => stepKey(title) !== stepKey(target))
+  if (meant.length > 0 && !asNote && !appends) {
+    // «Bei X den Punkt A streichen» darf nicht unbemerkt die ganze Aufgabe X treffen.
+    const detail = clipText(meant.join(', '), 100).text
+    c.mark(['op'], [{ level: 'UNSURE', code: 'STEPS_MEANT', detail }])
+  }
   const queryTitle = clipText(target, QUERY_TITLE_MAX).text
 
   const targetDay = resolveModelDate(entry.targetDate, 'start', ctx.today).date
@@ -251,6 +281,7 @@ export function changeDraftFromModel(
     neededBy,
     shops: places.length > 0 ? places : null,
     removePlaces: removed.length > 0 ? removed : null,
+    steps: appends ? said.steps : null,
     expectedOn,
     pickupUntil,
     sendBy,
@@ -258,7 +289,11 @@ export function changeDraftFromModel(
     merchant: shopRef(entry.merchant, ctx.shops),
     pickupPlace: shopRef(entry.pickupPlace, ctx.shops),
     ready: entry.shipmentType === 'READY' ? true : null,
-    noteAppend: c.text(entry.note, 2000, 'note'),
+    noteAppend: c.text(
+      asNote ? [entry.note, ...stepLines(said.steps)].join('\n') : entry.note,
+      2000,
+      'note',
+    ),
     shiftMinutes: shift === 0 ? null : Math.max(-525_600, Math.min(525_600, shift)),
   }
 
@@ -281,6 +316,9 @@ export function changeDraftFromModel(
   if (recurrence !== '') {
     hints.push({ code: 'RECURRENCE', detail: clipText(recurrence, 100).text })
   }
+  if (appends && said.repeated.length > 0) {
+    hints.push({ code: 'STEPS_REPEATED', detail: clipText(said.repeated.join(', '), 100).text })
+  }
 
   return validateChangeDraft(
     {
@@ -291,7 +329,8 @@ export function changeDraftFromModel(
       hints,
       duplicate: null,
       op,
-      targetKind: TARGET_KIND[entry.targetKind],
+      // Unteraufgaben hat nur eine Aufgabe: dann nur unter Aufgaben suchen.
+      targetKind: appends ? 'TASK' : TARGET_KIND[entry.targetKind],
       query: {
         title: queryTitle,
         day: targetDay,
@@ -381,7 +420,9 @@ export function recheckChange(
   if (fresh === null) {
     return { draft: validateChangeDraft({ ...draft, flags }, ctx), lostCheck: false }
   }
-  const changed = old === null || canonical(old.before) !== canonical(fresh.before)
+  const addsSteps = draft.changes.steps !== null
+  const changed =
+    old === null || compared(old.before, addsSteps) !== compared(fresh.before, addsSteps)
   const candidates = result.candidates
   const next = validateChangeDraft(
     {
@@ -397,6 +438,18 @@ export function recheckChange(
   return { draft: next, lostCheck: changed }
 }
 
+/**
+ * Was für «inzwischen geändert» zählt: nicht die offenen Unteraufgaben (sie
+ * dienen nur dem Hinweis «gibt es schon»), und die Elternaufgabe nur, wenn
+ * die Karte Unteraufgaben anhängt.
+ */
+function compared(before: DictationTargetSnapshot, addsSteps: boolean): string {
+  if (before.kind !== 'TASK') return canonical(before)
+  const { openSteps: _openSteps, parent, ...rest } = before
+  void _openSteps
+  return canonical(addsSteps ? { ...rest, parentId: parent?.id ?? null } : rest)
+}
+
 /** Einen Kandidaten wählen: Marken «wählen», «weg», «geändert» fallen. */
 export function chooseTarget(
   draft: DictationChangeDraft,
@@ -405,7 +458,7 @@ export function chooseTarget(
 ): DictationChangeDraft {
   if (!draft.candidates.some((c) => c.entityId === entityId)) return draft
   const flags = draft.flags.filter(
-    (f) => f.code !== 'TARGET_GONE' && f.code !== 'TARGET_CHANGED' && f.code !== 'TARGET_CHOOSE',
+    (f) => !['TARGET_GONE', 'TARGET_CHANGED', 'TARGET_CHOOSE', 'STEPS_MEANT'].includes(f.code),
   )
   return validateChangeDraft({ ...draft, flags, targetId: entityId }, ctx)
 }
@@ -426,6 +479,8 @@ export interface AppliedChange {
   hints: DictationHint[]
   /** Die Zeile, die an Beschreibung bzw. Notiz angehängt wird. */
   noteAppend: string | null
+  /** Unteraufgaben, die neu entstehen (ohne schon vorhandene). */
+  steps: string[]
 }
 
 type ShopNames = ReadonlyArray<{ id: string; name?: string }>
@@ -681,6 +736,24 @@ function applyTaskPlaces(
   return next
 }
 
+/**
+ * Unteraufgaben anhängen: Es gibt genau eine Ebene, zu einer Unteraufgabe
+ * Gesagtes kommt deshalb zu ihrer Elternaufgabe. Gleichnamige offene
+ * entstehen nicht nochmals.
+ */
+function applySteps(b: TaskSnapshot, ch: DictationChangeValues, m: Marks): string[] {
+  if ((ch.steps ?? null) === null) return []
+  const { added, known } = splitKnownSteps(ch.steps ?? [], b.openSteps ?? [])
+  if (added.length > DICTATION_MAX_STEPS) m.add('steps', 'INVALID', 'STEPS_TOO_MANY')
+  if (b.parent) {
+    m.hints.push({ code: 'STEPS_TO_PARENT', detail: clipText(b.parent.title, 100).text })
+  }
+  if (known.length > 0) {
+    m.hints.push({ code: 'STEPS_KNOWN', detail: clipText(known.join(', '), 100).text })
+  }
+  return added
+}
+
 function applyTask(
   b: TaskSnapshot,
   ch: DictationChangeValues,
@@ -875,6 +948,7 @@ function diffTouched(b: DictationTargetSnapshot, a: DictationTargetSnapshot): To
     if (a.fromDate !== b.fromDate || a.dueDate !== b.dueDate) out.push('dates')
     if (a.estimatedMinutes !== b.estimatedMinutes) out.push('estimatedMinutes')
     if (differs(placeIdsOf(a.places), placeIdsOf(b.places))) out.push('places')
+    if (differs(a.openSteps ?? [], b.openSteps ?? [])) out.push('steps')
   }
   if (a.kind === 'ITEM' && b.kind === 'ITEM') {
     if (a.quantity !== b.quantity) out.push('quantity')
@@ -935,7 +1009,7 @@ export function applyChange(
   const shops = ctx.shops ?? []
   if (op === 'DELETE') {
     if (before.kind === 'EVENT' && before.deliveryWindow) m.add('op', 'INVALID', 'DELIVERY_WINDOW')
-    return { after: null, touched: [], flags: m.flags, hints: m.hints, noteAppend: null }
+    return { after: null, touched: [], flags: m.flags, hints: m.hints, noteAppend: null, steps: [] }
   }
   if (op === 'DONE') {
     let after: DictationTargetSnapshot
@@ -953,18 +1027,27 @@ export function applyChange(
         after = { ...before, done: true }
         break
     }
-    return { after, touched: ['status'], flags: m.flags, hints: m.hints, noteAppend: null }
+    return {
+      after,
+      touched: ['status'],
+      flags: m.flags,
+      hints: m.hints,
+      noteAppend: null,
+      steps: [],
+    }
   }
 
   let after: DictationTargetSnapshot
   let note = changes.noteAppend
+  let steps: string[] = []
   switch (before.kind) {
     case 'EVENT':
       after = applyEvent(before, changes, m, shops)
       break
     case 'TASK': {
       const applied = applyTask(before, changes, m, shops)
-      after = applied.after
+      steps = applySteps(before, changes, m)
+      after = { ...applied.after, openSteps: [...(before.openSteps ?? []), ...steps] }
       note = applied.note
       break
     }
@@ -975,17 +1058,23 @@ export function applyChange(
       after = applyShipment(before, changes, m, shops)
       break
   }
+  const saidSteps = (changes.steps ?? null) !== null
+  if (saidSteps && before.kind !== 'TASK') m.add('steps', 'INVALID', 'NOT_FOR_KIND')
   const touched = diffTouched(before, after)
   if (note !== null && note.trim() !== '') touched.push('note')
   else note = null
   if (touched.length === 0 && !m.flags.some((f) => f.level === 'INVALID')) {
-    m.add('card', 'INVALID', 'CHANGE_EMPTY')
+    if (saidSteps) m.add('steps', 'INVALID', 'STEPS_EXIST')
+    else m.add('card', 'INVALID', 'CHANGE_EMPTY')
   }
   if (ctx.today !== undefined) pastMarks(after, touched, ctx.today, m)
-  return { after, touched, flags: m.flags, hints: m.hints, noteAppend: note }
+  return { after, touched, flags: m.flags, hints: m.hints, noteAppend: note, steps }
 }
 
-/** Stimmen die berührten Felder überein? (E6) Notiz wird gesondert geprüft. */
+/**
+ * Stimmen die berührten Felder überein? (E6) Notiz und Unteraufgaben werden
+ * gesondert geprüft: Eine weitere Unteraufgabe daneben ist kein Konflikt.
+ */
 export function sameTouched(
   a: DictationTargetSnapshot,
   b: DictationTargetSnapshot,
@@ -994,7 +1083,7 @@ export function sameTouched(
   if (a.kind !== b.kind) return false
   const diff = new Set<TouchedField>(diffTouched(b, a))
   return touched.every((field) => {
-    if (field === 'note') return true
+    if (field === 'note' || field === 'steps') return true
     if (field === 'status') return statusOf(a) === statusOf(b)
     return !diff.has(field)
   })
@@ -1072,7 +1161,14 @@ export interface ShipmentChangeUpdate {
 }
 
 export type DictationChangeAction =
-  | { kind: 'TASK'; op: 'UPDATE'; update: TaskChangeUpdate; noteAppend: string | null }
+  | {
+      kind: 'TASK'
+      op: 'UPDATE'
+      update: TaskChangeUpdate
+      noteAppend: string | null
+      /** Titel der Unteraufgaben, die dazukommen. */
+      steps?: string[]
+    }
   | { kind: 'EVENT'; op: 'UPDATE'; update: EventChangeUpdate; noteAppend: string | null }
   | { kind: 'ITEM'; op: 'UPDATE'; update: ItemChangeUpdate; noteAppend: string | null }
   | {
@@ -1207,15 +1303,22 @@ export function changeToRequest(
       touched: applied.touched,
     }
   }
+  const action = updateFor(applied.after!, applied.touched, applied.noteAppend)
   return {
     ok: true,
-    action: updateFor(applied.after!, applied.touched, applied.noteAppend),
+    action:
+      action.kind === 'TASK' && action.op === 'UPDATE' && applied.steps.length > 0
+        ? { ...action, steps: applied.steps }
+        : action,
     after: applied.after,
     touched: applied.touched,
   }
 }
 
-/** Update-Request, der die berührten Felder auf `before` zurücksetzt (Rückgängig). */
+/**
+ * Update-Request, der die berührten Felder auf `before` zurücksetzt
+ * (Rückgängig). Angehängte Unteraufgaben entfernt der Server gesondert.
+ */
 export function revertRequest(
   before: DictationTargetSnapshot,
   touched: readonly TouchedField[],
@@ -1429,6 +1532,9 @@ export function changeSummary(
       })
     }
   }
+  for (const title of applied.steps) {
+    lines.push({ label: 'Unteraufgabe', from: '', to: `+ ${title}` })
+  }
   if (has('note') && applied.noteAppend) {
     lines.push({ label: 'Notiz', from: '', to: `+ «${applied.noteAppend}»` })
   }
@@ -1437,7 +1543,7 @@ export function changeSummary(
 
 /**
  * «Verschieben», «Ändern», «Erledigt», «Gekauft», «Abgeholt», «Erhalten»,
- * «Abgegeben», «Durchgeführt», «Löschen», «Absagen».
+ * «Abgegeben», «Durchgeführt», «Löschen», «Absagen», «Unteraufgaben ergänzen».
  */
 export function changeOpLabel(
   op: DictationChangeOp | null,
@@ -1451,6 +1557,7 @@ export function changeOpLabel(
     return word.charAt(0).toUpperCase() + word.slice(1)
   }
   const moved = touched.length > 0 && touched.every((f) => f === 'timing' || f === 'dates')
+  if (touched.length > 0 && touched.every((f) => f === 'steps')) return 'Unteraufgaben ergänzen'
   return moved ? 'Verschieben' : 'Ändern'
 }
 
@@ -1499,7 +1606,18 @@ export function validateChangeDraft(
   } else if (selected === null && !flags.some((f) => f.code === 'TARGET_GONE')) {
     add('target', 'TARGET_CHOOSE')
   }
-  let hints = draft.hints.filter((h) => h.code === 'RECURRENCE')
+  let hints = draft.hints.filter(
+    (h) =>
+      h.code === 'RECURRENCE' ||
+      h.code === 'STEPS_REPEATED' ||
+      // «wird ergänzt» stimmt nicht mehr, wenn die Karte erledigen oder löschen soll
+      // oder es die Aufgabe nicht mehr gibt.
+      (h.code === 'LEFT_OUT' && draft.op === 'UPDATE') ||
+      (h.code === 'TASK_EXISTS' &&
+        draft.op === 'UPDATE' &&
+        draft.candidates.length > 0 &&
+        !flags.some((f) => f.code === 'TARGET_GONE')),
+  )
   if (selected !== null) {
     if (selected.before.kind === 'EVENT' && selected.before.seriesId !== null) {
       hints = [...hints, { code: 'SERIES_ONLY_THIS', detail: null }]
@@ -1520,8 +1638,12 @@ export function validateChangeDraft(
   return { ...draft, flags, hints: hints.slice(0, 4) }
 }
 
-/** Haken zu Beginn: angehakt, ausser es gibt keinen Kandidaten. */
+/**
+ * Haken zu Beginn: angehakt, ausser es gibt keinen Kandidaten oder die Karte
+ * träfe die ganze Aufgabe, obwohl nur Unteraufgaben genannt waren.
+ */
 export function changeInitiallyChecked(draft: DictationChangeDraft): boolean {
+  if (draft.flags.some((f) => f.code === 'STEPS_MEANT')) return false
   return draft.targetState !== 'NONE' || draft.candidates.length > 0
 }
 

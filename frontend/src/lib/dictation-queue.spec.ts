@@ -105,6 +105,7 @@ function modelEntry(): DictationModelEntry {
     targetTitle: '',
     targetPlace: '',
     removePlaces: [],
+    steps: [],
     shiftMinutes: 0,
     targetDate: date,
     targetTime: time,
@@ -124,6 +125,7 @@ function taskDraft(): DictationTaskDraft {
     dueDate: '2026-12-03',
     estimatedMinutes: null,
     places: [],
+    steps: [],
     tagIds: [],
   }
 }

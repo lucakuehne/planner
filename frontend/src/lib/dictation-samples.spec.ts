@@ -199,6 +199,7 @@ describe('Anzeige', () => {
         entryId: A,
         result: 'EDITED',
         duplicate: false,
+        separate: [],
         changes: [{ field: 'neededBy', before: null, after: '2026-12-04' }],
         proposed: { kind: 'ITEM', values: { title: 'Milch', neededBy: null, note: null } },
         adopted: { kind: 'ITEM', values: { title: 'Milch', neededBy: '2026-12-04', note: null } },

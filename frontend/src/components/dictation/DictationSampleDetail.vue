@@ -8,7 +8,7 @@ import {
   useUpdateDictationSample,
 } from '@/api/queries'
 import Button from '@/components/ui/Button.vue'
-import { RESULT_LABELS, sampleRows } from '@/lib/dictation-samples'
+import { RESULT_LABELS, sampleRows, separateEntries } from '@/lib/dictation-samples'
 
 /**
  * Ein aufbewahrtes Diktat: der ganze Text und je Karte Vorschlag der KI gegen
@@ -89,6 +89,9 @@ const change = (body: DictationSampleUpdate) =>
             </dd>
           </div>
         </dl>
+        <p v-if="separateEntries(card).length > 0" class="break-words pt-1 font-medium">
+          Als eigene Einträge übernommen: {{ separateEntries(card).join(', ') }}
+        </p>
       </section>
 
       <div v-if="confirming" class="flex flex-wrap items-center gap-2">
