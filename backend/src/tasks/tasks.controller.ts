@@ -18,6 +18,7 @@ import {
   taskFilterSchema,
   taskPageSchema,
   taskSchema,
+  updateDependencySchema,
   updateTaskSchema,
   type TaskDto,
   type TaskPageDto,
@@ -31,6 +32,7 @@ class CreateTaskDto extends createZodDto(createTaskSchema) {}
 class UpdateTaskDto extends createZodDto(updateTaskSchema) {}
 class CompleteTaskDto extends createZodDto(completeTaskSchema) {}
 class CreateDependencyDto extends createZodDto(createDependencySchema) {}
+class UpdateDependencyDto extends createZodDto(updateDependencySchema) {}
 
 @ApiTags('Aufgaben')
 @Controller('tasks')
@@ -136,7 +138,20 @@ export class TasksController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: CreateDependencyDto,
   ): Promise<TaskDto> {
-    return this.tasks.addDependency(ctx, id, body.blockedByTaskId)
+    return this.tasks.addDependency(ctx, id, body)
+  }
+
+  @Patch(':id/dependencies/:blockedByTaskId')
+  @ApiOperation({ summary: 'Wartezeit nach einem Vorgänger ändern' })
+  @ApiZodBody(UpdateDependencyDto)
+  @ApiZodResponse(taskSchema)
+  async updateDependency(
+    @Auth() ctx: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('blockedByTaskId', ParseUUIDPipe) blockedByTaskId: string,
+    @Body() body: UpdateDependencyDto,
+  ): Promise<TaskDto> {
+    return this.tasks.updateDependency(ctx, id, blockedByTaskId, body.waitMinutes)
   }
 
   @Delete(':id/dependencies/:blockedByTaskId')

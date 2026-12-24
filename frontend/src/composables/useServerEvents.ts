@@ -84,7 +84,10 @@ export function useServerEvents(): void {
           .then((notification) => {
             // Klein steht, woher es kommt; gross, worum es geht.
             if (notification.kind === 'REMINDER') {
-              showNotice('Erinnerung', `${notification.title} — ${notification.body ?? ''}`)
+              showNotice(
+                'Erinnerung',
+                [notification.title, notification.body].filter(Boolean).join(' — '),
+              )
             } else if (notification.kind === 'BRIEFING') {
               showNotice('Morgen-Briefing', notification.body ?? notification.title)
             } else {

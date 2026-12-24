@@ -19,11 +19,19 @@ import {
   type UndoRunRequest,
 } from '@planner/shared'
 import { DataSource } from 'typeorm'
-import { ChangeFeedService, freshCascade, type WriteContext } from '../activity/change-feed.service'
+import {
+  ChangeFeedService,
+  freshCascade,
+  type CommitSink,
+  type WriteContext,
+} from '../activity/change-feed.service'
 import type { AuthContext } from '../auth/auth-context'
 import { AccessScopeService } from '../common/access-scope.service'
 import { currentRequest } from '../common/request-context'
 import { EventsService } from '../events/events.service'
+import { bridgeDeleted } from '../tasks/task-bridges'
+import { lockTaskGraph } from '../tasks/task-lock'
+import { recomputeReadiness } from '../tasks/task-readiness'
 import { TasksService } from '../tasks/tasks.service'
 import { readFieldValues, sameValue } from './field-values'
 
@@ -66,6 +74,7 @@ interface ChangeRow {
   field: string | null
   before: unknown
   after: unknown
+  completed_before: Date | null
   undo_state: AutomationRunChangeDto['undoState']
   undone_at: Date | null
 }
@@ -186,7 +195,7 @@ export class AutomationRunsService {
     }
 
     const titles = await this.titlesOf(candidates)
-    const sink = { outboxIds: [] as string[], realtime: [] as WriteContext['realtime'] }
+    const sink: CommitSink = { outboxIds: [], realtime: [], readyJobs: [] }
     const result = await this.dataSource.transaction(async (manager) => {
       const wc: WriteContext = {
         manager,
@@ -196,8 +205,10 @@ export class AutomationRunsService {
         automationRunId: null,
         outboxIds: sink.outboxIds,
         realtime: sink.realtime,
+        readyJobs: sink.readyJobs,
         quiet: true,
       }
+      await lockTaskGraph(manager, ctx.workspaceId)
 
       // 1. Konflikte — bevor irgendetwas geschieht.
       const conflicts: Conflict[] = []
@@ -248,15 +259,21 @@ export class AutomationRunsService {
       //    gewinnt der Wert vor der ersten.
       const perEntity = new Map<
         string,
-        { type: AutomationEntityType; fields: Record<string, unknown> }
+        {
+          type: AutomationEntityType
+          fields: Record<string, unknown>
+          completedAt: Date | null
+        }
       >()
       for (const change of updates) {
         if (gone.has(change.id)) continue
         const entry = perEntity.get(change.entity_id) ?? {
           type: change.entity_type as AutomationEntityType,
           fields: {},
+          completedAt: null,
         }
         entry.fields[change.field!] = change.before
+        if (change.field === 'statusId') entry.completedAt = change.completed_before
         perEntity.set(change.entity_id, entry)
       }
       let revertedFieldCount = 0
@@ -272,7 +289,16 @@ export class AutomationRunsService {
           const parsed = updateTaskSchema.safeParse(fields)
           if (!parsed.success)
             throw new BadRequestException('Der alte Wert passt nicht mehr ins Formular.')
-          await this.tasks.updateWithin(ctx, wc, entityId, parsed.data)
+          // Der alte Stand galt schon einmal: Weder ein offener Vorgänger noch
+          // eine Wartezeit hält das Zurücksetzen auf, und war die Aufgabe
+          // erledigt, gilt wieder der Zeitpunkt von damals.
+          await this.tasks.updateWithin(
+            ctx,
+            wc,
+            entityId,
+            { ...parsed.data, overrideDependencyLock: true },
+            { completedAt: entry.completedAt },
+          )
         } else {
           const parsed = updateEventSchema.safeParse(entry.fields)
           if (!parsed.success)
@@ -287,9 +313,10 @@ export class AutomationRunsService {
       const done: string[] = updates.filter((change) => !gone.has(change.id)).map((c) => c.id)
       for (const change of candidates) {
         if (change.op === 'CREATE' && change.entity_type === 'TASK') {
-          const [, count] = await manager.query<[unknown[], number]>(
+          const [removed, count] = await manager.query<[Array<{ id: string }>, number]>(
             `UPDATE tasks SET deleted_at = now()
-              WHERE (id = $1 OR parent_task_id = $1) AND deleted_at IS NULL`,
+              WHERE (id = $1 OR parent_task_id = $1) AND deleted_at IS NULL
+            RETURNING id`,
             [change.entity_id],
           )
           if (count > 0) {
@@ -305,6 +332,13 @@ export class AutomationRunsService {
                 action: 'deleted',
                 workspaceId: task.workspace_id,
               })
+              if (removed.some((row) => row.id === change.entity_id)) {
+                await bridgeDeleted({ feed: this.changeFeed, ctx, wc }, change.entity_id)
+              }
+              await recomputeReadiness(
+                wc,
+                removed.map((row) => row.id),
+              )
             }
           }
           done.push(change.id)

@@ -187,6 +187,16 @@ function hours(minutes: number): string {
               </li>
             </ul>
           </section>
+          <section v-if="notification.briefing.readyTasks?.length">
+            <h3 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              Bereit
+            </h3>
+            <ul class="mt-1 space-y-0.5">
+              <li v-for="item in notification.briefing.readyTasks" :key="item.id">
+                {{ titleWithParent(item.title, item.parentTitle) }}
+              </li>
+            </ul>
+          </section>
           <section v-if="notification.briefing.overdueTasks.length">
             <h3 class="text-xs font-medium uppercase tracking-wide text-destructive">Überfällig</h3>
             <ul class="mt-1 space-y-0.5">

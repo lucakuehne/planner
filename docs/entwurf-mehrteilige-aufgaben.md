@@ -1,7 +1,7 @@
 # Mehrteilige Aufgaben (Abläufe und Vorhaben), Diktate aufbewahren — Entwurf
 
 Stand: Donnerstag, 24.12.2026, erste Fassung. **P0 (Diktate aufbewahren) ist gebaut**, Abweichungen
-in Abschnitt 15, ebenso **P1 (Schritte-Grundlage)**, Abschnitt 17; P2 bis P4 sind noch nicht gebaut. **Vorgezogen und gebaut** sind Unteraufgaben im
+in Abschnitt 15, ebenso **P1 (Schritte-Grundlage)**, Abschnitt 17, und **P2 (Wartezeit)**, Abschnitt 18; P3 und P4 sind noch nicht gebaut. **Vorgezogen und gebaut** sind Unteraufgaben im
 Diktat ohne Reihenfolge und Wartezeit (Feld `steps`, Abschnitt 16); P4 baut darauf auf. Grundlage ist der Code von Commit d7bea00 («Erfassen per Diktat zuerst; Sendungen als
 eigener Bereich; Zustand ‹bestellt›»). Der parallel laufende, noch nicht committete Bau
 «Handy-Feinschliff, Ortssuche» berührt dieses Thema nicht; wo er Dateien ändert (Einstellungen,
@@ -697,10 +697,9 @@ offener Schritt ohne offenen Blocker, auch wenn dieser kein Geschwister ist. Rei
 - **Umsortieren** sperrt jetzt ebenfalls zuerst die Aufgabe, dann die Reihenfolge ihrer Gruppe. Sonst
   verklemmte es sich mit einem gleichzeitigen Statuswechsel. Offen bleibt der seltene Fall, dass eine
   Gruppe eben neu verteilt wird.
-- **Mittleren Schritt löschen:** Seine Abhängigkeiten fallen weg, der nächste Schritt wartet dann auf
-  niemanden mehr; ein Hinweis im Aufgabendialog sagt es. Bleibt keine Abhängigkeit übrig, ist die
-  Aufgabe wieder eine Checkliste und schliesst sich nicht selbst. Ob das Löschen die Lücke
-  überbrücken soll (C wartet dann auf A), ist nicht entschieden.
+- **Mittleren Schritt löschen:** Entschieden am 24.12.2026 und mit P2 gebaut: Bei A → B → C wartet C
+  danach auf A (Abschnitt 18). Bleibt keine Abhängigkeit übrig, ist die Aufgabe wieder eine
+  Checkliste und schliesst sich nicht selbst.
 - **Nach «Rückgängig»** steht die Elternaufgabe auf dem ersten offenen Status, auch wenn sie vorher
   «In Arbeit» war, wie bei jedem Wiederöffnen.
 - **Wiederholung:** Beim Selbstabschluss entsteht genau eine Folgeaufgabe, wie bisher ohne Schritte
@@ -739,3 +738,98 @@ offener Schritt ohne offenen Blocker, auch wenn dieser kein Geschwister ist. Rei
 - **Meldung** «Alle Schritte erledigt», «‹Umzug› ist abgeschlossen.», mit «Rückgängig» (öffnet den Schritt und
   damit die Aufgabe). Im Diktat gilt dessen eigenes «Rückgängig».
 - Ein abgebrochener Blocker blockiert auch in der Anzeige nicht mehr, wie schon auf dem Server.
+
+---
+
+## 18. P2 wie gebaut (24.12.2026)
+
+Migration `1788720000000-DependencyWait`. **Blockiert** ist ein offener Schritt mit offenem Vorgänger,
+**wartend** einer ohne offenen Vorgänger, dessen `ready_at` noch in der Zukunft liegt, sonst **bereit**.
+Reine Logik in `shared/src/tasks/readiness.ts`, `steps.ts` und `bridges.ts`.
+
+**Wartezeit und «bereit ab»**
+
+- **Die Wartezeit gehört zur Abhängigkeit** (`task_dependencies.wait_minutes`, 1 Minute bis 7 Tage) und
+  beginnt, wenn der Vorgänger erledigt wird.
+- **`tasks.ready_at`** pflegt der Server (`recomputeReadiness`), in der Transaktion der Änderung und auf
+  jedem Weg: das spätere Ende über alle erledigten Vorgänger mit Wartezeit. Anders als in 6.2 trägt ein
+  Vorgänger ohne Wartezeit nichts bei. Solange einer offen ist, gibt es keine Uhrzeit.
+- **Volle Minute, abgerundet:** «ab 11:10» stimmt um 11:10:00. Gerechnet wird in UTC, angezeigt in
+  Europe/Zurich; 60 Minuten sind auch bei der Zeitumstellung 60 Minuten.
+- **Abgebrochener Vorgänger:** sperrt nicht und trägt keine Wartezeit bei. Was nicht stattfand, läuft
+  nicht. Es wird auch nichts überbrückt.
+- **`ready_at` ist nie `earliestStartAt`.** Hat ein bereiter Schritt einen eigenen späteren Tag, gewinnt
+  dieser: Er erscheint erst dann auf «Aktuell».
+- **Selbstabschluss:** Eine Elternaufgabe, die selbst noch wartet, schliesst sich nicht von selbst ab.
+
+**Abhaken vor der Zeit**
+
+- 409 `WAITING_UNTIL` mit `readyAt`; `overrideDependencyLock` übergeht wie bisher offene Vorgänger und
+  neu auch die Wartezeit. Reihenfolge der Rückfragen: offene Vorgänger, Wartezeit, offene Schritte. Was
+  bestätigt ist, bleibt für die nächste Rückfrage bestätigt.
+- Überall derselbe Satz «Erst ab 11:10 bereit. Trotzdem erledigen?» mit dem Knopf «Trotzdem
+  erledigen»: Liste, «Aktuell», Schritte, Board und neu auch im Ladenmodus bei «Einkauf abschliessen»
+  und beim Speichern im Aufgabendialog. Um 11:10 verschwindet er von selbst.
+- **Offene Vorgänger:** Der Ladenmodus und der Aufgabendialog fragen neu auch hier, statt nur den Fehler
+  zu zeigen, also auch bei Aufgaben ohne Wartezeit. Die Knöpfe heissen dort wie bisher («Trotzdem
+  abschliessen», «verschieben», «speichern»), weil es auch um «in Arbeit» gehen kann.
+- **«In Arbeit» ist nicht gesperrt** (anders als 6.3); eine Einblendung nennt die Uhrzeit.
+- Eine Regel scheitert mit derselben Meldung im Protokoll, ein Diktat ebenso.
+- **Das Zurücknehmen einer Regel** scheitert weder an der Uhr noch an einem offenen Vorgänger, denn der
+  alte Stand galt schon einmal. Hatte die Regel eine erledigte Aufgabe geöffnet, gilt danach wieder
+  der Zeitpunkt von damals (`automation_run_changes.completed_before`): Eine Wartezeit beginnt nicht von
+  vorn. Das wirkt auch bei Aufgaben ohne Wartezeit. Läufe von vor der Migration kennen ihn nicht.
+
+**Mittleren Schritt löschen (Entscheid vom 24.12.2026)**
+
+- Bei A → B → C wartet C nach dem Löschen von B auf A: jeder Vorgänger mal jeder Nachfolger, nur unter
+  Geschwistern. Die Wartezeit nach A geht mit über, die nach B entfällt; eine bestehende Abhängigkeit
+  A → C wird nie kürzer. Es gilt für alle Löschwege.
+- **Gedächtnis:** `task_dependency_bridges` hält fest, über welchen gelöschten Schritt eine Abhängigkeit
+  führt, `is_own`, was der Nutzer selbst gesetzt hat. Wiederherstellen und jedes «Rückgängig» nehmen
+  nur das Überbrückte zurück. Wer eine überbrückte Abhängigkeit ändert, macht sie zur eigenen; wer sie
+  entfernt, bekommt sie nicht wieder.
+- **Ganze Aufgabe löschen** überbrückt nichts. Zurück kommt nur, was mit ihr gelöscht wurde; ein früher
+  einzeln gelöschter Schritt bleibt neu im Papierkorb, sonst wäre der Ablauf ein anderer. **Endgültig löschen** macht die Überbrückung dauerhaft;
+  bei ungewöhnlicher Reihenfolge kann eine überzählige Abhängigkeit bleiben, die am Ablauf nichts ändert.
+- Der Hinweis unter den Schritten kommt aus dem neuen Stand: «‹C› wartet jetzt auf ‹A›.», «‹C› ist ab
+  11:10 bereit.», «‹C› ist jetzt bereit.» oder wie bisher «‹C› wartet nicht mehr auf ‹B›.».
+
+**Graph-Sperre:** Wer mehr als eine Aufgabe schreibt, nimmt zuerst eine Sperre je Mandant
+(`lockTaskGraph`). Reihenfolge: Graph → Aufgaben → Reihenfolge → Termin → Sendung → Artikel. Folge:
+Zwei Diktate desselben Mandanten werden nacheinander übernommen.
+
+**Meldung «Schritt bereit»**
+
+- Ein Auftrag `task-ready` auf die Minute, dazu als Netz der Durchlauf der Erinnerungen jede Minute.
+  Einmalig macht sie `tasks.ready_notice`. Aufträge werden nicht zurückgezogen (anders als 6.4): Stimmt
+  `ready_at` nicht mehr, tut ein alter nichts.
+- Art `REMINDER`, Text «Wäsche waschen: «In den Trockner» ist bereit». Nach mehr als 24 Stunden, bei
+  schon abgelaufener Wartezeit und ohne Wartezeit kommt keine. Nur in der App; das iPhone wird nicht
+  geweckt.
+- Ausgeschaltet laden offene Ansichten trotzdem neu.
+
+**Oberfläche**
+
+- **Eine Formulierung am Schritt:** «ab 11:10», an einem anderen Tag «ab Fr. 25.12., 08:10». «läuft bis
+  11:10» steht nur in der Zeile auf «Aktuell»: Dort ist die Wartezeit selbst gemeint.
+- **Auswahl «Wartezeit nach ‹Waschen›»** (`WaitPicker.vue`): keine, 30 min, 1 h, 1 h 30 min, 2 h,
+  «andere …» mit Zahl und Minuten/Stunden/Tagen («1,5» Stunden geht). Dasselbe Feld neben «nach vorherigem»
+  (dort kurz «Wartezeit», und ohne die Zeile «nach: …», wenn nur der Schritt darüber gemeint ist) und unter
+  «Blockiert von»; nur dort sind Wartezeiten nach nicht direkt vorherigen Schritten änderbar. Darunter
+  steht im Dialog der wartenden Aufgabe «Bereit ab 11:10.».
+- **Liste und Board:** «Schritt 2/3: In den Trockner · ab 11:10», wenn kein Schritt bereit ist. Wird es
+  eng, kürzt sich der Titel, nie die Uhrzeit. Wartende zählen nicht zu «2 Schritte bereit». Aufgaben ohne
+  Elternaufgabe bleiben in der Liste sichtbar, gedämpft mit «ab 11:10».
+- **«Aktuell»:** je laufender Wartezeit eine ruhige Zeile, unter 60 Minuten mit «noch 47 min». Endet sie
+  erst nach morgen, steht sie dort nicht, weil «Aktuell» nur heute und morgen zeigt; Liste, Board und
+  Aufgabe nennen sie. Ist die Zeit um, steht der Schritt unter «Heute fällig und bereit».
+- **«Zu planen»** und das Briefing lassen wartende Schritte weg, der Ladenmodus zeigt sie gedämpft, der
+  Kalender ist unverändert. Das Briefing hält einen Zeitpunkt fest: Was morgens schon bereit ist, nennt
+  es auch ohne Datum («1 Aufgabe bereit»); was erst später am Tag bereit wird, auch dann nicht, wenn es
+  heute fällig ist. Das meldet sich selbst.
+- **Eine Uhr für die App** (`useNow.ts`): springt auf die volle Minute und stellt sich nach, sobald die App
+  wieder sichtbar ist. Alles rechnet aus `readyAt` und dieser Uhr; so wechselt «läuft» zu «bereit» ohne
+  Neuladen.
+- Nach dem Abhaken nennt der Hinweis unter den Schritten, ab wann der nächste bereit ist. In Liste und
+  «Aktuell» steht es ohnehin in der Zeile.

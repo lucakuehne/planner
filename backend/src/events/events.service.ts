@@ -51,7 +51,7 @@ import {
 import { RecurrenceSeries } from '../recurrence/recurrence-series.entity'
 import { RecurrenceWriteService } from '../recurrence/recurrence-write.service'
 import { TagsService } from '../tags/tags.service'
-import { lockTasksWithParents } from '../tasks/task-lock'
+import { lockTaskGraph, lockTasksWithParents } from '../tasks/task-lock'
 import { Event } from './event.entity'
 
 /** Rohform inklusive der berechneten Spalten (Farbe, Zuständige, Zähler). */
@@ -565,8 +565,10 @@ export class EventsService {
        * deren Aufgabe. Die eine Sperr-Reihenfolge aller Pfade ist Aufgabe →
        * Termin → Sendung: die Aufgabe (samt Elternaufgabe) deshalb **vor**
        * dem Schreiben des Termins sperren. Sonst könnte ein gleichzeitiges Abhaken des Gangs
-       * (sperrt Aufgabe, dann Termin) mit diesem Pfad verklemmen.
+       * (sperrt Aufgabe, dann Termin) mit diesem Pfad verklemmen. Die
+       * Graph-Sperre auch ohne Gang: Ihn könnte die Sendung eben erst bekommen.
        */
+      await lockTaskGraph(wc.manager, event.workspaceId)
       const errands = await wc.manager.query<Array<{ task_id: string }>>(
         `SELECT task_id FROM shipments
           WHERE event_id = $1 AND deleted_at IS NULL AND task_id IS NOT NULL`,
@@ -824,6 +826,8 @@ export class EventsService {
       return row.id
     }
     const manager = wc.manager
+    // Vor dem Materialisieren: Das schreibt schon einen Termin (`applyRowUpdate`).
+    if (request.status !== undefined) await lockTaskGraph(manager, scope.workspaceId)
     const resolved = await this.seriesEdits.resolve(key, manager)
     scope.assertCanWrite(resolved.series.workspaceId)
     await assertAssignable(manager, resolved.series.workspaceId, request.assigneeUserId)
@@ -847,6 +851,8 @@ export class EventsService {
   ): Promise<EventDto> {
     const outcome = await this.changeFeed.inTransaction(async (wc) => {
       const manager = wc.manager
+      // Vor dem Materialisieren, siehe `updateOccurrenceWithin`.
+      if (request.status !== undefined) await lockTaskGraph(manager, scope.workspaceId)
       const resolved = await this.seriesEdits.resolve(key, manager)
       scope.assertCanWrite(resolved.series.workspaceId)
       await assertAssignable(manager, resolved.series.workspaceId, request.assigneeUserId)

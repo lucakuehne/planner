@@ -17,8 +17,11 @@ import {
 } from '@/composables/useBoardColumns'
 import { useCardDrag } from '@/composables/useCardDrag'
 import { completionFactsOf, useCompletionNotices } from '@/composables/useCompletionNotices'
+import { showNotice } from '@/composables/useNotices'
 import { useTaskFilter } from '@/composables/useTaskFilter'
 import { gapInContainer, useTaskReorder } from '@/composables/useTaskReorder'
+import { useTimedQuestion } from '@/composables/useTimedQuestion'
+import { overrideQuestion, startedEarlyText, type OverrideQuestion } from '@/lib/steps'
 import {
   availableCommands,
   dropRequest,
@@ -84,12 +87,9 @@ const tasksByColumn = computed(() => {
 // ── Verschieben ─────────────────────────────────────────────────────────────
 
 const error = ref('')
-const question = ref<{
-  task: TaskDto
-  column: BoardColumn
-  message: string
-  request: MoveRequest | null
-} | null>(null)
+const question = useTimedQuestion<
+  OverrideQuestion & { task: TaskDto; column: BoardColumn; request: MoveRequest | null }
+>()
 const subtaskHint = ref<{ task: TaskDto; count: number } | null>(null)
 
 /** Ein Ziel ist jede andere Spalte — sofern man überhaupt schreiben darf. */
@@ -130,12 +130,15 @@ async function move(
         ? { task, count: task.openSubtaskCount }
         : null
     if (completes) announceCompletion(before)
+    const early = startedEarlyText(task, column.category, new Date())
+    if (early) showNotice('Noch nicht bereit', early)
   } catch (caught) {
-    // «Trotzdem verschieben» hilft nur gegen die Abhängigkeitssperre. Andere
-    // Absagen (etwa `SUCCESSOR_IN_USE`) kämen damit gleich wieder.
+    // «Trotzdem verschieben» hilft nur gegen offene Vorgänger und eine
+    // laufende Wartezeit. Andere Absagen (etwa `SUCCESSOR_IN_USE`) kämen damit gleich wieder.
     question.value = null
-    if (caught instanceof ApiError && caught.code === 'BLOCKED_BY_DEPENDENCY') {
-      question.value = { task, column, message: caught.message, request }
+    const override = overrideQuestion(caught, new Date(), 'Trotzdem verschieben')
+    if (override) {
+      question.value = { task, column, request, ...override }
     } else {
       error.value =
         caught instanceof ApiError ? caught.message : 'Das Verschieben hat nicht geklappt.'
@@ -308,7 +311,7 @@ async function moveTo(task: TaskDto, columnKey: string): Promise<void> {
           variant="outline"
           @click="move(question.task, question.column, true, question.request)"
         >
-          Trotzdem verschieben
+          {{ question.confirm }}
         </Button>
         <Button size="sm" variant="ghost" @click="question = null">Abbrechen</Button>
       </div>

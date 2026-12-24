@@ -1,4 +1,5 @@
 import type { StatusCategory } from '../constants.js'
+import { isWaiting } from './readiness.js'
 import { isOpen } from './status.js'
 
 /**
@@ -7,8 +8,9 @@ import { isOpen } from './status.js'
  *
  * - **Ablauf:** mindestens eine Kante («Blockiert von») zwischen zwei Schritten.
  * - **Checkliste:** Schritte ohne solche Kante.
- * - **bereit:** offen und ohne offenen Blocker, auch wenn dieser kein
- *   Geschwister ist.
+ * - **bereit:** offen, ohne offenen Blocker, auch wenn dieser kein Geschwister
+ *   ist, und ohne laufende Wartezeit.
+ * - **wartet:** offen, ohne offenen Blocker, aber `readyAt` liegt noch vor uns.
  *
  * Listen kommen immer in Anzeigereihenfolge (`sort_order`, `id`) und ohne
  * gelöschte Schritte; `blockedBy` nennt keine gelöschten Aufgaben.
@@ -24,14 +26,25 @@ export interface StepInput {
   title: string
   statusCategory: StatusCategory
   estimatedDurationMinutes?: number | null
+  /** Ende der Wartezeit (`readyAtOf`); steht auch noch da, wenn es vorbei ist. */
+  readyAt: string | null
   blockedBy: readonly StepBlocker[]
+}
+
+/** `position` zählt ab 1 über alle Schritte. */
+export interface StepFlowStep {
+  id: string
+  title: string
+  position: number
 }
 
 export interface StepFlow {
   /** So viele Schritte sind bereit. */
   readyCount: number
-  /** Der erste bereite Schritt; `position` zählt ab 1 über alle Schritte. */
-  next: { id: string; title: string; position: number } | null
+  /** Der erste bereite Schritt. */
+  next: StepFlowStep | null
+  /** Schritte, deren Wartezeit läuft: nach Zeit, dann nach Position. */
+  waiting: Array<StepFlowStep & { readyAt: string }>
 }
 
 /** Die Blocker, die noch offen sind. Erledigte und abgebrochene blockieren nicht. */
@@ -41,20 +54,54 @@ export function openBlockersOf<B extends Pick<StepBlocker, 'statusCategory'>>(st
   return step.blockedBy.filter((blocker) => isOpen(blocker.statusCategory))
 }
 
-export function isStepReady(step: Pick<StepInput, 'statusCategory' | 'blockedBy'>): boolean {
+export function isStepReady(
+  step: Pick<StepInput, 'statusCategory' | 'blockedBy' | 'readyAt'>,
+  now: Date,
+): boolean {
+  return isUnblocked(step) && !isWaiting(step.readyAt, now)
+}
+
+/** Offen und ohne offenen Blocker: bereit, oder nur noch eine Frage der Zeit. */
+function isUnblocked(step: Pick<StepInput, 'statusCategory' | 'blockedBy'>): boolean {
   return isOpen(step.statusCategory) && openBlockersOf(step).length === 0
 }
 
 /** Der Stand eines Ablaufs; `null` bei einer Checkliste (keine Kante zwischen Schritten). */
-export function stepFlowOf(steps: readonly StepInput[]): StepFlow | null {
+export function stepFlowOf(steps: readonly StepInput[], now: Date): StepFlow | null {
   const ids = new Set(steps.map((step) => step.id))
   if (!steps.some((step) => step.blockedBy.some((blocker) => ids.has(blocker.id)))) return null
 
-  const nextIndex = steps.findIndex(isStepReady)
-  const next = steps[nextIndex]
+  const flow: StepFlow = { readyCount: 0, next: null, waiting: [] }
+  for (const [index, step] of steps.entries()) {
+    if (!isUnblocked(step)) continue
+    const entry = { id: step.id, title: step.title, position: index + 1 }
+    if (step.readyAt !== null && isWaiting(step.readyAt, now)) {
+      flow.waiting.push({ ...entry, readyAt: step.readyAt })
+    } else {
+      flow.readyCount += 1
+      flow.next ??= entry
+    }
+  }
+  flow.waiting.sort(
+    (a, b) => Date.parse(a.readyAt) - Date.parse(b.readyAt) || a.position - b.position,
+  )
+  return flow
+}
+
+/**
+ * Derselbe Stand zu einem späteren Zeitpunkt: Abgelaufene Wartezeiten zählen
+ * als bereit. So springt die Anzeige um, ohne den Server zu fragen.
+ */
+export function stepFlowAt(flow: StepFlow, now: Date): StepFlow {
+  const ripe = flow.waiting.filter((step) => !isWaiting(step.readyAt, now))
+  if (ripe.length === 0) return flow
+  const next = [...(flow.next ? [flow.next] : []), ...ripe].reduce((first, step) =>
+    step.position < first.position ? step : first,
+  )
   return {
-    readyCount: steps.filter(isStepReady).length,
-    next: next ? { id: next.id, title: next.title, position: nextIndex + 1 } : null,
+    readyCount: flow.readyCount + ripe.length,
+    next: { id: next.id, title: next.title, position: next.position },
+    waiting: flow.waiting.filter((step) => isWaiting(step.readyAt, now)),
   }
 }
 

@@ -49,12 +49,23 @@ export interface WriteContext {
   outboxIds: string[]
   /** Was die offenen Browser nach dem Commit erfahren sollen. */
   realtime: RealtimeNotice[]
+  /** Künftige Zeitpunkte, zu denen Aufgaben bereit werden: nach dem Commit ein Auftrag. */
+  readyJobs: ReadyJob[]
   /**
    * Keine Outbox-Zeilen: das Zurücknehmen einer Regeländerung soll keine
    * Regeln auslösen — sonst täte die nächste Regel es gleich wieder.
    */
   quiet?: boolean
 }
+
+/** «Diese Aufgabe wird dann bereit.» Ist `readyAt` überholt, tut der Auftrag nichts. */
+export interface ReadyJob {
+  taskId: string
+  readyAt: Date
+}
+
+/** Was nach dem Commit hinausgeht. */
+export type CommitSink = Pick<WriteContext, 'outboxIds' | 'realtime' | 'readyJobs'>
 
 /** Ein Live-Ereignis — es geht an alle Mitglieder des Mandanten im Ereignis. */
 export interface RealtimeNotice {
@@ -97,6 +108,7 @@ export function userWriteContext(
     automationRunId: null,
     outboxIds: [],
     realtime: [],
+    readyJobs: [],
   }
 }
 
@@ -116,6 +128,7 @@ export function systemWriteContext(parent: WriteContext): WriteContext {
     automationRunId: null,
     outboxIds: parent.outboxIds,
     realtime: parent.realtime,
+    readyJobs: parent.readyJobs,
   }
 }
 
@@ -132,6 +145,7 @@ export function systemWriteContext(parent: WriteContext): WriteContext {
 export class ChangeFeedService {
   private readonly listeners: Array<(outboxIds: string[]) => void> = []
   private readonly realtimeListeners: Array<(notices: RealtimeNotice[]) => void> = []
+  private readonly readyListeners: Array<(jobs: ReadyJob[]) => void> = []
 
   constructor(private readonly dataSource: DataSource) {}
 
@@ -150,11 +164,16 @@ export class ChangeFeedService {
     this.realtimeListeners.push(listener)
   }
 
+  /** Meldet nach jedem Commit, welche Aufgaben wann bereit werden. */
+  onReadyJobs(listener: (jobs: ReadyJob[]) => void): void {
+    this.readyListeners.push(listener)
+  }
+
   /**
    * Nach dem Commit rufen — `inTransaction` tut es selbst, der Dispatcher mit
    * seiner eigenen Transaktion ruft es von Hand.
    */
-  afterCommit(sink: Pick<WriteContext, 'outboxIds' | 'realtime'>): void {
+  afterCommit(sink: CommitSink): void {
     // Weder Anstoss noch Live-Ereignis dürfen eine Antwort scheitern lassen.
     if (sink.outboxIds.length > 0) {
       for (const listener of this.listeners) {
@@ -171,6 +190,15 @@ export class ChangeFeedService {
           listener([...sink.realtime])
         } catch {
           // bewusst verschluckt
+        }
+      }
+    }
+    if (sink.readyJobs.length > 0) {
+      for (const listener of this.readyListeners) {
+        try {
+          listener([...sink.readyJobs])
+        } catch {
+          // bewusst verschluckt: die minütliche Kontrolle meldet es auch ohne Auftrag
         }
       }
     }
@@ -229,11 +257,12 @@ export class ChangeFeedService {
     work: (wc: WriteContext) => Promise<T>,
     sessionId: string | null = currentRequest().sessionId,
   ): Promise<T> {
-    const sink = { outboxIds: [] as string[], realtime: [] as RealtimeNotice[] }
+    const sink: CommitSink = { outboxIds: [], realtime: [], readyJobs: [] }
     const result = await this.dataSource.transaction((manager) => {
       const wc = userWriteContext(manager, sessionId)
       sink.outboxIds = wc.outboxIds
       sink.realtime = wc.realtime
+      sink.readyJobs = wc.readyJobs
       return work(wc)
     })
     this.afterCommit(sink)

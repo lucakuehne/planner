@@ -42,6 +42,7 @@ import type { AuthContext } from '../auth/auth-context'
 import { AccessScopeService, type Scope } from '../common/access-scope.service'
 import { escapeLike } from '../common/like'
 import { EventsService } from '../events/events.service'
+import { lockTaskGraph } from '../tasks/task-lock'
 import { ErrandTaskService } from './errand-task.service'
 import { Shipment } from './shipment.entity'
 import {
@@ -249,6 +250,8 @@ export class ShipmentsService {
     // Angelegt wird immer im eigenen Mandanten — wer dort nur lesen darf, nicht.
     scope.assertCanWrite(scope.workspaceId)
     const ws = scope.workspaceId
+    // Vor Artikeln und Sendung: Am Schluss entsteht vielleicht noch ein Gang.
+    await lockTaskGraph(db, ws)
     const direction = request.direction
     const outKind = direction === 'OUT' ? (request.outKind ?? 'SEND') : null
     const isIn = direction === 'IN'

@@ -38,6 +38,11 @@ export const briefingPayloadSchema = z.object({
     z.object({ id: z.string(), title: z.string(), parentTitle: z.string().nullable().optional() }),
   ),
   dueCount: z.number(),
+  /** Bereit nach einer Wartezeit und nicht schon fällig. Fehlt in älteren Briefings. */
+  readyTasks: z
+    .array(z.object({ id: z.string(), title: z.string(), parentTitle: z.string().nullable() }))
+    .optional(),
+  readyCount: z.number().optional(),
   overdueTasks: z.array(
     z.object({
       id: z.string(),

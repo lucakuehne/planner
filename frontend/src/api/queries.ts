@@ -203,9 +203,28 @@ export function useTask(taskId: MaybeRefOrGetter<string | null>) {
   return useQuery({
     queryKey: computed(() => qk.tasks.detail(toValue(taskId) ?? '')),
     enabled: computed(() => Boolean(toValue(taskId))),
-    queryFn: async (): Promise<TaskDto> =>
-      unwrap(await api.GET('/api/v1/tasks/{id}', { params: { path: { id: toValue(taskId)! } } })),
+    queryFn: () => fetchTask(toValue(taskId)!),
   })
+}
+
+/** Einzelne Aufgaben, die in keiner geladenen Liste stehen; Gelöschtes fehlt einfach. */
+export function useTasksById(ids: MaybeRefOrGetter<readonly string[]>) {
+  return useQueries({
+    queries: computed(() =>
+      toValue(ids).map((id) => ({
+        queryKey: qk.tasks.detail(id),
+        queryFn: () => fetchTask(id),
+      })),
+    ),
+    combine: (results) => ({
+      items: results.flatMap((result) => result.data ?? []),
+      isPending: results.some((result) => result.isPending),
+    }),
+  })
+}
+
+export async function fetchTask(id: string): Promise<TaskDto> {
+  return unwrap(await api.GET('/api/v1/tasks/{id}', { params: { path: { id } } }))
 }
 
 /**
@@ -466,13 +485,12 @@ export function useSubtasks(taskId: MaybeRefOrGetter<string | null>) {
   return useQuery({
     queryKey: computed(() => [...qk.tasks.detail(toValue(taskId) ?? ''), 'subtasks']),
     enabled: computed(() => Boolean(toValue(taskId))),
-    queryFn: async (): Promise<TaskDto[]> =>
-      unwrap(
-        await api.GET('/api/v1/tasks/{id}/subtasks', {
-          params: { path: { id: toValue(taskId)! } },
-        }),
-      ),
+    queryFn: () => fetchSubtasks(toValue(taskId)!),
   })
+}
+
+export async function fetchSubtasks(taskId: string): Promise<TaskDto[]> {
+  return unwrap(await api.GET('/api/v1/tasks/{id}/subtasks', { params: { path: { id: taskId } } }))
 }
 
 export function useAddDependency() {
@@ -483,6 +501,25 @@ export function useAddDependency() {
         await api.POST('/api/v1/tasks/{id}/dependencies', {
           params: { path: { id: input.id } },
           body: { blockedByTaskId: input.blockedByTaskId },
+        }),
+      ),
+    onSuccess: () => invalidateEverything(queryClient),
+  })
+}
+
+/** Die Wartezeit nach einem Vorgänger setzen oder (`null`) aufheben. */
+export function useUpdateDependency() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: {
+      id: string
+      blockedByTaskId: string
+      waitMinutes: number | null
+    }): Promise<TaskDto> =>
+      unwrap(
+        await api.PATCH('/api/v1/tasks/{id}/dependencies/{blockedByTaskId}', {
+          params: { path: { id: input.id, blockedByTaskId: input.blockedByTaskId } },
+          body: { waitMinutes: input.waitMinutes },
         }),
       ),
     onSuccess: () => invalidateEverything(queryClient),

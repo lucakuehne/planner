@@ -35,6 +35,7 @@ import { AccessScopeService, type Scope } from '../common/access-scope.service'
 import { EventsService } from '../events/events.service'
 import { ItemsService } from '../procurement/items.service'
 import { ShipmentsService } from '../procurement/shipments.service'
+import { lockTaskGraph } from '../tasks/task-lock'
 import { TasksService } from '../tasks/tasks.service'
 import { TrashService } from '../trash/trash.service'
 import { DICTATION_CLOCK, type DictationClock } from './dictation-clock'
@@ -726,6 +727,8 @@ export class DictationChangeService {
     entryId: string,
   ): Promise<DictationUndoResultDto> {
     const db = wc.manager
+    // Vor der Zeile des Diktats, wie beim Übernehmen.
+    await lockTaskGraph(db, scope.workspaceId)
     const rows = await db.query<
       Array<{
         workspace_id: string

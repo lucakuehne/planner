@@ -6,13 +6,14 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common'
 import PgBoss from 'pg-boss'
-import { ChangeFeedService } from '../activity/change-feed.service'
+import { ChangeFeedService, type ReadyJob } from '../activity/change-feed.service'
 import { AutomationDispatcher, type TimedFire } from '../automation/automation-dispatcher.service'
 import { AutomationSweeper } from '../automation/automation-sweeper.service'
 import { TimeTriggerFinder } from '../automation/time-trigger-finder.service'
 import { BriefingService } from '../notifications/briefing.service'
 import { NotificationsService } from '../notifications/notifications.service'
 import { ReminderScanner } from '../notifications/reminder-scanner.service'
+import { StepReadyService } from '../notifications/step-ready.service'
 import { CONFIG, type AppConfig } from '../config/env'
 import { DictationResultsService } from '../dictation/dictation-results.service'
 import { DictationSamplesService } from '../dictation/samples/dictation-samples.service'
@@ -24,12 +25,19 @@ export const QUEUES = {
   timeTriggers: 'automation.time_triggers',
   dispatchTimed: 'automation.dispatch.timed',
   reminders: 'reminders.scan',
+  taskReady: 'task-ready',
   briefing: 'briefing.daily',
   dictationCleanup: 'dictation.cleanup',
 } as const
 
 interface DispatchJob {
   outboxId: string
+}
+
+interface TaskReadyJob {
+  taskId: string
+  /** ISO. Stimmt es nicht mehr mit der Aufgabe überein, tut der Auftrag nichts. */
+  readyAt: string
 }
 
 /**
@@ -59,6 +67,7 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     private readonly reminders: ReminderScanner,
     private readonly briefing: BriefingService,
     private readonly notifications: NotificationsService,
+    private readonly stepReady: StepReadyService,
     private readonly dictationResults: DictationResultsService,
     private readonly dictationSamples: DictationSamplesService,
   ) {}
@@ -92,6 +101,14 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     // einmal, weil der erste Auftrag noch wartet, entsteht kein zweiter. Der
     // eigentliche Riegel bleibt der eindeutige Schlüssel am Lauf.
     await boss.createQueue(QUEUES.dispatchTimed, {
+      policy: 'exclusive',
+      retryLimit: 3,
+      retryBackoff: true,
+      expireInSeconds: 120,
+    })
+
+    // `exclusive`: je Aufgabe und Zeitpunkt höchstens ein wartender Auftrag.
+    await boss.createQueue(QUEUES.taskReady, {
       policy: 'exclusive',
       retryLimit: 3,
       retryBackoff: true,
@@ -133,9 +150,18 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     // Erinnerungen und Briefing: jede Minute nachsehen. Einmalig macht sie der
     // Schlüssel am Benachrichtigungszentrum, nicht der Takt.
     await boss.work(QUEUES.reminders, { batchSize: 1 }, async () => {
-      await this.reminders.scan()
+      try {
+        await this.reminders.scan()
+      } finally {
+        await this.sweepReady()
+      }
     })
     await boss.schedule(QUEUES.reminders, '* * * * *')
+    await boss.work<TaskReadyJob>(QUEUES.taskReady, { batchSize: 1 }, async (jobs) => {
+      for (const job of jobs) {
+        await this.stepReady.fire(job.data.taskId, new Date(job.data.readyAt))
+      }
+    })
     await boss.work(QUEUES.briefing, { batchSize: 1 }, async () => {
       await this.briefing.scan()
     })
@@ -154,6 +180,7 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
 
     this.boss = boss
     this.changeFeed.onCommitted((ids) => void this.enqueue(ids))
+    this.changeFeed.onReadyJobs((ready) => void this.enqueueReady(ready))
     this.logger.log('Hintergrundarbeit läuft.')
   }
 
@@ -179,6 +206,34 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     // Abfrage zu warten: ein Termin-Vorschlag soll aufgehen, solange die
     // Person noch hinschaut.
     if (this.dispatchWorker && outboxIds.length > 0) boss.notifyWorker(this.dispatchWorker)
+  }
+
+  /** Das Ende einer Wartezeit auf die Minute einstellen. Nie ein Fehler nach aussen. */
+  private async enqueueReady(ready: readonly ReadyJob[]): Promise<void> {
+    const boss = this.boss
+    if (!boss) return
+    for (const { taskId, readyAt } of ready) {
+      const data: TaskReadyJob = { taskId, readyAt: readyAt.toISOString() }
+      try {
+        await boss.send(QUEUES.taskReady, data, {
+          startAfter: readyAt,
+          singletonKey: `${taskId}:${data.readyAt}`,
+        })
+      } catch (error) {
+        this.logger.warn(
+          `Auftrag für Aufgabe ${taskId} verloren — die minütliche Kontrolle meldet sie: ${String(error)}`,
+        )
+      }
+    }
+  }
+
+  /** Das Netz unter den Aufträgen; ein Fehler hier trifft die Erinnerungen nicht. */
+  private async sweepReady(): Promise<void> {
+    try {
+      await this.stepReady.sweep()
+    } catch (error) {
+      this.logger.warn(`Wartezeiten nicht geprüft, in einer Minute wieder: ${String(error)}`)
+    }
   }
 
   /**

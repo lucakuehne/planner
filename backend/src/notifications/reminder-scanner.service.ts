@@ -28,6 +28,7 @@ import {
   type SeriesRow,
 } from '../recurrence/recurrence-read.service'
 import { NotificationsService, type CreatedNotification } from './notifications.service'
+import { reminderRecipients } from './recipients'
 
 /** So weit sieht der Sucher zurück — was länger verpasst ist, ist keine Erinnerung mehr. */
 export const REMINDER_CATCH_UP_MS = 24 * 60 * 60_000
@@ -84,7 +85,7 @@ export class ReminderScanner {
       const key = `${item.workspaceId}|${item.assigneeUserId ?? ''}`
       let recipients = audiences.get(key)
       if (!recipients) {
-        recipients = await this.recipients(item)
+        recipients = await reminderRecipients(this.dataSource, item)
         audiences.set(key, recipients)
       }
       for (const userId of recipients) {
@@ -349,26 +350,6 @@ export class ReminderScanner {
       })
     }
     return due
-  }
-
-  /**
-   * Wer erinnert wird: die zuständige Person, solange sie Mitglied des
-   * Mandanten ist — sonst alle Mitglieder des Mandanten, dem das Objekt gehört.
-   */
-  private async recipients(item: Due): Promise<string[]> {
-    if (item.assigneeUserId) {
-      const [row] = await this.dataSource.query<Array<{ ok: boolean }>>(
-        `SELECT EXISTS (SELECT 1 FROM workspace_members
-                         WHERE workspace_id = $1 AND user_id = $2) AS ok`,
-        [item.workspaceId, item.assigneeUserId],
-      )
-      if (row?.ok) return [item.assigneeUserId]
-    }
-    const rows = await this.dataSource.query<Array<{ user_id: string }>>(
-      `SELECT user_id FROM workspace_members WHERE workspace_id = $1`,
-      [item.workspaceId],
-    )
-    return rows.map((row) => row.user_id)
   }
 
   private async zones(): Promise<Map<string, string>> {

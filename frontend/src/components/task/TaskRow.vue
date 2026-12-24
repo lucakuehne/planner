@@ -13,14 +13,25 @@ import { RouterLink } from 'vue-router'
 import { ApiError } from '@/api/client'
 import { useCompleteTask, useReopenTask } from '@/api/queries'
 import Alert from '@/components/ui/Alert.vue'
+import StepsLine from '@/components/task/StepsLine.vue'
 import TaskTags from '@/components/task/TaskTags.vue'
 import { TAGS_ENABLED } from '@/lib/features'
 import Button from '@/components/ui/Button.vue'
 import { suggestedActualMinutes } from '@/composables/useCompletion'
 import { completionFactsOf, useCompletionNotices } from '@/composables/useCompletionNotices'
 import { formatDeadline, formatDuration } from '@/composables/useFormat'
+import { useNow } from '@/composables/useNow'
+import { useSelectKeyGuard } from '@/composables/useSelectKeyGuard'
+import { useTimedQuestion } from '@/composables/useTimedQuestion'
 import { placesInOrder, placesSummary } from '@/lib/places'
-import { blockerTitles, currentBlockers, stepsSummary, waitingText } from '@/lib/steps'
+import {
+  blockerTitles,
+  currentBlockers,
+  overrideQuestion,
+  stepsSummary,
+  waitingText,
+  type OverrideQuestion,
+} from '@/lib/steps'
 import { MOVE_COMMAND_LABELS, type MoveCommand } from '@/lib/task-order'
 
 /**
@@ -28,8 +39,8 @@ import { MOVE_COMMAND_LABELS, type MoveCommand } from '@/lib/task-order'
  *
  * Der Abhak-Knopf ist die häufigste Handlung, deshalb liegt er links und ist
  * gross genug für den Daumen. Zwei Rückfragen können dabei auftreten: offene
- * Schritte und eine Statussperre aus Abhängigkeiten — beide werden hier
- * beantwortet, nicht in einem eigenen Dialog.
+ * Schritte und eine Statussperre (offene Vorgänger oder eine laufende
+ * Wartezeit) — beide werden hier beantwortet, nicht in einem eigenen Dialog.
  */
 const props = defineProps<{
   task: TaskDto
@@ -73,54 +84,11 @@ function onKeydown(event: KeyboardEvent): void {
   emit('move', event.key === 'ArrowUp' ? 'up' : 'down')
 }
 
-/**
- * Ob die Auswahl des Menüs ⋯ gerade offen ist (geschätzt). Unter Windows
- * wechseln ↑/↓ und Buchstaben auf einem **geschlossenen** Auswahlfeld sofort
- * den Wert und lösen `change` aus — wer nur durchtabbt und ↓ drückt, schöbe
- * die Aufgabe ungewollt. Geschlossen werden diese Tasten deshalb geschluckt;
- * geöffnet (Leertaste, F4, Alt + ↓, Klick) wählen sie wie gewohnt.
- */
-let menuOpen = false
-
-const MENU_STEP_KEYS = new Set([
-  'ArrowUp',
-  'ArrowDown',
-  'ArrowLeft',
-  'ArrowRight',
-  'Home',
-  'End',
-  'PageUp',
-  'PageDown',
-])
-
-function onMenuKeydown(event: KeyboardEvent): void {
-  const opens =
-    event.key === ' ' ||
-    event.key === 'F4' ||
-    (event.altKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp'))
-  if (opens) {
-    menuOpen = !menuOpen
-    return
-  }
-  if (event.key === 'Escape' || event.key === 'Enter' || event.key === 'Tab') {
-    menuOpen = false
-    return
-  }
-  if (menuOpen || event.ctrlKey || event.metaKey) return
-  if (MENU_STEP_KEYS.has(event.key) || event.key.length === 1) event.preventDefault()
-}
-
-/** Ein Klick öffnet die Auswahl; Escape, Auswahl oder Wegklicken schliessen sie. */
-function onMenuPointerDown(): void {
-  menuOpen = true
-}
-
-function onMenuBlur(): void {
-  menuOpen = false
-}
+/** Wer nur durchtabbt und ↓ drückt, soll die Aufgabe nicht ungewollt schieben. */
+const menuGuard = useSelectKeyGuard()
 
 function onMenu(event: Event): void {
-  menuOpen = false
+  menuGuard.closed()
   const select = event.target as HTMLSelectElement
   if (select.value) emit('move', select.value as MoveCommand)
   // Ein Befehlsfeld, keine Anzeige: zurück auf den leeren Eintrag.
@@ -132,18 +100,26 @@ const reopen = useReopenTask()
 const { announceCompletion } = useCompletionNotices()
 
 /** Rückfrage oder Meldung unter der Zeile, mit dem Text des Servers. */
-const question = ref<null | { kind: 'subtasks' | 'blocked' | 'failed'; message: string }>(null)
+const question = useTimedQuestion<
+  | { kind: 'subtasks' | 'failed'; message: string; until: null }
+  | ({ kind: 'blocked' } & OverrideQuestion)
+>()
 const actualMinutes = ref('')
 const askDuration = ref(false)
+/** Was in diesem Anlauf schon bestätigt ist: Auf «Trotzdem» kann die Frage nach den Schritten folgen. */
+let confirmed: { overrideDependencyLock?: true; completeSubtasks?: true } = {}
 
 const isDone = computed(
   () => props.task.statusCategory === 'DONE' || props.task.statusCategory === 'CANCELLED',
 )
 const openBlockers = computed(() => currentBlockers(props.task))
 const isBlocked = computed(() => openBlockers.value.length > 0)
-/** Ein Schritt wartet auf andere («nach: Planen»); sonst heisst es «blockiert durch». */
-const waiting = computed(() => (props.task.parentTaskId ? waitingText(props.task) : null))
-const steps = computed(() => stepsSummary(props.task))
+const now = useNow()
+/** «nach: Planen» bei einem Schritt (sonst heisst es «blockiert durch»), «ab 11:10» bei jeder Aufgabe. */
+const waiting = computed(() =>
+  props.task.parentTaskId || !isBlocked.value ? waitingText(props.task, now.value) : null,
+)
+const steps = computed(() => stepsSummary(props.task, now.value))
 
 /** «Waschstrasse Hinwil +1» (Entwurf Orte, 7.2); Online nur mit Weltkugel. */
 const placeLine = computed(() => placesSummary(props.task.places, props.currentPlaceId))
@@ -160,10 +136,12 @@ function showFailure(error: unknown, fallback: string): void {
   question.value = {
     kind: 'failed',
     message: error instanceof ApiError ? error.message : fallback,
+    until: null,
   }
 }
 
 async function toggle(): Promise<void> {
+  confirmed = {}
   if (isDone.value) {
     question.value = null
     try {
@@ -181,17 +159,19 @@ async function toggle(): Promise<void> {
     actualMinutes.value = String(suggestion)
     return
   }
-  await send({})
+  await send()
 }
 
 /** Abbrechen heisst: nichts abschliessen und nichts merken. */
 function cancel(): void {
+  confirmed = {}
   askDuration.value = false
   actualMinutes.value = ''
   question.value = null
 }
 
-async function send(extra: Record<string, unknown>): Promise<void> {
+async function send(confirmation: typeof confirmed = {}): Promise<void> {
+  confirmed = { ...confirmed, ...confirmation }
   // Der Stand vor dem Abhaken: danach zählt der Server die eben erledigten
   // Pakete nicht mehr, und der Hinweis spräche von null Paketen.
   const before = completionFactsOf(props.task)
@@ -199,18 +179,19 @@ async function send(extra: Record<string, unknown>): Promise<void> {
     const after = await complete.mutateAsync({
       id: props.task.id,
       ...(actualMinutes.value ? { actualDurationMinutes: Number(actualMinutes.value) } : {}),
-      ...extra,
+      ...confirmed,
     })
     question.value = null
     askDuration.value = false
     actualMinutes.value = ''
+    confirmed = {}
     announceCompletion(before, after)
   } catch (error) {
-    const code = error instanceof ApiError ? error.code : undefined
-    if (error instanceof ApiError && code === 'OPEN_SUBTASKS') {
-      question.value = { kind: 'subtasks', message: error.message }
-    } else if (error instanceof ApiError && code === 'BLOCKED_BY_DEPENDENCY') {
-      question.value = { kind: 'blocked', message: error.message }
+    const override = overrideQuestion(error, new Date(), 'Trotzdem abschliessen')
+    if (error instanceof ApiError && error.code === 'OPEN_SUBTASKS') {
+      question.value = { kind: 'subtasks', message: error.message, until: null }
+    } else if (override) {
+      question.value = { kind: 'blocked', ...override }
     } else {
       showFailure(error, 'Die Aufgabe konnte nicht abgeschlossen werden.')
     }
@@ -341,7 +322,7 @@ async function send(extra: Record<string, unknown>): Promise<void> {
             {{ formatDuration(task.plannedMinutes) }} eingeplant
           </span>
 
-          <span v-if="steps" class="min-w-0 truncate" data-testid="task-steps">{{ steps }}</span>
+          <StepsLine v-if="steps" :summary="steps" data-testid="task-steps" />
 
           <span v-if="waiting" class="min-w-0 break-words">{{ waiting }}</span>
           <span v-else-if="isBlocked" class="text-warning-foreground">
@@ -392,9 +373,7 @@ async function send(extra: Record<string, unknown>): Promise<void> {
         <select
           class="absolute inset-0 cursor-pointer opacity-0"
           :aria-label="`${task.title} verschieben`"
-          @keydown="onMenuKeydown"
-          @pointerdown="onMenuPointerDown"
-          @blur="onMenuBlur"
+          v-on="menuGuard.listeners"
           @change="onMenu"
         >
           <option value="">Verschieben …</option>
@@ -407,7 +386,7 @@ async function send(extra: Record<string, unknown>): Promise<void> {
 
     <!-- Rückfrage: Ist-Dauer -->
     <div v-if="askDuration" class="border-t bg-muted/40 px-3 py-2.5">
-      <form class="flex flex-wrap items-end gap-2" @submit.prevent="send({})">
+      <form class="flex flex-wrap items-end gap-2" @submit.prevent="send()">
         <label class="text-sm">
           <span class="block text-xs text-muted-foreground">Tatsächlich gebraucht (Minuten)</span>
           <input
@@ -443,7 +422,7 @@ async function send(extra: Record<string, unknown>): Promise<void> {
       </div>
     </Alert>
 
-    <!-- Rückfrage: Statussperre aus Abhängigkeiten. Andere Fehler zeigen nur die Meldung. -->
+    <!-- Rückfrage: Statussperre (Vorgänger oder Wartezeit). Andere Fehler zeigen nur die Meldung. -->
     <Alert v-else-if="question" variant="warning" class="mx-3 mb-3">
       <p>{{ question.message }}</p>
       <div class="mt-2 flex flex-wrap gap-2">
@@ -453,7 +432,7 @@ async function send(extra: Record<string, unknown>): Promise<void> {
           variant="outline"
           @click="send({ overrideDependencyLock: true })"
         >
-          Trotzdem abschliessen
+          {{ question.confirm }}
         </Button>
         <Button size="sm" variant="ghost" @click="cancel">Abbrechen</Button>
       </div>

@@ -15,6 +15,7 @@ import {
   type EventDto,
   type PlainDate,
   type ScheduledEvent,
+  type StepWaitDto,
   type TimeBlockDto,
   type TodayDto,
 } from '@planner/shared'
@@ -24,7 +25,7 @@ import { AccessScopeService, type Scope } from '../common/access-scope.service'
 import { tagColorSql } from '../common/tag-color'
 import { CapacityService } from '../capacity/capacity.service'
 import { ProcurementReadService } from '../procurement/procurement-read.service'
-import { hasOpenBlockerSql } from '../tasks/task-mapper'
+import { hasOpenBlockerSql, isWaitingSql } from '../tasks/task-mapper'
 import { TimeBlocksService } from '../time-blocks/time-blocks.service'
 import { EVENT_JOINS, EVENT_SELECT, EventsService, type EventRow } from '../events/events.service'
 import {
@@ -53,10 +54,11 @@ const DUE_COLUMNS = `t.id, t.title,
   s.category AS status_category, t.estimated_duration_minutes`
 
 /**
- * «Aktuell» zeigt einen Schritt erst, wenn er dran ist. Blockierte Aufgaben der
- * obersten Ebene bleiben sichtbar.
+ * «Aktuell» zeigt einen Schritt erst, wenn er dran ist: kein offener Vorgänger
+ * und keine laufende Wartezeit. Aufgaben der obersten Ebene bleiben sichtbar.
  */
-const NOT_A_WAITING_STEP = `NOT (t.parent_task_id IS NOT NULL AND ${hasOpenBlockerSql('t')})`
+const NOT_A_WAITING_STEP = `NOT (t.parent_task_id IS NOT NULL
+  AND (${hasOpenBlockerSql('t')} OR ${isWaitingSql('t')}))`
 
 /** Höchstens ein Vierteljahr auf einmal — sonst wird die Antwort unbrauchbar gross. */
 const MAX_WINDOW_DAYS = 100
@@ -136,10 +138,11 @@ export class CalendarService {
 
     // Das Profil läuft parallel zu den übrigen Abfragen; beide Tage warten darauf.
     const profile = this.capacity.forWorkspace(scope.workspaceId)
-    const [day, next, overdueTasks, needsFollowUp, procurement] = await Promise.all([
+    const [day, next, overdueTasks, stepWaits, needsFollowUp, procurement] = await Promise.all([
       this.agendaDay(scope, today, profile),
       this.agendaDay(scope, tomorrow, profile),
       this.overdueChips(scope, startOfLocalDay(today)),
+      this.stepWaits(scope, endOfLocalDayExclusive(tomorrow)),
       this.needsFollowUp(scope),
       this.procurement.today(scope, today),
     ])
@@ -149,6 +152,7 @@ export class CalendarService {
       events: day.events,
       dueTasks: day.dueTasks,
       overdueTasks,
+      stepWaits,
       needsFollowUp,
       capacity: day.capacity,
       procurement,
@@ -307,6 +311,60 @@ export class CalendarService {
       [scope.workspaceId, before],
     )
     return rows.map((row) => this.toChip(row))
+  }
+
+  /**
+   * Offene Aufgaben mit einer Wartezeit, die vor `before` endet oder schon
+   * vorbei ist. Ob sie noch läuft, entscheidet das Gerät; später Endendes nennt
+   * die Aufgabe selbst.
+   */
+  private async stepWaits(scope: Scope, before: Date): Promise<StepWaitDto[]> {
+    const rows = await this.dataSource.query<
+      Array<{
+        id: string
+        title: string
+        parent_task_id: string | null
+        parent_title: string | null
+        after_title: string
+        ready_at: Date
+        planned_at: Date | null
+      }>
+    >(
+      `SELECT t.id, t.title, t.parent_task_id, p.title AS parent_title, t.ready_at,
+              after.title AS after_title,
+              COALESCE(t.earliest_start_at,
+                       (SELECT min(tb.starts_at) FROM time_blocks tb WHERE tb.task_id = t.id))
+                AS planned_at
+         FROM tasks t
+         JOIN statuses s ON s.id = t.status_id
+         LEFT JOIN tasks p ON p.id = t.parent_task_id
+         LEFT JOIN statuses ps ON ps.id = p.status_id
+         JOIN LATERAL (
+              SELECT b.title
+                FROM task_dependencies d
+                JOIN tasks b ON b.id = d.blocked_by_task_id AND b.deleted_at IS NULL
+                JOIN statuses bs ON bs.id = b.status_id
+               WHERE d.task_id = t.id AND d.wait_minutes IS NOT NULL
+                 AND bs.category = 'DONE' AND b.completed_at IS NOT NULL
+               ORDER BY b.completed_at + d.wait_minutes * interval '1 minute' DESC, b.id
+               LIMIT 1) after ON true
+        WHERE t.workspace_id = $1 AND t.deleted_at IS NULL
+          AND t.ready_at IS NOT NULL AND t.ready_at < $2
+          AND s.category NOT IN ('DONE', 'CANCELLED')
+          AND (p.id IS NULL
+               OR (p.deleted_at IS NULL AND ps.category NOT IN ('DONE', 'CANCELLED')))
+        ORDER BY t.ready_at, t.sort_order, t.id`,
+      [scope.workspaceId, before],
+    )
+    return rows.map((row) => ({
+      taskId: row.id,
+      title: row.title,
+      parentId: row.parent_task_id,
+      parentTitle: row.parent_title,
+      afterTitle: row.after_title,
+      readyAt: row.ready_at.toISOString(),
+      plannedFor: row.planned_at ? localDateOf(row.planned_at, APP_TIMEZONE) : null,
+    }))
   }
 
   /**

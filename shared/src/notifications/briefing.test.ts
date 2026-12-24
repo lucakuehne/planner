@@ -58,6 +58,20 @@ describe('describeProcurementBriefing', () => {
 })
 
 describe('composeBriefing', () => {
+  it('nennt Bereites neben Fälligem', () => {
+    const briefing = composeBriefing({
+      ...leer,
+      dueTasks: [{ taskId: 't1', title: 'Offerte' }],
+      readyTasks: [{ taskId: 't2', title: 'Zusammenlegen', parentTitle: 'Wäsche waschen' }],
+    })
+    expect(briefing.body).toBe('1 Aufgabe fällig · 1 Aufgabe bereit')
+    expect(briefing.payload).toMatchObject({
+      dueCount: 1,
+      readyCount: 1,
+      readyTasks: [{ id: 't2', title: 'Zusammenlegen', parentTitle: 'Wäsche waschen' }],
+    })
+  })
+
   it('hängt die Besorgen-Zeile an und legt die Lage in die Nutzlast', () => {
     const procurement = { ...nichtsZuBesorgen, overdue: 2 }
     const briefing = composeBriefing({ ...leer, procurement })

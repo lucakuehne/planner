@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { backwardEdges, type TaskDto } from '@planner/shared'
+import { backwardEdges, type TaskBlockerDto, type TaskDto } from '@planner/shared'
 import { ChevronDown, ChevronUp } from 'lucide-vue-next'
 import { computed, nextTick, ref } from 'vue'
 import { ApiError } from '@/api/client'
 import {
+  fetchSubtasks,
   useAddDependency,
   useCompleteTask,
   useCreateTask,
@@ -13,11 +14,25 @@ import {
   useSubtasks,
   useUpdateTask,
 } from '@/api/queries'
+import WaitPicker from '@/components/task/WaitPicker.vue'
 import Alert from '@/components/ui/Alert.vue'
 import Button from '@/components/ui/Button.vue'
 import Input from '@/components/ui/Input.vue'
 import { completionFactsOf, useCompletionNotices } from '@/composables/useCompletionNotices'
-import { followsPrevious, releasedText, stepsHeading, waitingText } from '@/lib/steps'
+import { useNow } from '@/composables/useNow'
+import { useTimedQuestion } from '@/composables/useTimedQuestion'
+import {
+  currentBlockers,
+  followsPrevious,
+  overrideQuestion,
+  removedStepNotes,
+  startedWaitNotes,
+  stepNoteText,
+  stepsHeading,
+  waitingText,
+  type OverrideQuestion,
+  type StepNote,
+} from '@/lib/steps'
 import { moveRequest, type MoveCommand } from '@/lib/task-order'
 
 /**
@@ -30,8 +45,9 @@ import { moveRequest, type MoveCommand } from '@/lib/task-order'
  *
  * «nach vorherigem» setzt bzw. entfernt die Abhängigkeit zum Schritt direkt
  * darüber. Umsortieren ändert keine Abhängigkeit; zeigt danach eine
- * rückwärts, sagt es ein Hinweis. Andere Abhängigkeiten bearbeitet der
- * Dialog des Schritts.
+ * rückwärts, sagt es ein Hinweis. Ist es gesetzt, steht daneben die
+ * Wartezeit nach dem Schritt darüber. Andere Abhängigkeiten samt ihren
+ * Wartezeiten bearbeitet der Dialog des Schritts.
  *
  * Eigene Reihenfolge innerhalb der Aufgabe (Entwurf Orte, 2.2): «Eins hoch»
  * und «Eins runter» je Zeile, auf der Zeile auch Alt + ↑/↓.
@@ -48,15 +64,22 @@ const updateTask = useUpdateTask()
 const addDependency = useAddDependency()
 const removeDependency = useRemoveDependency()
 const { announceCompletion } = useCompletionNotices()
+const now = useNow()
 const list = ref<HTMLElement | null>(null)
 
 const title = ref('')
 const error = ref('')
-/** Rückfrage beim Abhaken eines Schritts, der noch auf Offenes wartet. */
-const question = ref<{ stepId: string; message: string } | null>(null)
+/** Rückfrage beim Abhaken eines Schritts, der noch auf Offenes oder auf die Zeit wartet. */
+const question = useTimedQuestion<OverrideQuestion & { stepId: string }>()
 
-/** Hinweis nach dem Löschen: wer nun auf nichts mehr wartet. */
-const releaseNote = ref<string | null>(null)
+/** Hinweise nach dem Löschen und Abhaken: wer nun worauf oder bis wann wartet. */
+const notes = ref<StepNote[]>([])
+const noteText = computed(() =>
+  notes.value
+    .map((note) => stepNoteText(note, steps.value, now.value))
+    .filter(Boolean)
+    .join(' '),
+)
 /** Schritte, deren Abhaken gerade läuft; die übrigen bleiben bedienbar. */
 const busy = ref(new Set<string>())
 
@@ -72,7 +95,7 @@ const isDone = (step: TaskDto): boolean =>
 function clearMessages(): void {
   error.value = ''
   question.value = null
-  releaseNote.value = null
+  notes.value = []
 }
 
 /** Verschwindet der Knopf unter dem Fokus, geht dieser an die Zeile zurück. */
@@ -120,12 +143,12 @@ async function toggle(step: TaskDto, override = false): Promise<void> {
       ...(override ? { overrideDependencyLock: true } : {}),
     })
     announceCompletion(before, after)
+    const fresh = await freshSteps()
+    if (fresh) notes.value = startedWaitNotes(fresh, step.id, new Date())
   } catch (caught) {
-    if (caught instanceof ApiError && caught.code === 'BLOCKED_BY_DEPENDENCY') {
-      question.value = { stepId: step.id, message: caught.message }
-    } else {
-      error.value = messageOf(caught)
-    }
+    const override = overrideQuestion(caught, new Date(), 'Trotzdem abschliessen')
+    if (override) question.value = { stepId: step.id, ...override }
+    else error.value = messageOf(caught)
   } finally {
     busy.value.delete(step.id)
   }
@@ -155,6 +178,28 @@ async function changeLink(input: { id: string; blockedByTaskId: string }, on: bo
 async function unlink(step: TaskDto, blocker: TaskDto): Promise<void> {
   await changeLink({ id: step.id, blockedByTaskId: blocker.id }, false)
   await focusRow(step.id)
+}
+
+/**
+ * Der Stand nach einer Änderung, für den Hinweis dazu. Nicht über `refetch()`:
+ * Kommt die Live-Meldung dazwischen, bricht sie den Abruf ab, und er liefert den
+ * alten Stand. Scheitert er, fehlt nur der Hinweis.
+ */
+async function freshSteps(): Promise<TaskDto[] | null> {
+  return fetchSubtasks(props.task.id).catch(() => null)
+}
+
+/** Die Abhängigkeit vom Schritt direkt darüber; `undefined` ohne «nach vorherigem». */
+function previousBlocker(index: number): TaskBlockerDto | undefined {
+  const previous = steps.value[index - 1]
+  return steps.value[index]?.blockedBy.find((blocker) => blocker.id === previous?.id)
+}
+
+/** Wie `waitingText`, aber ohne zu wiederholen, was «nach vorherigem» schon sagt. */
+function waitingLine(step: TaskDto, index: number): string | null {
+  const blockers = currentBlockers(step)
+  const onlyPrevious = blockers.length === 1 && blockers[0]?.id === previousBlocker(index)?.id
+  return onlyPrevious ? null : waitingText(step, now.value)
 }
 
 async function toggleFollows(event: Event, step: TaskDto): Promise<void> {
@@ -195,16 +240,22 @@ async function move(step: TaskDto, command: MoveCommand): Promise<void> {
 
 function onKeydown(event: KeyboardEvent, step: TaskDto): void {
   if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
+  // Bei der Wartezeit öffnet Alt + ↓ die Auswahl, im Zahlenfeld gehört die Taste
+  // dem Feld. Vom Kästchen «nach vorherigem» aus wird verschoben.
+  const target = event.target as HTMLElement | null
+  if (target?.matches('select, textarea, input:not([type="checkbox"])')) return
   event.preventDefault()
   void move(step, event.key === 'ArrowUp' ? 'up' : 'down')
 }
 
 async function remove(step: TaskDto): Promise<void> {
   clearMessages()
-  const released = releasedText(steps.value, step)
+  const before = steps.value
   try {
     await deleteTask.mutateAsync(step.id)
-    releaseNote.value = released
+    // Aus dem neuen Stand: Der Server entscheidet, wer auf wen nachrückt.
+    const fresh = await freshSteps()
+    if (fresh) notes.value = removedStepNotes(before, fresh, step, new Date())
   } catch (caught) {
     error.value = messageOf(caught, 'Das Löschen hat nicht geklappt.')
   }
@@ -245,7 +296,7 @@ async function remove(step: TaskDto): Promise<void> {
               class="min-w-0 flex-1 truncate text-left underline-offset-2 hover:underline pointer-coarse:min-h-11"
               :class="[
                 isDone(step) ? 'text-muted-foreground line-through' : '',
-                waitingText(step) ? 'text-muted-foreground' : '',
+                waitingText(step, now) ? 'text-muted-foreground' : '',
               ]"
               :aria-label="`${step.title} öffnen`"
               data-testid="step-open"
@@ -287,9 +338,9 @@ async function remove(step: TaskDto): Promise<void> {
             </button>
           </div>
 
-          <!-- Zweite Zeile: Abhängigkeit vom Schritt darüber und worauf dieser wartet. -->
+          <!-- Zweite Zeile: Abhängigkeit vom Schritt darüber samt Wartezeit, und worauf dieser wartet. -->
           <div
-            v-if="index > 0 || waitingText(step)"
+            v-if="index > 0 || waitingLine(step, index)"
             class="flex min-w-0 flex-wrap items-center gap-x-3 pl-6 text-xs text-muted-foreground"
           >
             <label
@@ -307,8 +358,21 @@ async function remove(step: TaskDto): Promise<void> {
               />
               nach vorherigem
             </label>
-            <span v-if="waitingText(step)" class="min-w-0 break-words" data-testid="step-waiting">
-              {{ waitingText(step) }}
+            <WaitPicker
+              v-if="previousBlocker(index)"
+              :key="previousBlocker(index)!.id"
+              :task-id="step.id"
+              :blocker="previousBlocker(index)!"
+              :disabled="linking"
+              short
+              @saved="clearMessages"
+            />
+            <span
+              v-if="waitingLine(step, index)"
+              class="min-w-0 break-words"
+              data-testid="step-waiting"
+            >
+              {{ waitingLine(step, index) }}
             </span>
           </div>
 
@@ -317,7 +381,7 @@ async function remove(step: TaskDto): Promise<void> {
             <p>{{ question.message }}</p>
             <div class="mt-2 flex flex-wrap gap-2">
               <Button size="sm" variant="outline" @click="toggle(step, true)">
-                Trotzdem abschliessen
+                {{ question.confirm }}
               </Button>
               <Button size="sm" variant="ghost" @click="dismissQuestion(step)">Abbrechen</Button>
             </div>
@@ -329,10 +393,10 @@ async function remove(step: TaskDto): Promise<void> {
     <!-- Immer im Dokument, auch leer: Nur so lesen Vorleseprogramme neue Hinweise vor. -->
     <div
       aria-live="polite"
-      :class="backward.length > 0 || releaseNote ? 'space-y-2' : 'sr-only'"
+      :class="backward.length > 0 || noteText ? 'space-y-2' : 'sr-only'"
       data-testid="steps-notes"
     >
-      <p v-if="releaseNote" class="break-words text-sm text-muted-foreground">{{ releaseNote }}</p>
+      <p v-if="noteText" class="break-words text-sm text-muted-foreground">{{ noteText }}</p>
       <!-- Bleibt, bis die Reihenfolge stimmt oder die Abhängigkeit gelöst ist. -->
       <div
         v-for="edge in backward"

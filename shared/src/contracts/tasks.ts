@@ -3,6 +3,7 @@ import { MAX_REMINDER_OFFSET_MINUTES } from '../notifications/reminders.js'
 import { afterCompletionInputSchema, calendarOffsetSchema } from './recurrence.js'
 import { STATUS_CATEGORIES } from '../constants.js'
 import { MAX_ESTIMATED_DURATION_MINUTES } from '../tasks/dates.js'
+import { MAX_WAIT_MINUTES } from '../tasks/readiness.js'
 import { nameSchema } from './catalog.js'
 import { planSlotSchema, shopKindSchema, shopModeBaseSchema } from './procurement.js'
 import { completenessFieldSchema, taskNotNeededSchema } from './completeness.js'
@@ -41,11 +42,31 @@ export const taskRefSchema = z.object({
 })
 export type TaskRefDto = z.infer<typeof taskRefSchema>
 
-/** Der Stand eines Ablaufs (`stepFlowOf`): wie viele Schritte bereit sind und welcher als nächster kommt. */
+/** Ein Vorgänger («Blockiert von») samt der Wartezeit nach ihm. */
+export const taskBlockerSchema = taskRefSchema.extend({
+  /** So lange nach seinem Abschluss ist diese Aufgabe bereit; `null`: sofort. */
+  waitMinutes: z.number().nullable(),
+})
+export type TaskBlockerDto = z.infer<typeof taskBlockerSchema>
+
+const stepFlowStepSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  /** Zählt ab 1 über alle Schritte. */
+  position: z.number(),
+})
+
+/**
+ * Der Stand eines Ablaufs (`stepFlowOf`): wie viele Schritte bereit sind und
+ * welcher als nächster kommt. Gilt für den Augenblick der Antwort; danach
+ * rechnet das Gerät mit `stepFlowAt` weiter.
+ */
 export const stepFlowSchema = z.object({
   readyCount: z.number(),
-  /** `position` zählt ab 1 über alle Schritte. `null`: kein Schritt ist bereit. */
-  next: z.object({ id: z.string(), title: z.string(), position: z.number() }).nullable(),
+  /** `null`: kein Schritt ist bereit. */
+  next: stepFlowStepSchema.nullable(),
+  /** Schritte, deren Wartezeit läuft, der früheste zuerst. */
+  waiting: z.array(stepFlowStepSchema.extend({ readyAt: z.string() })),
 })
 export type StepFlowDto = z.infer<typeof stepFlowSchema>
 
@@ -105,7 +126,13 @@ export const taskSchema = z.object({
 
   tagIds: z.array(z.string()),
   /** Aufgaben, auf die diese Aufgabe wartet. */
-  blockedBy: z.array(taskRefSchema),
+  blockedBy: z.array(taskBlockerSchema),
+  /**
+   * Ende der Wartezeit nach den Vorgängern, vom Server gepflegt. `null`: keine
+   * Wartezeit, oder ein Vorgänger ist noch offen. In der Zukunft heisst
+   * «wartet»; steht auch noch da, wenn es vorbei oder die Aufgabe erledigt ist.
+   */
+  readyAt: z.string().nullable(),
   /** Aufgaben, die auf diese warten. */
   blocks: z.array(taskRefSchema),
   subtaskCount: z.number(),
@@ -245,7 +272,7 @@ export const updateTaskSchema = z.object({
   ...taskWritableFields,
   title: taskWritableFields.title.optional(),
   ...shopIdField,
-  /** Setzt die Statussperre aus Abhängigkeiten bewusst ausser Kraft. */
+  /** Übergeht offene Vorgänger und eine laufende Wartezeit (`WAITING_UNTIL`). */
   overrideDependencyLock: z.boolean().optional(),
   /**
    * Umsortieren in der eigenen Reihenfolge: direkt hinter diese Aufgabe,
@@ -268,15 +295,28 @@ export type UpdateTaskRequest = z.infer<typeof updateTaskSchema>
 export const completeTaskSchema = z.object({
   actualDurationMinutes: durationMinutes.nullable().optional(),
   completeSubtasks: z.boolean().optional(),
+  /** Übergeht offene Vorgänger und eine laufende Wartezeit (`WAITING_UNTIL`). */
   overrideDependencyLock: z.boolean().optional(),
 })
 export type CompleteTaskRequest = z.infer<typeof completeTaskSchema>
 
+const waitMinutes = z
+  .number()
+  .int('Die Wartezeit wird in ganzen Minuten angegeben.')
+  .min(1, 'Zwischen 1 Minute und 7 Tagen.')
+  .max(MAX_WAIT_MINUTES, 'Zwischen 1 Minute und 7 Tagen.')
+  .nullable()
+
 export const createDependencySchema = z.object({
   /** Die Aufgabe, auf die gewartet wird. */
   blockedByTaskId: z.string(),
+  /** Wartezeit nach dieser Aufgabe; `null` oder ohne Angabe keine. */
+  waitMinutes: waitMinutes.optional(),
 })
 export type CreateDependencyRequest = z.infer<typeof createDependencySchema>
+
+export const updateDependencySchema = z.object({ waitMinutes })
+export type UpdateDependencyRequest = z.infer<typeof updateDependencySchema>
 
 // ── Filter ───────────────────────────────────────────────────────────────────
 
@@ -306,7 +346,8 @@ export const taskFilterSchema = z.object({
   topLevelOnly: z.boolean().optional(),
   /**
    * Für «Zu planen», statt `topLevelOnly`: Aufgaben der obersten Ebene, bei
-   * einem Ablauf mit offenen Schritten stattdessen dessen bereite Schritte.
+   * einem Ablauf mit offenen Schritten stattdessen dessen bereite Schritte
+   * (weder blockierte noch solche mit laufender Wartezeit).
    */
   forPlanning: z.boolean().optional(),
   /**

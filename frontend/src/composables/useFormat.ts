@@ -1,4 +1,4 @@
-import { APP_TIMEZONE } from '@planner/shared'
+import { APP_TIMEZONE, describeWait } from '@planner/shared'
 
 /**
  * Formatierung an einer Stelle.
@@ -142,6 +142,7 @@ export const ACTIVITY_ACTION_LABELS: Record<string, string> = {
   commented: 'kommentiert',
   dependency_added: 'Abhängigkeit ergänzt',
   dependency_removed: 'Abhängigkeit entfernt',
+  dependency_changed: 'Wartezeit geändert',
   // Besorgen: Artikel
   acquired: 'besorgt',
   unacquired: 'nicht mehr besorgt',
@@ -187,6 +188,7 @@ export const FIELD_LABELS: Record<string, string> = {
   travelBeforeMinutes: 'Reisezeit davor',
   travelAfterMinutes: 'Reisezeit danach',
   blockedBy: 'Blockiert durch',
+  waitMinutes: 'Wartezeit',
   subtasks: 'Schritte',
   // Die Feldnamen, unter denen Regeln ändern — Katalog der Bedingungen.
   status: 'Terminstatus',
@@ -242,6 +244,8 @@ export function formatChangeValue(value: unknown, field?: string): string {
   if (value === null || value === undefined || value === '') return '—'
   if (typeof value === 'boolean') return value ? 'ja' : 'nein'
   if (typeof value === 'number') {
+    // Wartezeiten gehen über Tage: «3 Tage», nicht «72 h».
+    if (field === 'waitMinutes') return describeWait(value)
     if (field?.endsWith('Minutes')) return value === 0 ? '0 min' : formatDuration(value)
     return String(value)
   }
@@ -301,5 +305,7 @@ export function formatChangeLine(field: string, from: unknown, to: unknown): str
     const removed = before.filter((entry) => !after.includes(entry)).map((entry) => `− ${entry}`)
     return [...added, ...removed].join(' · ') || '—'
   }
+  // Unverändert steht nur da, worum es geht: «Wartezeit geändert» nennt den Vorgänger.
+  if (from === to) return formatChangeValue(to, field)
   return `${formatChangeValue(from, field)} → ${formatChangeValue(to, field)}`
 }

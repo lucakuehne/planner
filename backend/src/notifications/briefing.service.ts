@@ -1,5 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common'
-import { APP_TIMEZONE, composeBriefing, wallClockOf, type PlainDate } from '@planner/shared'
+import {
+  APP_TIMEZONE,
+  composeBriefing,
+  isReadyOn,
+  wallClockOf,
+  type PlainDate,
+} from '@planner/shared'
 import { DataSource } from 'typeorm'
 import { CalendarService } from '../calendar/calendar.service'
 import { NotificationsService, type CreatedNotification } from './notifications.service'
@@ -15,8 +21,8 @@ export const BRIEFING_CATCH_UP_HOURS = 6
  * Das Morgen-Briefing: einmal am Tag, ab der eingestellten Stunde.
  *
  * Nur für wer es eingeschaltet hat. Der Inhalt ist derselbe wie die
- * Heute-Ansicht — Termine, Fälliges, Überfälliges, Auslastung, Besorgen —, festgehalten
- * zum Zeitpunkt des Erstellens. Einmal je Tag sorgt der Schlüssel
+ * Heute-Ansicht — Termine, Fälliges, Bereites, Überfälliges, Auslastung, Besorgen —,
+ * festgehalten zum Zeitpunkt des Erstellens. Was dann noch wartet, fehlt. Einmal je Tag sorgt der Schlüssel
  * `briefing:<Datum>` am Zentrum.
  */
 @Injectable()
@@ -71,6 +77,9 @@ export class BriefingService {
           { userId: user.user_id, workspaceId: user.workspace_id },
           date,
         )
+        const listed = new Set(
+          [...today.dueTasks, ...today.overdueTasks].map((task) => task.taskId),
+        )
         const briefing = composeBriefing(
           {
             date,
@@ -81,6 +90,9 @@ export class BriefingService {
               isAllDay: event.isAllDay,
             })),
             dueTasks: today.dueTasks,
+            readyTasks: today.stepWaits.filter(
+              (wait) => isReadyOn(wait, now, date) && !listed.has(wait.taskId),
+            ),
             overdueTasks: today.overdueTasks,
             capacity: today.capacity,
             // Ohne Unterdrückung: das Briefing ist eine Übersicht, auch ein

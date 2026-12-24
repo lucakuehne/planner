@@ -8,7 +8,6 @@ import {
   type TrashPlaceUsage as PlaceUsage,
 } from '@planner/shared'
 import { DataSource, type EntityManager } from 'typeorm'
-import { ActivityService } from '../activity/activity.service'
 import {
   ChangeFeedService,
   systemWriteContext,
@@ -20,7 +19,8 @@ import { separateRestoredTask } from '../common/sort-order'
 import { tagColorSql } from '../common/tag-color'
 import { CONFIG, type AppConfig } from '../config/env'
 import { ShipmentEffectsService } from '../procurement/shipment-effects.service'
-import { lockTaskWithParent } from '../tasks/task-lock'
+import { bridgePurged, unbridgeRestored } from '../tasks/task-bridges'
+import { lockTaskGraph, lockTaskWithParent } from '../tasks/task-lock'
 import { TasksService } from '../tasks/tasks.service'
 
 export type { TrashEntityType, TrashEntryDto }
@@ -48,7 +48,6 @@ export class TrashService {
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly dataSource: DataSource,
     private readonly scopes: AccessScopeService,
-    private readonly activity: ActivityService,
     private readonly changeFeed: ChangeFeedService,
     private readonly shipmentEffects: ShipmentEffectsService,
     private readonly tasks: TasksService,
@@ -231,6 +230,20 @@ export class TrashService {
     scope.assertCanWrite(row.workspace_id)
 
     if (entityType === 'TASK' || entityType === 'EVENT') {
+      // Vor dem Zurücksetzen: Der Zeitpunkt sagt, was seither überbrückt wurde.
+      const restored =
+        entityType === 'TASK'
+          ? await manager.query<Array<{ id: string; deletedAt: Date }>>(
+              `SELECT id, deleted_at AS "deletedAt" FROM tasks
+                WHERE deleted_at IS NOT NULL
+                  AND (id = $1 OR id = $2
+                       -- Mit der Aufgabe gelöscht: dieselbe Transaktion, dieselbe Zeit.
+                       -- Verglichen in SQL, ein Date verlöre die Mikrosekunden.
+                       OR (parent_task_id = $1
+                           AND deleted_at = (SELECT p.deleted_at FROM tasks p WHERE p.id = $1)))`,
+              [entityId, row.parent_task_id],
+            )
+          : []
       await manager.query(`UPDATE ${table} SET deleted_at = NULL WHERE id = $1`, [entityId])
 
       if (entityType === 'TASK') {
@@ -239,10 +252,10 @@ export class TrashService {
             row.parent_task_id,
           ])
         }
-        // Unteraufgaben, die zusammen mit dieser Aufgabe geloescht wurden,
-        // kommen mit zurueck.
-        await manager.query(`UPDATE tasks SET deleted_at = NULL WHERE parent_task_id = $1`, [
-          entityId,
+        // Schritte, die zusammen mit dieser Aufgabe gelöscht wurden, kommen mit
+        // zurück. Früher einzeln gelöschte bleiben im Papierkorb.
+        await manager.query(`UPDATE tasks SET deleted_at = NULL WHERE id = ANY($1::uuid[])`, [
+          restored.map((entry) => entry.id),
         ])
         // Gleichstand mit einer inzwischen angelegten Aufgabe auflösen
         // (Eltern zuerst: ihre Gruppe ist die obere).
@@ -259,8 +272,15 @@ export class TrashService {
           })
         }
       }
-      await this.activity.record(ctx, { entityType, entityId, action: 'restored' }, manager)
+      // Über den Änderungs-Strom, damit auch andere offene Geräte es erfahren.
+      await this.changeFeed.record(ctx, wc, {
+        entityType,
+        entityId,
+        action: 'restored',
+        workspaceId: row.workspace_id,
+      })
       if (entityType === 'TASK') {
+        await unbridgeRestored({ feed: this.changeFeed, ctx, wc }, restored)
         // Ein offener Schritt unter einer selbst abgeschlossenen Aufgabe öffnet sie.
         const settle = { stepBecameDone: false }
         await this.tasks.settleParentWithin(ctx, wc, row.parent_task_id, settle)
@@ -315,6 +335,17 @@ export class TrashService {
     scope.assertCanWrite(row.workspace_id)
 
     await this.dataSource.transaction(async (manager) => {
+      // Der Fremdschlüssel löst danach Gänge, Kanten und Stützen anderer Aufgaben.
+      await lockTaskGraph(manager, row.workspace_id)
+      // Inzwischen zurückgeholt oder schon weg: nichts anfassen.
+      const still = await manager.query<unknown[]>(
+        `SELECT 1 FROM ${table} WHERE id = $1 AND deleted_at IS NOT NULL FOR UPDATE`,
+        [entityId],
+      )
+      if (still.length === 0) {
+        throw new NotFoundException('Dieser Eintrag liegt nicht im Papierkorb.')
+      }
+      if (entityType === 'TASK') await bridgePurged({ manager, readyJobs: [] }, entityId)
       if (entityType === 'TASK' || entityType === 'EVENT') {
         // Die polymorphen Tabellen haben keinen Fremdschluessel auf entity_id,
         // also hier von Hand aufraeumen.

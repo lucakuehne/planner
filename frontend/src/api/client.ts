@@ -14,6 +14,8 @@ export class ApiError extends Error {
     message: string,
     readonly fieldErrors: Record<string, string> = {},
     readonly code?: string,
+    /** Bei `WAITING_UNTIL`: das Ende der Wartezeit (ISO). */
+    readonly readyAt?: string,
   ) {
     super(message)
     this.name = 'ApiError'
@@ -23,6 +25,7 @@ export class ApiError extends Error {
 interface ErrorBody {
   message?: string | string[]
   code?: unknown
+  readyAt?: unknown
   errors?: Array<{ path: string; message: string }>
 }
 
@@ -44,7 +47,8 @@ export function toApiError(status: number, body: unknown): ApiError {
     if (issue.path && !fieldErrors[issue.path]) fieldErrors[issue.path] = issue.message
   }
   const code = typeof parsed.code === 'string' ? parsed.code : undefined
-  return new ApiError(status, message, fieldErrors, code)
+  const readyAt = typeof parsed.readyAt === 'string' ? parsed.readyAt : undefined
+  return new ApiError(status, message, fieldErrors, code, readyAt)
 }
 
 /**

@@ -74,4 +74,10 @@ describe('formatChangeLine', () => {
   it('zeigt Einzelwerte als vorher → nachher', () => {
     expect(formatChangeLine('shopId', 'Coop', null)).toBe('Coop → —')
   })
+
+  it('nennt Unverändertes einmal und Wartezeiten über Tage als Tage', () => {
+    expect(formatChangeLine('blockedBy', 'Waschen', 'Waschen')).toBe('Waschen')
+    expect(formatChangeLine('waitMinutes', 50, 4320)).toBe('50 min → 3 Tage')
+    expect(formatChangeLine('waitMinutes', 90, null)).toBe('1 h 30 min → —')
+  })
 })

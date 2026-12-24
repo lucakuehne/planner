@@ -379,24 +379,17 @@ describe('Läden', () => {
     expect(shipment.shopId ?? shipment.shipment?.shopId).toBe(landi[0]!.id)
   })
 
-  it('Laden entsteht zwischen Vorprüfung und Anlegen (anderer commit): Eintrag einmal wiederholt, kein Fehler', async () => {
+  it('Laden entsteht zwischen Vorprüfung und Anlegen (von Hand): Eintrag einmal wiederholt, kein Fehler', async () => {
     const shopsService = harness.app.get(ShopsService)
     const original = shopsService.createWithin.bind(shopsService)
-    let inner: any[] = []
-    // Beim ersten Anlegen schiebt sich ein zweiter commit mit demselben neuen
-    // Laden dazwischen und wird festgeschrieben, bevor der erste anlegt.
+    let byHand = ''
+    // Beim ersten Anlegen schiebt sich derselbe neue Laden dazwischen, von Hand
+    // angelegt und festgeschrieben. Ein zweiter commit kann das nicht mehr sein:
+    // Übernahmen eines Mandanten laufen nacheinander (`lockTaskGraph`).
     const spy = vi
       .spyOn(shopsService, 'createWithin')
       .mockImplementationOnce(async (ctx, wc, request) => {
-        inner = await commitOk(luca, [
-          {
-            entryId: randomUUID(),
-            draft: itemDraft({
-              title: 'Schrauben',
-              shops: [{ kind: 'NEW', newShop: 'Hornbach' }],
-            }),
-          },
-        ])
+        byHand = await createShop(luca, 'Hornbach')
         return original(ctx, wc, request)
       })
 
@@ -407,8 +400,7 @@ describe('Läden', () => {
       },
     ])
     const hornbach = await shopsNamed('Hornbach')
-    expect(hornbach).toHaveLength(1)
-    expect(inner[0]).toMatchObject({ status: 'CREATED', createdShopIds: [hornbach[0]!.id] })
+    expect(hornbach.map((shop) => shop.id)).toEqual([byHand])
     // Die zweite Runde fand den Laden: angelegt, aber nicht von diesem Eintrag.
     expect(outer).toMatchObject({ status: 'CREATED', kind: 'ITEM', createdShopIds: [] })
     expect(spy).toHaveBeenCalledTimes(2)

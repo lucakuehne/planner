@@ -9,7 +9,7 @@ import {
   type TemplateDto,
 } from '@planner/shared'
 import { ChevronLeft, Package, ShoppingBasket, Store, X } from 'lucide-vue-next'
-import { computed, ref, shallowRef, useId, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, useId, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
   useCreateTask,
@@ -42,10 +42,13 @@ import { completionFactsOf, useCompletionNotices } from '@/composables/useComple
 import { applyTaskTemplate } from '@/composables/useTemplates'
 import { deadlineToIso, isoToDayInput } from '@/composables/useFormat'
 import { useModalFocus } from '@/composables/useModalFocus'
+import { showNotice } from '@/composables/useNotices'
+import { useTimedQuestion } from '@/composables/useTimedQuestion'
 import { useViewportFit } from '@/composables/useViewportFit'
 import { openShipment } from '@/composables/useProcurementDialogs'
 import { draftOtherPlaces, taskDraftToForm, taskFormToDraft } from '@/lib/dictation-forms'
 import { rememberPlaces } from '@/lib/places'
+import { overrideQuestion, startedEarlyText, type OverrideQuestion } from '@/lib/steps'
 import {
   followServer,
   sameValue,
@@ -151,6 +154,9 @@ const form = ref({
 /** Hat die Person den Status hier gewählt? Sonst folgt das Feld dem Server. */
 const statusTouched = ref(false)
 const formError = ref('')
+/** Rückfrage beim Speichern: Ein Vorgänger ist offen oder die Wartezeit läuft noch. */
+const question = useTimedQuestion<OverrideQuestion>()
+const questionBox = ref<HTMLElement | null>(null)
 const fieldErrors = ref<Record<string, string>>({})
 const confirmDelete = ref(false)
 
@@ -338,6 +344,7 @@ watch(
     openStep.value = null
     statusTouched.value = false
     base.value = null
+    question.value = null
     if (!open) return
     formError.value = ''
     fieldErrors.value = {}
@@ -451,8 +458,10 @@ defineExpose({
   isSaving: (): boolean => createTask.isPending.value,
 })
 
-async function submit(): Promise<void> {
+/** `override`: «Trotzdem speichern» nach der Rückfrage. */
+async function submit(override = false): Promise<void> {
   formError.value = ''
+  question.value = null
   fieldErrors.value = {}
   if (draftMode.value) {
     adoptDraft()
@@ -509,6 +518,8 @@ async function submit(): Promise<void> {
     }
   }
 
+  if (override) body.overrideDependencyLock = true
+
   const before = live.value
   try {
     const saved = props.task
@@ -519,10 +530,21 @@ async function submit(): Promise<void> {
     if (before && before.statusCategory !== 'DONE' && saved.statusCategory === 'DONE') {
       announceCompletion(completionFactsOf(before), saved)
     }
+    const early = before && startedEarlyText(before, saved.statusCategory, new Date())
+    if (early) showNotice('Noch nicht bereit', early)
     emit('saved', saved)
     emit('close')
   } catch (error) {
-    if (error instanceof ApiError) {
+    question.value = overrideQuestion(error, new Date(), 'Trotzdem speichern')
+    if (question.value) {
+      // Sie steht bei den Knöpfen; bei offener Tastatur läge sie sonst darunter.
+      await nextTick()
+      questionBox.value?.scrollIntoView({ block: 'nearest' })
+      // Der gesperrte Knopf verlor den Fokus: Tab soll bei der Rückfrage weitergehen.
+      if (document.activeElement === document.body) {
+        questionBox.value?.focus({ preventScroll: true })
+      }
+    } else if (error instanceof ApiError) {
       fieldErrors.value = error.fieldErrors
       formError.value = Object.keys(error.fieldErrors).length ? '' : error.message
     } else {
@@ -616,7 +638,7 @@ async function submit(): Promise<void> {
         <TemplatePicker v-else-if="!draftMode" entity-type="TASK" @apply="applyTemplate" />
       </div>
 
-      <form class="space-y-5" novalidate @submit.prevent="submit">
+      <form class="space-y-5" novalidate @submit.prevent="submit()">
         <Alert v-if="formError" variant="destructive">{{ formError }}</Alert>
 
         <FormField :id="fieldId('title')" label="Titel" :error="fieldErrors.title">
@@ -913,6 +935,24 @@ async function submit(): Promise<void> {
             placeholder="Markdown wird unterstützt."
           />
         </FormField>
+
+        <!-- Dieselbe Rückfrage wie beim Abhaken in der Liste. -->
+        <div v-if="question" ref="questionBox" class="scroll-my-4 focus:outline-none" tabindex="-1">
+          <Alert variant="warning">
+            <p>{{ question.message }}</p>
+            <div class="mt-2 flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                :loading="updateTask.isPending.value"
+                @click="submit(true)"
+              >
+                {{ question.confirm }}
+              </Button>
+              <Button size="sm" variant="ghost" @click="question = null">Abbrechen</Button>
+            </div>
+          </Alert>
+        </div>
 
         <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
           <!-- Löschen links abgesetzt: es ist die einzige Handlung hier, die

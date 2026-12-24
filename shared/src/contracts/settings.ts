@@ -14,6 +14,8 @@ export const userSettingsSchema = z.object({
   briefingEnabled: z.boolean(),
   /** Die Stunde (Ortszeit), ab der das Briefing des Tages entsteht. */
   briefingHour: z.number().int().min(0).max(23),
+  /** In der App melden, wenn die Wartezeit vor einem Schritt vorbei ist (standardmässig ein). */
+  stepReadyEnabled: z.boolean(),
   showCompleted: z.boolean(),
   calendarSnapMinutes: z.union([z.literal(5), z.literal(10), z.literal(15), z.literal(30)]),
   /**

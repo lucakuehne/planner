@@ -2,12 +2,14 @@
 import type { TaskDto } from '@planner/shared'
 import { Globe, GripVertical, MapPin } from 'lucide-vue-next'
 import { computed } from 'vue'
+import StepsLine from '@/components/task/StepsLine.vue'
 import TaskTags from '@/components/task/TaskTags.vue'
 import { TAGS_ENABLED } from '@/lib/features'
 import type { BoardColumn } from '@/composables/useBoardColumns'
 import { formatDeadline } from '@/composables/useFormat'
 import { livePlacesFirst, placesSummary } from '@/lib/places'
-import { blockerTitles, currentBlockers, stepsSummary } from '@/lib/steps'
+import { useNow } from '@/composables/useNow'
+import { blockerTitles, currentBlockers, stepsSummary, waitingText } from '@/lib/steps'
 import { MOVE_COMMAND_LABELS, type MoveCommand } from '@/lib/task-order'
 
 /**
@@ -58,7 +60,12 @@ function onTitleKeydown(event: KeyboardEvent): void {
 }
 
 const openBlockers = computed(() => currentBlockers(props.task))
-const steps = computed(() => stepsSummary(props.task))
+const now = useNow()
+/** «ab 11:10», wenn nur noch die Zeit fehlt; offene Vorgänger zeigt «blockiert». */
+const waiting = computed(() =>
+  openBlockers.value.length > 0 ? null : waitingText(props.task, now.value),
+)
+const steps = computed(() => stepsSummary(props.task, now.value))
 const placeLine = computed(() => placesSummary(props.task.places))
 const firstPlace = computed(() => livePlacesFirst(props.task.places)[0])
 
@@ -101,6 +108,7 @@ function onSelect(event: Event): void {
       <div class="min-w-0 flex-1">
         <button
           class="line-clamp-2 w-full text-left text-sm leading-snug"
+          :class="waiting ? 'text-muted-foreground' : ''"
           :aria-keyshortcuts="orderCommands?.length ? 'Alt+ArrowUp Alt+ArrowDown' : undefined"
           @click="emit('open')"
           @keydown="onTitleKeydown"
@@ -134,7 +142,7 @@ function onSelect(event: Event): void {
             <span class="truncate">{{ placeLine }}</span>
           </span>
 
-          <span v-if="steps" class="min-w-0 truncate" :title="steps">{{ steps }}</span>
+          <StepsLine v-if="steps" :summary="steps" />
 
           <span
             v-if="openBlockers.length"
@@ -143,6 +151,7 @@ function onSelect(event: Event): void {
           >
             blockiert
           </span>
+          <span v-else-if="waiting">{{ waiting }}</span>
         </div>
       </div>
     </div>

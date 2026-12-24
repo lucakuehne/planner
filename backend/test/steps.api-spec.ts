@@ -269,13 +269,16 @@ describe('Wieder öffnen', () => {
     expect(await stateOf(moved.parent)).toEqual(OPEN)
   })
 
-  it('Eltern samt früher gelöschtem Schritt zurückgeholt: wieder offen', async () => {
+  it('Eltern zurückgeholt: Ein früher gelöschter Schritt bleibt weg, erst mit ihm öffnen sie', async () => {
     const { parent, steps } = await withSteps('Umzug', ['A', 'B', 'C'])
     await luca.client.delete(`/tasks/${steps[2]}`)
     await done(steps[0]!)
     await done(steps[1]!)
     await luca.client.delete(`/tasks/${parent}`)
     expect((await luca.client.post(`/trash/tasks/${parent}/restore`)).status).toBe(201)
+    expect(await stateOf(parent)).toEqual(AUTO)
+    expect((await luca.client.get(`/tasks/${parent}/subtasks`)).body).toHaveLength(2)
+    expect((await luca.client.post(`/trash/tasks/${steps[2]}/restore`)).status).toBe(201)
     expect(await stateOf(parent)).toEqual(OPEN)
   })
 })
@@ -534,7 +537,11 @@ describe('Nächster Schritt im Vertrag', () => {
     await withSteps('Einpacken', ['Pass'], { flow: false })
     await done(steps[0]!)
 
-    const flow = { readyCount: 1, next: { id: steps[1], title: 'Packen', position: 2 } }
+    const flow = {
+      readyCount: 1,
+      next: { id: steps[1], title: 'Packen', position: 2 },
+      waiting: [],
+    }
     const single = (await luca.client.get(`/tasks/${parent}`)).body
     expect(single).toMatchObject({ parent: null, stepFlow: flow, subtaskCount: 3 })
 

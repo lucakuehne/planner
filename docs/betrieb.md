@@ -140,7 +140,7 @@ Optional (Vorgabe in Klammern):
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`  | Web-Push. Der Versand ist noch nicht gebaut; leer lassen                                                                                                 |
 | `TRASH_RETENTION_DAYS` (`30`)                             | Aufbewahrung im Papierkorb                                                                                                                               |
 | `MAX_UPLOAD_BYTES` (`26214400`)                           | Obergrenze für Dateianhänge (vorbereitet, Anhänge sind noch nicht gebaut)                                                                                |
-| `JOBS_ENABLED` (`true`)                                   | Hintergrundarbeit der Automatisierung                                                                                                                    |
+| `JOBS_ENABLED` (`true`)                                   | Hintergrundarbeit: Automatisierung, Erinnerungen, Briefing, «Schritt bereit». Bei `false` bleiben die Meldungen aus; «ab 11:10» stimmt trotzdem          |
 
 E-Mail (SMTP) ist bewusst nicht vorgesehen und fehlt im Stack.
 

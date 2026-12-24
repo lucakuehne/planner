@@ -18,7 +18,9 @@ import {
   type WriteContext,
 } from '../activity/change-feed.service'
 import type { AuthContext } from '../auth/auth-context'
-import { lockTasksWithParents } from '../tasks/task-lock'
+import { bridgeDeleted } from '../tasks/task-bridges'
+import { lockTaskGraph, lockTasksWithParents } from '../tasks/task-lock'
+import { recomputeReadiness } from '../tasks/task-readiness'
 import { loadItemLinks } from './shipment-mapper'
 
 /**
@@ -30,8 +32,8 @@ import { loadItemLinks } from './shipment-mapper'
  * selbst) zu hängen. Arbeitet deshalb mit rohem SQL statt über
  * `TasksService`/`EventsService`.
  *
- * **Sperr-Reihenfolge**, überall gleich: Elternaufgabe → Aufgabe → Termin →
- * Sendung(en) nach Id → Artikel nach Id. Zwei Vorgänge, die dieselben Zeilen in anderer
+ * **Sperr-Reihenfolge**, überall gleich: Aufgabengraph (`lockTaskGraph`) →
+ * Elternaufgabe → Aufgabe → Termin → Sendung(en) nach Id → Artikel nach Id. Zwei Vorgänge, die dieselben Zeilen in anderer
  * Reihenfolge sperren, verklemmen sich sonst gegenseitig — etwa «Paket von
  * Hand erledigt» (beginnt bei der Sendung) und «Gang abgehakt» (beginnt bei
  * der Aufgabe) im selben Augenblick.
@@ -94,8 +96,10 @@ function sortedUnique(values: ReadonlyArray<string | null | undefined>): string[
 }
 
 /**
- * Sperrt Sendungen in der globalen Reihenfolge: zuerst ihre Aufgaben (deren
- * Elternaufgaben davor), dann ihre Termine, dann die Sendungen selbst (je nach Id).
+ * Sperrt Sendungen in der globalen Reihenfolge: zuerst den Aufgabengraphen,
+ * auch wenn (noch) keine Aufgabe an ihnen hängt, denn gleich kann ein Gang
+ * entstehen. Dann ihre Aufgaben (deren Elternaufgaben davor), ihre Termine und
+ * die Sendungen selbst (je nach Id).
  *
  * `task_id`/`event_id` werden zuerst **ohne** Sperre gelesen. Hat sie
  * zwischen Lesen und Sperren jemand umgehängt, wird einmal von vorn
@@ -112,6 +116,12 @@ export async function lockShipments(
   const ids = sortedUnique(shipmentIds)
   const result = new Map<string, ShipmentRow>()
   if (ids.length === 0) return result
+
+  const workspaces = await db.query<Array<{ workspace_id: string }>>(
+    `SELECT DISTINCT workspace_id FROM shipments WHERE id = ANY($1::uuid[]) ORDER BY workspace_id`,
+    [ids],
+  )
+  for (const { workspace_id } of workspaces) await lockTaskGraph(db, workspace_id)
 
   for (let attempt = 0; ; attempt++) {
     const peek = await db.query<
@@ -726,7 +736,10 @@ export class ShipmentEffectsService {
     for (const entry of effects.relistedItems) {
       await this.recordItem(ctx, sys, shipment.workspace_id, entry.itemId, 'relisted')
     }
-    if (effects.completedTaskId) await this.settleParentOf(ctx, sys, effects.completedTaskId, true)
+    if (effects.completedTaskId) {
+      await recomputeReadiness(sys, [effects.completedTaskId])
+      await this.settleParentOf(ctx, sys, effects.completedTaskId, true)
+    }
     return effects
   }
 
@@ -852,7 +865,10 @@ export class ShipmentEffectsService {
       ],
       workspaceId: shipment.workspace_id,
     })
-    if (reopenedTaskId) await this.settleParentOf(ctx, sys, reopenedTaskId, false)
+    if (reopenedTaskId) {
+      await recomputeReadiness(sys, [reopenedTaskId])
+      await this.settleParentOf(ctx, sys, reopenedTaskId, false)
+    }
     return true
   }
 
@@ -893,12 +909,14 @@ export class ShipmentEffectsService {
     )
     if (rows.length === 0) return false
     await db.query(`UPDATE tasks SET deleted_at = now() WHERE id = $1`, [taskId])
-    await this.changeFeed.record(ctx, systemWriteContext(wc), {
+    const sys = systemWriteContext(wc)
+    await this.changeFeed.record(ctx, sys, {
       entityType: 'TASK',
       entityId: taskId,
       action: 'deleted',
       workspaceId: shipment.workspace_id,
     })
+    await bridgeDeleted({ feed: this.changeFeed, ctx, wc: sys }, taskId)
     return true
   }
 

@@ -157,7 +157,8 @@ describe('Bestellt ohne Sendung', () => {
     await ok(order(luca, { itemIds: [maus.id], ordered: false }))
     const future = new Date(Date.now() + 86_400_000).toISOString()
     const now = await ok(order(luca, { itemIds: [maus.id], ordered: true, orderedAt: future }))
-    expect(Date.parse(now.items[0].orderedAt)).toBeLessThanOrEqual(Date.now())
+    // Die Uhr der Datenbank im Container geht der des Rechners leicht vor.
+    expect(Date.parse(now.items[0].orderedAt)).toBeLessThanOrEqual(Date.now() + 5_000)
 
     expect(await activity(maus.id)).toEqual([
       'created',

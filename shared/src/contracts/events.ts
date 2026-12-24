@@ -298,11 +298,31 @@ export const agendaDaySchema = z.object({
 })
 export type AgendaDayDto = z.infer<typeof agendaDaySchema>
 
+/**
+ * Eine Aufgabe mit Wartezeit nach einem Vorgänger, die bis Ende des Folgetags
+ * bereit ist oder es schon ist. Ob sie noch läuft, entscheidet das Gerät mit
+ * `isWaiting`: So steht der Schritt ohne Neuladen da, wenn die Zeit um ist.
+ */
+export const stepWaitSchema = z.object({
+  taskId: z.string(),
+  title: z.string(),
+  parentId: z.string().nullable(),
+  parentTitle: z.string().nullable(),
+  /** Der Vorgänger, dessen Wartezeit zuletzt endet («Grundieren · läuft bis …»). */
+  afterTitle: z.string(),
+  readyAt: z.string(),
+  /** Der eigene Tag der Aufgabe (frühestens beginnen, sonst der erste Zeitblock). */
+  plannedFor: z.string().nullable(),
+})
+export type StepWaitDto = z.infer<typeof stepWaitSchema>
+
 export const todaySchema = z.object({
   date: z.string(),
   events: z.array(eventSchema),
   dueTasks: z.array(dueChipSchema),
   overdueTasks: z.array(dueChipSchema),
+  /** Laufende und abgelaufene Wartezeiten, die früheste zuerst. */
+  stepWaits: z.array(stepWaitSchema),
   /** Vergangene Termine ohne nachgetragenen Ausgang. */
   needsFollowUp: z.array(eventSchema),
   capacity: calendarDaySchema,

@@ -8,6 +8,7 @@ import {
   type PlanSlot,
   type ShipmentDirection,
   type StepFlowDto,
+  type TaskBlockerDto,
   type StatusCategory,
   type TaskDto,
   type TaskPlaceDto,
@@ -40,6 +41,7 @@ export interface TaskRow {
   actual_duration_minutes: number | null
   reminder_offset_minutes: number | null
   completed_at: Date | null
+  ready_at: Date | null
   sort_order: string
   created_at: Date
   updated_at: Date
@@ -85,7 +87,7 @@ export interface TaskRelations {
   tagIds: Map<string, string[]>
   /** Mögliche Orte je Aufgabe (`loadTaskPlaces`). */
   places: Map<string, TaskPlaceDto[]>
-  blockedBy: Map<string, TaskRefDto[]>
+  blockedBy: Map<string, TaskBlockerDto[]>
   blocks: Map<string, TaskRefDto[]>
   /** Nur Abläufe; eine Checkliste fehlt. */
   stepFlow: Map<string, StepFlowDto>
@@ -185,6 +187,7 @@ export function toTaskDto(row: TaskRow, relations: TaskRelations, now: Date): Ta
 
     tagIds: relations.tagIds.get(row.id) ?? [],
     blockedBy: relations.blockedBy.get(row.id) ?? [],
+    readyAt: iso(row.ready_at),
     blocks: relations.blocks.get(row.id) ?? [],
     subtaskCount: Number(row.subtask_count),
     openSubtaskCount: Number(row.open_subtask_count),
@@ -313,6 +316,11 @@ export function hasStepEdgeSql(t: string): string {
                    JOIN tasks sb ON sb.id = sd.blocked_by_task_id
                   WHERE sa.parent_task_id = ${t}.id AND sa.deleted_at IS NULL
                     AND sb.parent_task_id = ${t}.id AND sb.deleted_at IS NULL)`
+}
+
+/** «Die Wartezeit läuft noch» (nur bei einer offenen Aufgabe von Belang). */
+export function isWaitingSql(t: string): string {
+  return `(${t}.ready_at IS NOT NULL AND ${t}.ready_at > now())`
 }
 
 /** «Hat einen offenen Schritt». */

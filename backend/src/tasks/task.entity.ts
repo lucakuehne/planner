@@ -6,6 +6,7 @@ import {
   JoinColumn,
   ManyToOne,
   OneToMany,
+  PrimaryGeneratedColumn,
   Unique,
   VersionColumn,
 } from 'typeorm'
@@ -60,6 +61,7 @@ import { Workspace } from '../workspaces/workspace.entity'
 @Index('ux_tasks_series_occurrence', { synchronize: false })
 @Index('ux_tasks_open_series_instance', { synchronize: false })
 @Index('ix_tasks_shop', { synchronize: false })
+@Index('ix_tasks_ready_notice', { synchronize: false })
 export class Task extends SoftDeletableEntity {
   @Column({ type: 'uuid' })
   workspaceId: string
@@ -114,6 +116,17 @@ export class Task extends SoftDeletableEntity {
    */
   @Column({ type: 'boolean', default: false })
   completedBySteps: boolean
+
+  /**
+   * Ende der Wartezeit nach den Vorgängern (`readyAtOf`), gepflegt nur von
+   * `recomputeReadiness`. Nie dasselbe wie `earliestStartAt`.
+   */
+  @Column({ type: 'timestamptz', nullable: true })
+  readyAt: Date | null
+
+  /** Die Meldung «ist bereit» zu `readyAt` steht noch aus. */
+  @Column({ type: 'boolean', default: false })
+  readyNotice: boolean
 
   /**
    * Die Serie, aus der diese Aufgabe hervorgegangen ist.
@@ -228,6 +241,8 @@ export class Task extends SoftDeletableEntity {
 @Unique('ux_task_dependencies', ['taskId', 'blockedByTaskId'])
 @Index('ix_task_dependencies_blocked_by', ['blockedByTaskId'])
 @Check('ck_task_dependencies_no_self', `task_id <> blocked_by_task_id`)
+@Check('ck_task_dependencies_wait_minutes', `wait_minutes BETWEEN 1 AND 10080`)
+@Check('ck_task_dependencies_own_wait_minutes', `own_wait_minutes BETWEEN 1 AND 10080`)
 export class TaskDependency extends BaseEntity {
   @Column({ type: 'uuid' })
   workspaceId: string
@@ -240,6 +255,21 @@ export class TaskDependency extends BaseEntity {
   @Column({ type: 'uuid' })
   blockedByTaskId: string
 
+  /**
+   * Wirksame Wartezeit nach dem Abschluss des Vorgängers: das Längste aus dem
+   * eigenen Anteil und den Stützen (`effectiveWait`).
+   */
+  @Column({ type: 'integer', nullable: true })
+  waitMinutes: number | null
+
+  /** Vom Nutzer gesetzt. `false`: besteht nur dank Stützen (`TaskDependencyBridge`). */
+  @Column({ type: 'boolean', default: true })
+  isOwn: boolean
+
+  /** Der Anteil des Nutzers an `waitMinutes`. */
+  @Column({ type: 'integer', nullable: true })
+  ownWaitMinutes: number | null
+
   @ManyToOne(() => Task, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'task_id' })
   task: Task
@@ -249,6 +279,45 @@ export class TaskDependency extends BaseEntity {
   blockedByTask: Task
 
   /** Mandantenbindung — als Beziehung, damit TypeORM den Fremdschluessel kennt. */
+  @ManyToOne(() => Workspace, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'workspace_id' })
+  workspace: Workspace
+}
+
+/**
+ * Worauf eine überbrückte Kante ruht: A → B → C, B gelöscht, also wartet C auf
+ * A, gestützt durch B. Kommt B zurück, fällt die Stütze und mit ihr die Kante
+ * (`shared/src/tasks/bridges.ts`, geschrieben nur von `task-bridges.ts`).
+ */
+@Entity('task_dependency_bridges')
+@Unique('ux_task_dependency_bridges', ['dependencyId', 'viaTaskId'])
+@Index('ix_task_dependency_bridges_via', ['viaTaskId'])
+@Check('ck_task_dependency_bridges_wait_minutes', `wait_minutes BETWEEN 1 AND 10080`)
+export class TaskDependencyBridge {
+  @PrimaryGeneratedColumn('uuid')
+  id: string
+
+  @Column({ type: 'uuid' })
+  workspaceId: string
+
+  @Column({ type: 'uuid' })
+  dependencyId: string
+
+  /** Der gelöschte Schritt; leer, wenn er endgültig weg ist. */
+  @Column({ type: 'uuid', nullable: true })
+  viaTaskId: string | null
+
+  @Column({ type: 'integer', nullable: true })
+  waitMinutes: number | null
+
+  @ManyToOne(() => TaskDependency, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'dependency_id' })
+  dependency: TaskDependency
+
+  @ManyToOne(() => Task, { onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'via_task_id' })
+  viaTask: Task | null
+
   @ManyToOne(() => Workspace, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'workspace_id' })
   workspace: Workspace

@@ -45,6 +45,10 @@
 > - **«Erledigt» am letzten Schritt** schliesst bei einem Ablauf (Schritte, die aufeinander warten) die
 >   Aufgabe darüber mit ab; Rückgängig öffnet beide
 >   (`docs/entwurf-mehrteilige-aufgaben.md`, Abschnitt 17).
+> - **«Erledigt» vor der Zeit:** Läuft vor dem Schritt noch eine Wartezeit, scheitert die Karte mit
+>   `WAITING_UNTIL` und nennt die Uhrzeit, wie bei einem offenen Vorgänger. Übergehen lässt sich das nur
+>   in der Aufgabe. Rückgängig eines gelöschten Schritts nimmt auch das Nachrücken zurück (ebenda,
+>   Abschnitt 18).
 > - **Schnappschuss:** Aufgaben tragen neu `openSteps` (offene Titel, höchstens 50, nur für den Hinweis)
 >   und `parent`. `openSteps` zählt nie als «inzwischen geändert», `parent` nur, wenn die Karte
 >   Schritte anhängt.
@@ -1254,6 +1258,7 @@ ausführen; die Hauptsitzung lässt sie im Dev laufen.
 | Commit: `TARGET_GONE`              | Karte rot  | Der Eintrag ist nicht mehr da (gelöscht oder erledigt).                             |
 | Commit: `CHANGED_MEANWHILE`        | Karte rot  | Der Eintrag wurde inzwischen geändert. Bitte die Karte prüfen.                      |
 | Commit: `OPEN_SUBTASKS`            | Karte rot  | Die Aufgabe hat noch offene Schritte. Bitte in der Aufgabe abschliessen.            |
+| Commit: `WAITING_UNTIL`            | Karte rot  | Erst ab 11:10 bereit. Bitte in der Aufgabe abschliessen.                            |
 | Commit: `DELIVERY_WINDOW`          | Karte rot  | Lieferfenster bei der Sendung entfernen.                                            |
 | Commit: übrige Fachfehler          | Karte rot  | Meldung des Dienstes (wie beim Anlegen)                                             |
 | Meldung nach Übernehmen            | Meldung    | Diktat übernommen · 2 angelegt, 1 verschoben, 1 erledigt, 1 gelöscht [Rückgängig]   |

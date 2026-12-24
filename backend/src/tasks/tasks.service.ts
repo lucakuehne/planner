@@ -14,6 +14,8 @@ import {
   firstStatusOfCategory,
   isOpen,
   deadlineDayStart,
+  describeReadyAt,
+  isWaiting,
   normalizeNotNeeded,
   normalizeTaskDate,
   sameFields,
@@ -22,6 +24,7 @@ import {
   validateTaskDates,
   type BlockerRef,
   type CompleteTaskRequest,
+  type CreateDependencyRequest,
   type CreateTaskRequest,
   type PlanSlot,
   type StatusCategory,
@@ -58,11 +61,13 @@ import { toStatusRefs } from '../status-sets/status-sets.service'
 import { TagsService } from '../tags/tags.service'
 import { RecurrenceSeries } from '../recurrence/recurrence-series.entity'
 import { TaskSeriesService } from '../recurrence/task-series.service'
-import { lockTasks, lockTaskWithParent } from './task-lock'
+import { bridgeDeleted } from './task-bridges'
+import { lockTaskGraph, lockTasks, lockTaskWithParent } from './task-lock'
 import {
   hasOpenBlockerSql,
   hasOpenStepSql,
   hasStepEdgeSql,
+  isWaitingSql,
   TASK_JOINS,
   TASK_SELECT,
   toTaskDto,
@@ -75,7 +80,8 @@ import {
   taskAtPlaceCondition,
   taskPlaceIds,
 } from './task-places'
-import { Task, TaskDependency } from './task.entity'
+import { recomputeReadiness } from './task-readiness'
+import { Task, TaskDependency, TaskDependencyBridge } from './task.entity'
 
 /** Felder, deren Änderung im Verlauf protokolliert wird. */
 const LOGGED_FIELDS = [
@@ -244,6 +250,8 @@ export class TasksService {
     // Angelegt wird immer im eigenen Mandanten — wer dort nur lesen darf, nicht.
     scope.assertCanWrite(scope.workspaceId)
     const workspaceId = scope.workspaceId
+    // Zuerst: In derselben Transaktion folgen oft weitere Aufgaben (Schritte, Diktat).
+    await lockTaskGraph(db, workspaceId)
 
     if (request.parentTaskId) {
       await lockTasks(db, [request.parentTaskId])
@@ -335,6 +343,8 @@ export class TasksService {
     wc: WriteContext,
     taskId: string,
     request: UpdateTaskRequest,
+    /** Nur Rückgängig einer Regel: der frühere Abschluss, falls «erledigt» wiederkehrt. */
+    restore: { completedAt?: Date | null } = {},
   ): Promise<void> {
     const db = wc.manager
     const scope = await this.scopes.forUser(ctx, db)
@@ -408,7 +418,8 @@ export class TasksService {
       await this.assertTransitionAllowed(task, status.category, request.overrideDependencyLock, db)
       patch.statusId = request.statusId
       // Der Abschlusszeitpunkt haengt an der Kategorie, nicht am Statusnamen.
-      patch.completedAt = status.category === 'DONE' ? (task.completedAt ?? new Date()) : null
+      patch.completedAt =
+        status.category === 'DONE' ? (task.completedAt ?? restore.completedAt ?? new Date()) : null
       const wasDone = (await this.categoryOf(db, task.statusId)) === 'DONE'
       if (wasDone && status.category !== 'DONE') leavesDoneFor = status.category
       // Von Hand hinein oder heraus: kein Selbstabschluss (mehr).
@@ -646,6 +657,10 @@ export class TasksService {
         })
       }
 
+      // Auch beim Umhängen, obwohl die Kanten bleiben: So hängt `ready_at` nie
+      // davon ab, welcher Weg zuletzt schrieb.
+      if (patch.statusId !== undefined || parentChanged) await recomputeReadiness(wc, [taskId])
+
       // Ein Gang, der über das Statusfeld erledigt wird, erledigt seine
       // Sendungen genauso wie das Häkchen (Folge 5) — und zurück.
       if (op === 'COMPLETED') await this.effects.onTaskCompleted(ctx, wc, taskId)
@@ -658,7 +673,7 @@ export class TasksService {
           ctx,
           wc,
           parentChanged ? (patch.parentTaskId ?? null) : task.parentTaskId,
-          { stepBecameDone: op === 'COMPLETED' },
+          { stepBecameDone: op === 'COMPLETED', restored: Boolean(restore.completedAt) },
         )
       }
     }
@@ -688,8 +703,8 @@ export class TasksService {
     wc: WriteContext,
     taskId: string,
     request: CompleteTaskRequest,
-    /** Nur `settleParentWithin`: Marke und Name im Verlauf, sonst wie von Hand. */
-    options: { bySteps?: boolean } = {},
+    /** Nur `settleParentWithin`: Marke, Name im Verlauf und Zeitpunkt, sonst wie von Hand. */
+    options: { bySteps?: boolean; completedAt?: Date | null } = {},
   ): Promise<void> {
     {
       const manager = wc.manager
@@ -754,7 +769,7 @@ export class TasksService {
           { id: taskId },
           {
             statusId: doneStatusId,
-            completedAt: now,
+            completedAt: options.completedAt ?? now,
             completedBySteps: options.bySteps === true,
             ...(request.actualDurationMinutes !== undefined && {
               actualDurationMinutes: request.actualDurationMinutes,
@@ -861,13 +876,16 @@ export class TasksService {
         }
       }
 
+      // Alle zusammen: Ein Schritt, dessen Vorgänger eben mitging, wartet nicht mehr.
+      const completedIds = [...(alreadyDone ? [] : [taskId]), ...openSubtasks]
+      await recomputeReadiness(wc, completedIds)
+
       /*
        * Erledigte Gänge erledigen ihre Sendungen (Folge 5) — die Aufgabe und
        * jede mit abgeschlossene Unteraufgabe. Erst nachdem alle Aufgaben
        * geschrieben (und damit gesperrt) sind: so bleibt es bei der einen
        * Sperr-Reihenfolge Aufgabe → Termin → Sendung.
        */
-      const completedIds = [...(alreadyDone ? [] : [taskId]), ...openSubtasks]
       for (const completedId of completedIds) {
         await this.effects.onTaskCompleted(ctx, wc, completedId)
       }
@@ -929,6 +947,7 @@ export class TasksService {
           triggerDate: taskTriggerDate(task.latestEndAt),
         }),
       })
+      await recomputeReadiness(wc, [taskId])
       // Was das Abhaken an Sendungen erledigt hat, wird wieder offen.
       if (fromCategory === 'DONE') await this.effects.onTaskReopened(ctx, wc, taskId)
       await this.settleParentWithin(ctx, wc, task.parentTaskId, { stepBecameDone: false })
@@ -943,8 +962,8 @@ export class TasksService {
    *
    * - Ist der letzte offene Schritt eines **Ablaufs** erledigt, schliesst sich
    *   die Elternaufgabe mit. Eine Checkliste nie, ebenso wenig eine
-   *   Elternaufgabe, die selbst noch blockiert ist: Die Sperre, die jemand am
-   *   Schritt übergangen hat, gilt nicht für sie.
+   *   Elternaufgabe, die selbst noch blockiert ist oder wartet: Die Sperre, die
+   *   jemand am Schritt übergangen hat, gilt nicht für sie.
    * - Steht unter einer so geschlossenen Elternaufgabe wieder ein offener
    *   Schritt, öffnet sie sich. Von Hand geschlossene bleiben zu.
    *
@@ -956,7 +975,14 @@ export class TasksService {
     ctx: AuthContext,
     wc: WriteContext,
     parentId: string | null,
-    { stepBecameDone }: { stepBecameDone: boolean },
+    {
+      stepBecameDone,
+      restored = false,
+    }: {
+      stepBecameDone: boolean
+      /** Rückgängig: Der Abschluss gilt ab dem letzten Schritt von damals, nicht ab jetzt. */
+      restored?: boolean
+    },
   ): Promise<void> {
     if (parentId === null) return
     const [parent] = await wc.manager.query<
@@ -966,9 +992,13 @@ export class TasksService {
         has_open_step: boolean
         is_flow: boolean
         is_blocked: boolean
+        ready_at: Date | null
+        last_step_at: Date | null
       }>
     >(
-      `SELECT s.category, t.completed_by_steps,
+      `SELECT s.category, t.completed_by_steps, t.ready_at,
+              (SELECT max(c.completed_at) FROM tasks c
+                WHERE c.parent_task_id = t.id AND c.deleted_at IS NULL) AS last_step_at,
               ${hasOpenStepSql('t')} AS has_open_step,
               ${hasStepEdgeSql('t')} AS is_flow,
               ${hasOpenBlockerSql('t')} AS is_blocked
@@ -987,9 +1017,16 @@ export class TasksService {
       isOpen(parent.category) &&
       !parent.has_open_step &&
       parent.is_flow &&
-      !parent.is_blocked
+      !parent.is_blocked &&
+      !isWaiting(parent.ready_at, new Date())
     ) {
-      await this.completeWithin(ctx, wc, parentId, {}, { bySteps: true })
+      await this.completeWithin(
+        ctx,
+        wc,
+        parentId,
+        {},
+        { bySteps: true, completedAt: restored ? parent.last_step_at : null },
+      )
     }
   }
 
@@ -1047,6 +1084,7 @@ export class TasksService {
       action: 'deleted',
       workspaceId: successor.workspaceId,
     })
+    await bridgeDeleted({ feed: this.changeFeed, ctx, wc }, successor.id)
   }
 
   /**
@@ -1071,73 +1109,176 @@ export class TasksService {
     await this.changeFeed.inTransaction((wc) => this.removeWithin(ctx, wc, taskId))
   }
 
-  /** In den Papierkorb in einer bestehenden Transaktion (Diktat), Unteraufgaben mit. */
+  /**
+   * In den Papierkorb in einer bestehenden Transaktion (Diktat), Schritte mit.
+   * Einen einzelnen Schritt überbrückt das (`task-bridges.ts`); geht die ganze
+   * Aufgabe, bleiben die Kanten ihrer Schritte, wie sie sind.
+   */
   async removeWithin(ctx: AuthContext, wc: WriteContext, taskId: string): Promise<void> {
     const scope = await this.scopes.forUser(ctx, wc.manager)
+    await lockTaskWithParent(wc.manager, taskId)
     const task = await this.loadWritable(scope, taskId, wc.manager)
     {
       const repo = wc.manager.getRepository(Task)
+      const steps = await wc.manager.query<Array<{ id: string }>>(
+        `SELECT id FROM tasks WHERE parent_task_id = $1 AND deleted_at IS NULL
+          ORDER BY id FOR UPDATE`,
+        [taskId],
+      )
       await repo.softDelete({ id: taskId })
-      await repo
-        .createQueryBuilder()
-        .softDelete()
-        .where('parent_task_id = :taskId', { taskId })
-        .execute()
+      // Nur die noch lebenden: Ein früher gelöschter behält seinen Zeitpunkt,
+      // daran erkennt das Wiederherstellen, was er schon überbrückt hat.
+      if (steps.length > 0) await repo.softDelete(steps.map((step) => step.id))
       await this.changeFeed.record(ctx, wc, {
         entityType: 'TASK',
         entityId: taskId,
         action: 'deleted',
         workspaceId: task.workspaceId,
       })
+      await bridgeDeleted({ feed: this.changeFeed, ctx, wc }, taskId)
+      await recomputeReadiness(
+        wc,
+        steps.map((step) => step.id),
+      )
     }
   }
 
   // ── Abhängigkeiten ─────────────────────────────────────────────────────────
 
-  async addDependency(ctx: AuthContext, taskId: string, blockedByTaskId: string): Promise<TaskDto> {
-    const scope = await this.scopes.forUser(ctx)
-    const task = await this.loadWritable(scope, taskId)
-    const blocker = await this.loadWritable(scope, blockedByTaskId)
-
-    if (task.id === blocker.id) {
-      throw new BadRequestException('Eine Aufgabe kann nicht von sich selbst abhängen.')
-    }
-
-    const existing = await this.dataSource.getRepository(TaskDependency).find({
-      where: { workspaceId: task.workspaceId },
-    })
-    const titles = await this.titlesOf([
-      ...new Set(existing.flatMap((edge) => [edge.taskId, edge.blockedByTaskId])),
-      taskId,
-      blockedByTaskId,
-    ])
-
-    /*
-     * Zyklen werden BEIM ANLEGEN geprueft, nicht erst beim Speichern einer
-     * Aufgabe: ein eingetragener Kreis macht jede beteiligte Aufgabe dauerhaft
-     * unabschliessbar, weil sich die Beteiligten gegenseitig sperren.
-     */
-    const cycle = detectDependencyCycle(
-      existing.map((edge) => ({ taskId: edge.taskId, blockedByTaskId: edge.blockedByTaskId })),
-      { taskId, blockedByTaskId },
-      titles,
-    )
-    if (!cycle.ok) throw new ConflictException(cycle.reason)
-
+  /**
+   * «Wartet auf» setzen. Gibt es die Kante schon, setzt `waitMinutes` nur die
+   * Wartezeit; eine überbrückte wird damit zur eigenen des Nutzers.
+   */
+  async addDependency(
+    ctx: AuthContext,
+    taskId: string,
+    { blockedByTaskId, waitMinutes }: CreateDependencyRequest,
+  ): Promise<TaskDto> {
     await this.changeFeed.inTransaction(async (wc) => {
-      const repo = wc.manager.getRepository(TaskDependency)
-      const already = await repo.findOne({ where: { taskId, blockedByTaskId } })
-      if (already) return
-      await repo.insert(repo.create({ workspaceId: task.workspaceId, taskId, blockedByTaskId }))
+      const db = wc.manager
+      const scope = await this.scopes.forUser(ctx, db)
+      // Zuerst die Graph-Sperre: Zwei gegenläufige Kanten bestünden sonst beide
+      // die Prüfung auf Kreise.
+      await lockTaskGraph(db, scope.workspaceId)
+      const task = await this.loadWritable(scope, taskId, db)
+      const blocker = await this.loadWritable(scope, blockedByTaskId, db)
+      if (task.id === blocker.id) {
+        throw new BadRequestException('Eine Aufgabe kann nicht von sich selbst abhängen.')
+      }
+
+      const repo = db.getRepository(TaskDependency)
+      const existing = await repo.find({ where: { workspaceId: task.workspaceId } })
+      const already = existing.find(
+        (edge) => edge.taskId === taskId && edge.blockedByTaskId === blockedByTaskId,
+      )
+      if (already) {
+        await this.setWait(ctx, wc, already, blocker.title, {
+          // Ohne Angabe gilt, was schon wirkt.
+          waitMinutes: waitMinutes === undefined ? already.waitMinutes : waitMinutes,
+          claim: true,
+        })
+        return
+      }
+
+      /*
+       * Zyklen werden BEIM ANLEGEN geprueft, nicht erst beim Speichern einer
+       * Aufgabe: ein eingetragener Kreis macht jede beteiligte Aufgabe dauerhaft
+       * unabschliessbar, weil sich die Beteiligten gegenseitig sperren. Kanten
+       * gelöschter Aufgaben zählen mit, sie können zurückkommen.
+       */
+      const titles = await this.titlesOf(
+        [
+          ...new Set(existing.flatMap((edge) => [edge.taskId, edge.blockedByTaskId])),
+          taskId,
+          blockedByTaskId,
+        ],
+        db,
+      )
+      const cycle = detectDependencyCycle(
+        existing.map((edge) => ({ taskId: edge.taskId, blockedByTaskId: edge.blockedByTaskId })),
+        { taskId, blockedByTaskId },
+        titles,
+      )
+      if (!cycle.ok) throw new ConflictException(cycle.reason)
+
+      const wait = waitMinutes ?? null
+      await repo.insert({
+        workspaceId: task.workspaceId,
+        taskId,
+        blockedByTaskId,
+        waitMinutes: wait,
+        ownWaitMinutes: wait,
+      })
+      const changes: ActivityChange[] = [{ field: 'blockedBy', from: null, to: blocker.title }]
+      if (wait !== null) changes.push({ field: 'waitMinutes', from: null, to: wait })
       await this.changeFeed.record(ctx, wc, {
         entityType: 'TASK',
         entityId: taskId,
         action: 'dependency_added',
-        changes: [{ field: 'blockedBy', from: null, to: titles.get(blockedByTaskId) }],
+        changes,
         workspaceId: task.workspaceId,
       })
+      await recomputeReadiness(wc, [taskId])
     })
     return this.get(ctx, taskId)
+  }
+
+  /** Die Wartezeit nach einem Vorgänger setzen oder (`null`) aufheben. */
+  async updateDependency(
+    ctx: AuthContext,
+    taskId: string,
+    blockedByTaskId: string,
+    waitMinutes: number | null,
+  ): Promise<TaskDto> {
+    await this.changeFeed.inTransaction(async (wc) => {
+      const db = wc.manager
+      const scope = await this.scopes.forUser(ctx, db)
+      await lockTaskGraph(db, scope.workspaceId)
+      await this.loadWritable(scope, taskId, db)
+      const edge = await db
+        .getRepository(TaskDependency)
+        .findOne({ where: { taskId, blockedByTaskId } })
+      const [blocker] = await db.query<Array<{ title: string }>>(
+        `SELECT title FROM tasks WHERE id = $1 AND deleted_at IS NULL`,
+        [edge?.blockedByTaskId ?? null],
+      )
+      if (!edge || !blocker) throw new NotFoundException('Diese Abhängigkeit gibt es nicht.')
+      await this.setWait(ctx, wc, edge, blocker.title, { waitMinutes, claim: false })
+    })
+    return this.get(ctx, taskId)
+  }
+
+  /**
+   * Die Hand des Nutzers an einer bestehenden Kante. Eine überbrückte gehört ihm
+   * danach ganz: Ihre Stützen fallen, und das Zurückholen des gelöschten
+   * Schritts nimmt sie nicht mehr weg. Dieselbe Wartezeit nochmals gespeichert
+   * ändert nichts, ausser er setzt die Kante selbst (`claim`).
+   */
+  private async setWait(
+    ctx: AuthContext,
+    wc: WriteContext,
+    edge: TaskDependency,
+    blockerTitle: string,
+    { waitMinutes: wait, claim }: { waitMinutes: number | null; claim: boolean },
+  ): Promise<void> {
+    if (wait === edge.waitMinutes && !(claim && !edge.isOwn)) return
+    const db = wc.manager
+    await db.getRepository(TaskDependencyBridge).delete({ dependencyId: edge.id })
+    await db
+      .getRepository(TaskDependency)
+      .update({ id: edge.id }, { isOwn: true, waitMinutes: wait, ownWaitMinutes: wait })
+    if (wait === edge.waitMinutes) return
+    await this.changeFeed.record(ctx, wc, {
+      entityType: 'TASK',
+      entityId: edge.taskId,
+      action: 'dependency_changed',
+      changes: [
+        { field: 'blockedBy', from: blockerTitle, to: blockerTitle },
+        { field: 'waitMinutes', from: edge.waitMinutes, to: wait },
+      ],
+      workspaceId: edge.workspaceId,
+    })
+    await recomputeReadiness(wc, [edge.taskId])
   }
 
   async removeDependency(
@@ -1145,9 +1286,11 @@ export class TasksService {
     taskId: string,
     blockedByTaskId: string,
   ): Promise<TaskDto> {
-    const scope = await this.scopes.forUser(ctx)
-    const task = await this.loadWritable(scope, taskId)
     await this.changeFeed.inTransaction(async (wc) => {
+      const scope = await this.scopes.forUser(ctx, wc.manager)
+      await lockTaskGraph(wc.manager, scope.workspaceId)
+      const task = await this.loadWritable(scope, taskId, wc.manager)
+      // Eine überbrückte geht samt ihren Stützen (CASCADE) und entsteht nicht neu.
       await wc.manager.getRepository(TaskDependency).delete({ taskId, blockedByTaskId })
       await this.changeFeed.record(ctx, wc, {
         entityType: 'TASK',
@@ -1155,6 +1298,7 @@ export class TasksService {
         action: 'dependency_removed',
         workspaceId: task.workspaceId,
       })
+      await recomputeReadiness(wc, [taskId])
     })
     return this.get(ctx, taskId)
   }
@@ -1428,12 +1572,12 @@ export class TasksService {
     return status.id
   }
 
-  /** Prüft die Statussperre aus den Abhängigkeiten. */
+  /** Prüft die Statussperre aus den Abhängigkeiten: offene Vorgänger, dann die Wartezeit. */
   private async assertTransitionAllowed(
     task: Task,
     targetCategory: StatusCategory,
-    override?: boolean,
-    db: Db = this.dataSource,
+    override: boolean | undefined,
+    db: EntityManager,
   ): Promise<void> {
     // Über die Verbindung der Transaktion: eine Regel, die erst den Blocker
     // erledigt und dann die blockierte Aufgabe weiterschiebt, muss ihre
@@ -1449,6 +1593,18 @@ export class TasksService {
         message: verdict.reason,
         code: 'BLOCKED_BY_DEPENDENCY',
         blockers: verdict.blockers,
+      })
+    }
+
+    // Danach die Wartezeit: Ist noch ein Vorgänger offen, hat sie nicht begonnen.
+    if (targetCategory !== 'DONE' || override) return
+    if ((await this.categoryOf(db, task.statusId)) === 'DONE') return
+    const now = new Date()
+    if (task.readyAt && isWaiting(task.readyAt, now)) {
+      throw new ConflictException({
+        message: `Erst ab ${describeReadyAt(task.readyAt, now)} bereit.`,
+        code: 'WAITING_UNTIL',
+        readyAt: task.readyAt.toISOString(),
       })
     }
   }
@@ -1490,9 +1646,9 @@ export class TasksService {
     return rows.map((row) => row.id)
   }
 
-  private async titlesOf(taskIds: string[]): Promise<Map<string, string>> {
+  private async titlesOf(taskIds: string[], db: Db): Promise<Map<string, string>> {
     if (taskIds.length === 0) return new Map()
-    const rows = await this.dataSource.query<Array<{ id: string; title: string }>>(
+    const rows = await db.query<Array<{ id: string; title: string }>>(
       `SELECT id, title FROM tasks WHERE id = ANY($1::uuid[])`,
       [taskIds],
     )
@@ -1514,7 +1670,10 @@ export class TasksService {
     const [tagIds, places, stepFlow, edges] = await Promise.all([
       this.tags.tagIdsFor('TASK', ids),
       loadTaskPlaces(this.dataSource, ids),
-      this.stepFlowsOf(rows.filter((row) => Number(row.subtask_count) > 0).map((row) => row.id)),
+      this.stepFlowsOf(
+        rows.filter((row) => Number(row.subtask_count) > 0).map((row) => row.id),
+        now,
+      ),
       this.dataSource.query<
         Array<{
           task_id: string
@@ -1523,9 +1682,10 @@ export class TasksService {
           task_category: StatusCategory
           blocker_title: string
           blocker_category: StatusCategory
+          wait_minutes: number | null
         }>
       >(
-        `SELECT d.task_id, d.blocked_by_task_id,
+        `SELECT d.task_id, d.blocked_by_task_id, d.wait_minutes,
                 t.title AS task_title, ts.category AS task_category,
                 b.title AS blocker_title, bs.category AS blocker_category
            FROM task_dependencies d
@@ -1551,6 +1711,7 @@ export class TasksService {
         id: edge.blocked_by_task_id,
         title: edge.blocker_title,
         statusCategory: edge.blocker_category,
+        waitMinutes: edge.wait_minutes,
       })
       push(relations.blocks, edge.blocked_by_task_id, {
         id: edge.task_id,
@@ -1563,13 +1724,19 @@ export class TasksService {
   }
 
   /** Der Stand der Abläufe unter diesen Elternaufgaben, in zwei Abfragen. */
-  private async stepFlowsOf(parentIds: string[]): Promise<Map<string, StepFlowDto>> {
+  private async stepFlowsOf(parentIds: string[], now: Date): Promise<Map<string, StepFlowDto>> {
     const flows = new Map<string, StepFlowDto>()
     if (parentIds.length === 0) return flows
     const rows = await this.dataSource.query<
-      Array<{ id: string; parent_task_id: string; title: string; category: StatusCategory }>
+      Array<{
+        id: string
+        parent_task_id: string
+        title: string
+        category: StatusCategory
+        ready_at: Date | null
+      }>
     >(
-      `SELECT c.id, c.parent_task_id, c.title, cs.category
+      `SELECT c.id, c.parent_task_id, c.title, c.ready_at, cs.category
          FROM tasks c JOIN statuses cs ON cs.id = c.status_id
         WHERE c.parent_task_id = ANY($1::uuid[]) AND c.deleted_at IS NULL
         ORDER BY c.sort_order, c.id`,
@@ -1582,6 +1749,7 @@ export class TasksService {
         id: row.id,
         title: row.title,
         statusCategory: row.category,
+        readyAt: isoOrNull(row.ready_at),
         blockedBy: (blockers.get(row.id) ?? []).map((blocker) => ({
           id: blocker.taskId,
           title: blocker.title,
@@ -1590,7 +1758,7 @@ export class TasksService {
       })
     }
     for (const [parentId, steps] of stepsByParent) {
-      const flow = stepFlowOf(steps)
+      const flow = stepFlowOf(steps, now)
       if (flow) flows.set(parentId, flow)
     }
     return flows
@@ -1731,7 +1899,8 @@ export class TasksService {
         `((t.parent_task_id IS NULL AND NOT (${hasStepEdgeSql('t')} AND ${hasOpenStepSql('t')}))
           OR (par.deleted_at IS NULL AND pars.category NOT IN ('DONE', 'CANCELLED')
               AND s.category NOT IN ('DONE', 'CANCELLED')
-              AND ${hasStepEdgeSql('par')} AND NOT ${hasOpenBlockerSql('t')}))`,
+              AND ${hasStepEdgeSql('par')} AND NOT ${hasOpenBlockerSql('t')}
+              AND NOT ${isWaitingSql('t')}))`,
       )
     } else if (filter.topLevelOnly) clauses.push(`t.parent_task_id IS NULL`)
     const placeId = filter.placeId

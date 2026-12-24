@@ -25,6 +25,7 @@ import CapacityEditor from '@/components/CapacityEditor.vue'
 import FormField from '@/components/FormField.vue'
 import DictationSamplesSettings from '@/components/dictation/DictationSamplesSettings.vue'
 import BriefingSettings from '@/components/notifications/BriefingSettings.vue'
+import StepReadySettings from '@/components/notifications/StepReadySettings.vue'
 import PlacesEditor from '@/components/procurement/PlacesEditor.vue'
 import TemplateSettings from '@/components/template/TemplateSettings.vue'
 import Alert from '@/components/ui/Alert.vue'
@@ -427,8 +428,9 @@ async function submitStatuses(): Promise<void> {
           — es wird nichts per E-Mail oder Push versendet.
         </p>
       </div>
-      <Card class="p-3">
+      <Card class="space-y-4 p-3">
         <BriefingSettings />
+        <StepReadySettings />
       </Card>
     </section>
 

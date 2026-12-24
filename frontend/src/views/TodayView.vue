@@ -1,18 +1,22 @@
 <script setup lang="ts">
 import { localDateOf, type EventDto, type TaskDto } from '@planner/shared'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ChevronRight, Inbox, ListChecks, X } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
+import { ApiError } from '@/api/client'
 import {
+  fetchTask,
   useCompletenessSummary,
   usePendingCount,
   useSetEventStatus,
   useTasks,
+  useTasksById,
   useToday,
 } from '@/api/queries'
 import AgendaEvents from '@/components/calendar/AgendaEvents.vue'
 import EventDialog from '@/components/event/EventDialog.vue'
 import NewEntryButton from '@/components/layout/NewEntryButton.vue'
+import RunningWaits from '@/components/task/RunningWaits.vue'
 import TaskDialog from '@/components/task/TaskDialog.vue'
 import TaskRow from '@/components/task/TaskRow.vue'
 import LoadBar from '@/components/calendar/LoadBar.vue'
@@ -21,8 +25,10 @@ import Button from '@/components/ui/Button.vue'
 import Card from '@/components/ui/Card.vue'
 import { useCompletionNotices } from '@/composables/useCompletionNotices'
 import { formatFullDate, formatTime } from '@/composables/useFormat'
+import { showNotice } from '@/composables/useNotices'
+import { useNow } from '@/composables/useNow'
 import { countLabel, hideHint, hintHidden } from '@/lib/completeness'
-import { agendaTasks } from '@/lib/current-view'
+import { agendaTasks, readySteps, runningWaits } from '@/lib/current-view'
 
 /**
  * Aktuell (bis 12.2026 «Heute»).
@@ -33,6 +39,10 @@ import { agendaTasks } from '@/lib/current-view'
  * die Gegenleistung dafür, dass „Durchgeführt" von Hand gesetzt wird statt
  * automatisch. Beide Tage kommen aus einer Antwort (`/calendar/today`), die
  * Live-Aktualisierung trifft deshalb beide zugleich.
+ *
+ * Laufende Wartezeiten zwischen Schritten stehen als ruhige Zeile in «Heute».
+ * Ist die Zeit um, wird daraus der Schritt selbst, allein nach der Uhr des
+ * Geräts. Eine Wartezeit, die erst nach morgen endet, steht hier nicht.
  */
 const today = useToday()
 const setEventStatus = useSetEventStatus()
@@ -61,18 +71,55 @@ function dismissHint(): void {
   hintDismissed.value = true
 }
 
+const now = useNow()
+/*
+ * Ein neuer Tag: «Heute», «Morgen» und «überfällig» rechnet der Server. Um
+ * Mitternacht kann seine Uhr noch beim alten Tag sein, und nach dem Aufwachen
+ * fehlt vielleicht das Netz; deshalb jede Minute, bis sein Tag stimmt.
+ */
+watch(now, () => {
+  const shown = today.data.value?.date
+  if (shown && shown !== localDateOf(now.value)) void today.refetch({ cancelRefetch: false })
+})
+watch(
+  () => today.data.value?.date,
+  (_, before) => {
+    if (before) void tasks.refetch()
+  },
+)
+const waits = computed(() => runningWaits(today.data.value?.stepWaits ?? [], now.value))
+
 // Die Chips tragen nur wenige Felder; für die Aufgabenzeilen wird die volle
 // Form gebraucht. Die Zuordnung (heute, überfällig, morgen) liegt in `lib/`.
 const tasks = useTasks(() => ({ limit: 200, includeCompleted: false }))
+const ready = computed(() =>
+  readySteps(today.data.value?.stepWaits ?? [], now.value, localDateOf(now.value)),
+)
+// Über 200 Aufgaben ist ein bereiter Schritt vielleicht nicht dabei. Seine
+// Wartezeile ist dann schon weg, also einzeln nachladen.
+const missingReady = useTasksById(() => {
+  const loaded = tasks.data.value?.items
+  if (!loaded) return []
+  const known = new Set(loaded.map((task) => task.id))
+  return ready.value.map((chip) => chip.taskId).filter((id) => !known.has(id))
+})
 const lists = computed(() =>
   agendaTasks(
     {
       dueToday: today.data.value?.dueTasks ?? [],
       overdue: today.data.value?.overdueTasks ?? [],
+      ready: ready.value,
       dueTomorrow: today.data.value?.tomorrow.dueTasks ?? [],
+      running: waits.value.flatMap((wait) => wait.tasks),
     },
-    tasks.data.value?.items ?? [],
+    [...(tasks.data.value?.items ?? []), ...missingReady.value.items],
   ),
+)
+/** Es kommt noch etwas: «Heute ist nichts fällig.» wäre verfrüht. */
+const loadingToday = computed(
+  () =>
+    (tasks.isPending.value && Boolean(today.data.value?.dueTasks.length || ready.value.length)) ||
+    missingReady.value.isPending,
 )
 
 /** «Mittwoch, 09. Dezember 2026» — mittags, damit keine Zone den Tag verschiebt. */
@@ -96,6 +143,17 @@ const eventDialogOpen = ref(false)
 function openTask(task: TaskDto): void {
   editingTask.value = task
   taskDialogOpen.value = true
+}
+/** Aus einer Wartezeile; über 200 Aufgaben ist sie vielleicht nicht geladen. */
+async function openTaskById(id: string): Promise<void> {
+  try {
+    openTask(tasks.data.value?.items.find((task) => task.id === id) ?? (await fetchTask(id)))
+  } catch (caught) {
+    showNotice(
+      'Aufgabe',
+      caught instanceof ApiError ? caught.message : 'Die Aufgabe konnte nicht geöffnet werden.',
+    )
+  }
 }
 function openEvent(event: EventDto): void {
   editingEvent.value = event
@@ -225,22 +283,28 @@ async function markEvent(event: EventDto, status: 'COMPLETED' | 'NOT_COMPLETED')
           </Card>
         </section>
 
-        <section>
-          <h3 class="mb-2 text-sm font-medium">Heute fällig</h3>
+        <!-- Läuft von selbst (Waschmaschine, Trocknen): ruhig, nichts zu tun. -->
+        <section v-if="waits.length" class="mb-6" aria-label="Laufende Wartezeiten">
+          <RunningWaits :waits="waits" :now="now" @open="openTaskById" />
+        </section>
+
+        <section v-if="lists.dueToday.length || lists.ready.length || !waits.length">
+          <h3 class="mb-2 text-sm font-medium">
+            {{ lists.ready.length ? 'Heute fällig und bereit' : 'Heute fällig' }}
+          </h3>
           <Card>
             <p
-              v-if="tasks.isPending.value && today.data.value.dueTasks.length"
+              v-if="!lists.dueToday.length && !lists.ready.length"
               class="px-4 py-6 text-center text-sm text-muted-foreground"
             >
-              Wird geladen …
+              {{ loadingToday ? 'Wird geladen …' : 'Heute ist nichts fällig.' }}
             </p>
-            <p
-              v-else-if="!lists.dueToday.length"
-              class="px-4 py-6 text-center text-sm text-muted-foreground"
-            >
-              Heute ist nichts fällig.
-            </p>
-            <TaskRow v-for="task in lists.dueToday" :key="task.id" :task="task" @edit="openTask" />
+            <TaskRow
+              v-for="task in [...lists.dueToday, ...lists.ready]"
+              :key="task.id"
+              :task="task"
+              @edit="openTask"
+            />
           </Card>
         </section>
       </section>

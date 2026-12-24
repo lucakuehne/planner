@@ -18,6 +18,8 @@ export interface BriefingSource {
   date: string
   events: ReadonlyArray<{ id: string; title: string; startsAt: string; isAllDay: boolean }>
   dueTasks: ReadonlyArray<{ taskId: string; title: string; parentTitle?: string | null }>
+  /** Bereit nach einer Wartezeit; ohne die, die schon fällig oder überfällig sind. */
+  readyTasks?: ReadonlyArray<{ taskId: string; title: string; parentTitle?: string | null }>
   overdueTasks: ReadonlyArray<{
     taskId: string
     title: string
@@ -93,6 +95,8 @@ export function composeBriefing(
   if (source.dueTasks.length > 0) {
     teile.push(`${count(source.dueTasks.length, 'Aufgabe', 'Aufgaben')} fällig`)
   }
+  const ready = source.readyTasks ?? []
+  if (ready.length > 0) teile.push(`${count(ready.length, 'Aufgabe', 'Aufgaben')} bereit`)
   if (source.overdueTasks.length > 0) {
     teile.push(`${source.overdueTasks.length} überfällig`)
   }
@@ -123,6 +127,10 @@ export function composeBriefing(
         .slice(0, BRIEFING_LIST_LIMIT)
         .map((t) => ({ id: t.taskId, title: t.title, parentTitle: t.parentTitle ?? null })),
       dueCount: source.dueTasks.length,
+      readyTasks: ready
+        .slice(0, BRIEFING_LIST_LIMIT)
+        .map((t) => ({ id: t.taskId, title: t.title, parentTitle: t.parentTitle ?? null })),
+      readyCount: ready.length,
       overdueTasks: source.overdueTasks.slice(0, BRIEFING_LIST_LIMIT).map((t) => ({
         id: t.taskId,
         title: t.title,

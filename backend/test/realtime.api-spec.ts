@@ -168,6 +168,16 @@ describe('Zustellen', () => {
 
   // Die Sitzung reist mit der Änderung: ein Termin-Vorschlag soll später
   // genau in diesem Tab aufgehen.
+  it('meldet auch das Zurückholen aus dem Papierkorb', async () => {
+    const task = (await luca.client.post('/tasks', { title: 'Wäsche' })).body
+    await luca.client.delete(`/tasks/${task.id}`)
+    const s = await oeffnen(luca)
+    await s.waitFor((e) => e.event === 'hello')
+
+    await luca.client.post(`/trash/tasks/${task.id}/restore`)
+    await s.waitFor(aenderung(task.id))
+  })
+
   it('merkt sich an der Änderung, aus welchem Tab sie kam', async () => {
     const s = await oeffnen(luca)
     const hello = await s.waitFor((e) => e.event === 'hello')

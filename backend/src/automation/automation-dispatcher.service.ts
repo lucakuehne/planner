@@ -31,6 +31,7 @@ import {
 import { DataSource, type EntityManager } from 'typeorm'
 import {
   ChangeFeedService,
+  type ReadyJob,
   type RealtimeNotice,
   type WriteContext,
 } from '../activity/change-feed.service'
@@ -43,6 +44,7 @@ import {
   type CreatedNotification,
 } from '../notifications/notifications.service'
 import { RealtimeService } from '../realtime/realtime.service'
+import { lockTaskGraph } from '../tasks/task-lock'
 import { TasksService } from '../tasks/tasks.service'
 import { AutomationAction } from './automation-action.entity'
 import { AutomationRule } from './automation-rule.entity'
@@ -117,6 +119,8 @@ interface ActionRun {
   outboxIds: string[]
   /** Live-Ereignisse der Aktionen — nach dem Commit an die Browser. */
   realtime: RealtimeNotice[]
+  /** Wartezeiten, die durch die Aktionen beginnen — nach dem Commit ein Auftrag. */
+  readyJobs: ReadyJob[]
   /** Termin-Vorschläge dieses Laufs — nach dem Commit zustellen. */
   offers: Array<{ id: string; userId: string }>
   /** Ob der Lauf einen Hinweis erzeugt hat — nach dem Commit melden. */
@@ -488,12 +492,15 @@ export class AutomationDispatcher {
     // TX D — die Arbeit. Alles oder nichts.
     const outboxIds: string[] = []
     const realtime: RealtimeNotice[] = []
+    const readyJobs: ReadyJob[] = []
     const offers: Array<{ id: string; userId: string }> = []
     const notified = { value: false }
     const notices: CreatedNotification[] = []
     try {
       await this.dataSource.transaction(async (manager) => {
         let state = await this.lockCascade(manager, row, base)
+        // Vor der ersten Aktion: Mehrere Aktionen schreiben mehrere Aufgaben.
+        await lockTaskGraph(manager, row.workspaceId)
         const run: ActionRun = {
           manager,
           row,
@@ -506,6 +513,7 @@ export class AutomationDispatcher {
           now,
           outboxIds,
           realtime,
+          readyJobs,
           offers,
           notified,
           notices,
@@ -534,7 +542,7 @@ export class AutomationDispatcher {
     }
 
     // Die Kind-Zeilen anstossen — erst jetzt, nach dem Commit.
-    this.changeFeed.afterCommit({ outboxIds, realtime })
+    this.changeFeed.afterCommit({ outboxIds, realtime, readyJobs })
     // Die Hinweise stehen jetzt im Zentrum; die offenen Tabs erfahren davon.
     await this.notifications.announce(notices)
     // Ein Hinweis: nichts wird gesendet, kein Mail, kein Push. Die offenen
@@ -644,6 +652,7 @@ export class AutomationDispatcher {
       automationRunId: run.runId,
       outboxIds: run.outboxIds,
       realtime: run.realtime,
+      readyJobs: run.readyJobs,
     }
 
     await this.guard(async () => {
@@ -823,7 +832,8 @@ export class AutomationDispatcher {
       throw new ActionFailure(resolved.problems.map((problem) => problem.message).join(' '))
     }
     const fields = Object.keys(resolved.fields)
-    const before = (await readFieldValues(run.manager, target, fields)) ?? {}
+    // `completedAt` dazu: Ein Statuswechsel löscht es, das Rückgängig braucht es.
+    const before = (await readFieldValues(run.manager, target, [...fields, 'completedAt'])) ?? {}
 
     if (target.entityType === 'TASK') {
       const parsed = updateTaskSchema.safeParse(resolved.fields)
@@ -845,6 +855,7 @@ export class AutomationDispatcher {
         field,
         before: before[field],
         after: after[field],
+        completedBefore: field === 'statusId' ? before.completedAt : null,
       })
     }
   }
@@ -925,6 +936,7 @@ export class AutomationDispatcher {
       field?: string
       before?: unknown
       after?: unknown
+      completedBefore?: unknown
       undoState?: 'UNDOABLE' | 'NOT_UNDOABLE'
     },
   ): Promise<void> {
@@ -933,8 +945,8 @@ export class AutomationDispatcher {
     await run.manager.query(
       `INSERT INTO automation_run_changes (
          workspace_id, run_id, action_position, position, op, entity_type, entity_id, field,
-         before, after, undo_state)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11)`,
+         before, after, undo_state, completed_before)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12)`,
       [
         run.row.workspaceId,
         run.runId,
@@ -947,6 +959,7 @@ export class AutomationDispatcher {
         change.before === undefined ? null : JSON.stringify(change.before),
         change.after === undefined ? null : JSON.stringify(change.after),
         change.undoState ?? 'UNDOABLE',
+        change.completedBefore ?? null,
       ],
     )
   }

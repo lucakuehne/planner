@@ -88,6 +88,13 @@ export class AutomationRunChange {
   @Column({ type: 'jsonb', nullable: true })
   after: unknown
 
+  /**
+   * Nur beim Statuswechsel einer erledigten Aufgabe: wann sie erledigt war.
+   * Wartezeiten zählen ab da, auch nach dem Rückgängigmachen.
+   */
+  @Column({ type: 'timestamptz', nullable: true })
+  completedBefore: Date | null
+
   @Column({ type: 'text', enum: UNDO_STATES, default: 'UNDOABLE' })
   undoState: UndoState
 

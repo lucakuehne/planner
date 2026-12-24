@@ -13,9 +13,11 @@ import Card from '@/components/ui/Card.vue'
 import { overlayPendingTicks, useItemTicks } from '@/composables/useItemTicks'
 import { useModalFocus } from '@/composables/useModalFocus'
 import { showNotice } from '@/composables/useNotices'
+import { useTimedQuestion } from '@/composables/useTimedQuestion'
 import { basketOf, dropBasket, hasBasket } from '@/composables/shopBaskets'
 import { openShipment } from '@/composables/useProcurementDialogs'
 import { formatPlainDateRelative } from '@/components/procurement/procurementFormat'
+import { overrideQuestion, type OverrideQuestion } from '@/lib/steps'
 
 /**
  * Der Ladenmodus: «Ich bin hier».
@@ -156,6 +158,16 @@ function packageLine(shipment: ShipmentDto): string {
 // ── Einkauf abschliessen ─────────────────────────────────────────────────────
 
 const asking = ref(false)
+/** Dieselbe Rückfrage wie in der Liste: Der Gang wartet noch, auf Offenes oder auf die Zeit. */
+const blocked = useTimedQuestion<OverrideQuestion & { taskId: string }>()
+// Ein anderer Ort: Die Frage galt dem Gang des vorigen.
+watch(
+  () => props.shopId,
+  () => {
+    asking.value = false
+    blocked.value = null
+  },
+)
 const finishing = ref(false)
 
 /*
@@ -205,12 +217,16 @@ function finish(): void {
   void complete(task.id)
 }
 
-async function complete(taskId: string): Promise<void> {
+async function complete(taskId: string, override = false): Promise<void> {
   asking.value = false
+  blocked.value = null
   finishing.value = true
   const remaining = openItems.value.length
   try {
-    await completeTask.mutateAsync({ id: taskId })
+    await completeTask.mutateAsync({
+      id: taskId,
+      ...(override ? { overrideDependencyLock: true } : {}),
+    })
     dropBasket(props.shopId)
     showNotice(
       'Besorgen',
@@ -224,6 +240,11 @@ async function complete(taskId: string): Promise<void> {
     )
     void router.push({ name: 'besorgen' })
   } catch (cause) {
+    const question = overrideQuestion(cause, new Date(), 'Trotzdem abschliessen')
+    if (question) {
+      blocked.value = { taskId, ...question }
+      return
+    }
     showNotice('Besorgen', cause instanceof Error ? cause.message : 'Das hat nicht geklappt.')
     // Nach «Ja» war der Knopf während des Ladens deaktiviert und der Fokus
     // fiel auf `body`: zurück auf «Einkauf abschliessen».
@@ -424,7 +445,7 @@ async function complete(taskId: string): Promise<void> {
     >
       <div class="space-y-2">
         <div
-          v-if="asking"
+          v-if="asking || blocked"
           ref="question"
           class="rounded-lg border bg-card p-3 text-sm"
           role="alertdialog"
@@ -432,7 +453,8 @@ async function complete(taskId: string): Promise<void> {
           aria-label="Einkauf abschliessen"
           :aria-describedby="questionTextId"
         >
-          <p :id="questionTextId">
+          <p v-if="blocked" :id="questionTextId">{{ blocked.message }}</p>
+          <p v-else :id="questionTextId">
             {{
               uncheckedPackages === 1
                 ? '1 Paket nicht abgehakt'
@@ -440,7 +462,13 @@ async function complete(taskId: string): Promise<void> {
             }}
             – trotzdem als {{ uncheckedVerb }} markieren?
           </p>
-          <div class="mt-2 flex justify-end gap-2">
+          <div v-if="blocked" class="mt-2 flex flex-wrap justify-end gap-2">
+            <Button variant="ghost" size="sm" @click="blocked = null">Abbrechen</Button>
+            <Button size="sm" variant="outline" @click="complete(blocked.taskId, true)">
+              {{ blocked.confirm }}
+            </Button>
+          </div>
+          <div v-else class="mt-2 flex justify-end gap-2">
             <Button variant="ghost" size="sm" @click="asking = false">Nein</Button>
             <Button size="sm" @click="finish">Ja</Button>
           </div>

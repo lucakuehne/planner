@@ -5,15 +5,21 @@ import {
   isStepReady,
   openBlockersOf,
   openEffort,
-  stepFlowOf,
+  stepFlowAt,
+  stepFlowOf as stepFlowOfAt,
   type StepInput,
 } from './steps.js'
+
+const NOW = new Date('2026-12-24T10:00:00.000Z')
+const stepFlowOf = (steps: readonly StepInput[], now = NOW) => stepFlowOfAt(steps, now)
+const minutes = (count: number) => new Date(NOW.getTime() + count * 60_000).toISOString()
 
 function step(
   id: string,
   options: {
     status?: StatusCategory
     minutes?: number | null
+    readyAt?: string
     after?: Array<Pick<StepInput, 'id' | 'title' | 'statusCategory'>>
   } = {},
 ): StepInput {
@@ -22,6 +28,7 @@ function step(
     title: id.toUpperCase(),
     statusCategory: options.status ?? 'OPEN',
     estimatedDurationMinutes: options.minutes ?? null,
+    readyAt: options.readyAt ?? null,
     blockedBy: (options.after ?? []).map(({ id, title, statusCategory }) => ({
       id,
       title,
@@ -45,6 +52,7 @@ describe('stepFlowOf', () => {
     expect(stepFlowOf([a, b, c])).toEqual({
       readyCount: 1,
       next: { id: 'b', title: 'B', position: 2 },
+      waiting: [],
     })
   })
 
@@ -53,6 +61,7 @@ describe('stepFlowOf', () => {
     expect(stepFlowOf([a, step('b', { after: [a] }), step('c')])).toEqual({
       readyCount: 2,
       next: { id: 'a', title: 'A', position: 1 },
+      waiting: [],
     })
   })
 
@@ -64,7 +73,7 @@ describe('stepFlowOf', () => {
   it('ein Blocker ausserhalb der Geschwister zählt mit', () => {
     const a = step('a', { status: 'DONE' })
     const b = step('b', { after: [a, step('fremd', { status: 'ACTIVE' })] })
-    expect(stepFlowOf([a, b])).toEqual({ readyCount: 0, next: null })
+    expect(stepFlowOf([a, b])).toEqual({ readyCount: 0, next: null, waiting: [] })
   })
 
   it('sind alle erledigt, ist nichts bereit', () => {
@@ -72,7 +81,61 @@ describe('stepFlowOf', () => {
     expect(stepFlowOf([a, step('b', { status: 'DONE', after: [a] })])).toEqual({
       readyCount: 0,
       next: null,
+      waiting: [],
     })
+  })
+
+  it('trennt bereite von wartenden: nach Zeit, dann nach Position', () => {
+    const a = step('a', { status: 'DONE' })
+    const steps = [
+      a,
+      step('b', { after: [a], readyAt: minutes(50) }),
+      step('c', { after: [a], readyAt: minutes(20) }),
+      step('d', { after: [a], readyAt: minutes(20) }),
+      step('e', { after: [a], readyAt: minutes(0) }),
+      // Blockiert schlägt wartend; erledigt wartet nicht.
+      step('f', { after: [a, step('fremd')], readyAt: minutes(20) }),
+      step('g', { after: [a], status: 'DONE', readyAt: minutes(20) }),
+    ]
+    expect(stepFlowOf(steps)).toEqual({
+      readyCount: 1,
+      next: { id: 'e', title: 'E', position: 5 },
+      waiting: [
+        { id: 'c', title: 'C', position: 3, readyAt: minutes(20) },
+        { id: 'd', title: 'D', position: 4, readyAt: minutes(20) },
+        { id: 'b', title: 'B', position: 2, readyAt: minutes(50) },
+      ],
+    })
+  })
+})
+
+describe('stepFlowAt', () => {
+  const at = (count: number, seconds = 0) => new Date(Date.parse(minutes(count)) + seconds * 1000)
+  const a = step('a', { status: 'DONE' })
+  const steps = [
+    a,
+    step('b', { after: [a], readyAt: minutes(50) }),
+    step('c', { after: [a] }),
+    step('d', { after: [a], readyAt: minutes(20) }),
+  ]
+  const flow = stepFlowOf(steps)!
+
+  it('ändert vorher nichts und springt auf die volle Minute um', () => {
+    expect(stepFlowAt(flow, at(20, -1))).toBe(flow)
+    expect(stepFlowAt(flow, at(20))).toMatchObject({ readyCount: 2, next: { id: 'c' } })
+    expect(stepFlowAt(flow, at(20)).waiting.map((entry) => entry.id)).toEqual(['b'])
+    // Die kleinste Position gewinnt, auch gegen den bisher nächsten.
+    expect(stepFlowAt(flow, at(60))).toEqual({
+      readyCount: 3,
+      next: { id: 'b', title: 'B', position: 2 },
+      waiting: [],
+    })
+  })
+
+  it('ergibt dasselbe wie frisch gerechnet', () => {
+    for (const count of [0, 19, 20, 21, 50, 51]) {
+      expect(stepFlowAt(flow, at(count))).toEqual(stepFlowOf(steps, at(count)))
+    }
   })
 })
 
@@ -82,12 +145,18 @@ describe('openBlockersOf und isStepReady', () => {
       after: [step('a', { status: 'DONE' }), step('b'), step('c', { status: 'CANCELLED' })],
     })
     expect(openBlockersOf(waiting).map((blocker) => blocker.id)).toEqual(['b'])
-    expect(isStepReady(waiting)).toBe(false)
+    expect(isStepReady(waiting, NOW)).toBe(false)
   })
 
   it('ein erledigter Schritt ist nicht bereit', () => {
-    expect(isStepReady(step('a', { status: 'DONE' }))).toBe(false)
-    expect(isStepReady(step('a', { status: 'ACTIVE' }))).toBe(true)
+    expect(isStepReady(step('a', { status: 'DONE' }), NOW)).toBe(false)
+    expect(isStepReady(step('a', { status: 'ACTIVE' }), NOW)).toBe(true)
+  })
+
+  it('ein wartender auch nicht, bis die Zeit um ist', () => {
+    const waiting = step('a', { readyAt: minutes(5) })
+    expect(isStepReady(waiting, NOW)).toBe(false)
+    expect(isStepReady(waiting, new Date(minutes(5)))).toBe(true)
   })
 })
 

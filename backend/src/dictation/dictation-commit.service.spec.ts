@@ -212,6 +212,7 @@ class FakeDb {
   committedElsewhere: ShopRow[] = []
 
   query = async (sql: string, params: unknown[] = []): Promise<unknown> => {
+    if (sql.includes('pg_advisory_xact_lock')) return []
     if (sql.includes('INSERT INTO dictation_entries')) {
       const [entryId, , workspaceId, , kind] = params as string[]
       if (this.entries.has(entryId!)) return []

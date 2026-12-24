@@ -10,6 +10,8 @@ import { DataSource, IsNull, type EntityManager } from 'typeorm'
 import type { AuthContext } from '../auth/auth-context'
 import { AccessScopeService } from '../common/access-scope.service'
 import { SORT_ORDER_START, toSortNumber } from '../common/sort-order'
+import { lockTaskGraph } from '../tasks/task-lock'
+import { recomputeReadiness } from '../tasks/task-readiness'
 import { StatusSet } from './status-set.entity'
 import { Status } from './status.entity'
 
@@ -47,6 +49,7 @@ export class StatusSetsService {
     assertValid(request)
 
     await this.dataSource.transaction(async (manager) => {
+      await lockTaskGraph(manager, scope.workspaceId)
       const existing = await workspaceStatusSet(manager, scope.workspaceId, true)
       const existingIds = new Set(existing.statuses.map((status) => status.id))
 
@@ -125,6 +128,18 @@ export class StatusSetsService {
             AND t.workspace_id = $1
             AND (s.category = 'DONE') <> (t.completed_at IS NOT NULL)`,
         [scope.workspaceId],
+      )
+
+      // Mit den Kategorien verschiebt sich, wer worauf wartet. Ohne Auftrag:
+      // Die minütliche Kontrolle meldet den seltenen Fall auch so.
+      const waiting = await manager.query<Array<{ id: string }>>(
+        `SELECT DISTINCT task_id AS id FROM task_dependencies
+          WHERE workspace_id = $1 AND wait_minutes IS NOT NULL`,
+        [scope.workspaceId],
+      )
+      await recomputeReadiness(
+        { manager, readyJobs: [] },
+        waiting.map((row) => row.id),
       )
     })
 

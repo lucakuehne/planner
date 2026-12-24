@@ -3,21 +3,32 @@ import { isOpen, NEUTRAL_COLOR, type TaskDto, type TaskFilter } from '@planner/s
 import { computed, ref } from 'vue'
 import { ApiError } from '@/api/client'
 import { useAddDependency, useRemoveDependency, useTasks } from '@/api/queries'
+import WaitPicker from '@/components/task/WaitPicker.vue'
 import Input from '@/components/ui/Input.vue'
+import { useNow } from '@/composables/useNow'
 import { TAGS_ENABLED } from '@/lib/features'
+import { isTaskWaiting, readyText } from '@/lib/steps'
 
 /**
  * Abhängigkeiten: „diese Aufgabe ist blockiert von …".
  *
  * Keine Datums-Propagation und keine automatische Aktivierung — eine
- * Abhängigkeit erzeugt ein Kennzeichen und die Statussperre, mehr nicht. Das
- * war eine bewusste Entscheidung: alles Weitere verschiebt Termine hinter dem
- * Rücken des Benutzers.
+ * Abhängigkeit erzeugt ein Kennzeichen und die Statussperre, auf Wunsch samt
+ * Wartezeit nach dem Vorgänger, mehr nicht. Das war eine bewusste Entscheidung:
+ * alles Weitere verschiebt Termine hinter dem Rücken des Benutzers.
  */
 const props = defineProps<{ task: TaskDto }>()
 
 const addDependency = useAddDependency()
 const removeDependency = useRemoveDependency()
+
+const now = useNow()
+/** Was die Wartezeiten zusammen ergeben, solange die Uhr noch läuft. */
+const ready = computed(() =>
+  isTaskWaiting(props.task, now.value)
+    ? `Bereit ${readyText(props.task.readyAt, now.value)}.`
+    : null,
+)
 
 const search = ref('')
 const error = ref('')
@@ -67,27 +78,28 @@ async function remove(blockedByTaskId: string): Promise<void> {
 <template>
   <div class="space-y-2">
     <ul v-if="task.blockedBy.length" class="space-y-1">
-      <li
-        v-for="blocker in task.blockedBy"
-        :key="blocker.id"
-        class="flex items-center gap-2 text-sm"
-      >
-        <span
-          class="size-2 shrink-0 rounded-full"
-          :class="isOpen(blocker.statusCategory) ? 'bg-warning' : 'bg-success'"
-          aria-hidden="true"
-        />
-        <span class="min-w-0 flex-1 truncate">{{ blocker.title }}</span>
-        <button
-          type="button"
-          class="flex shrink-0 items-center justify-center text-xs text-muted-foreground hover:text-destructive pointer-coarse:w-11"
-          :aria-label="`Abhängigkeit von ${blocker.title} entfernen`"
-          @click="remove(blocker.id)"
-        >
-          ×
-        </button>
+      <li v-for="blocker in task.blockedBy" :key="blocker.id" class="text-sm">
+        <div class="flex items-center gap-2">
+          <span
+            class="size-2 shrink-0 rounded-full"
+            :class="isOpen(blocker.statusCategory) ? 'bg-warning' : 'bg-success'"
+            aria-hidden="true"
+          />
+          <span class="min-w-0 flex-1 truncate">{{ blocker.title }}</span>
+          <button
+            type="button"
+            class="flex shrink-0 items-center justify-center text-xs text-muted-foreground hover:text-destructive pointer-coarse:w-11"
+            :aria-label="`Abhängigkeit von ${blocker.title} entfernen`"
+            @click="remove(blocker.id)"
+          >
+            ×
+          </button>
+        </div>
+        <WaitPicker class="pl-4" :task-id="task.id" :blocker="blocker" />
       </li>
     </ul>
+
+    <p v-if="ready" class="text-sm text-muted-foreground" data-testid="task-ready">{{ ready }}</p>
 
     <Input v-model="search" placeholder="Blockiert von … (Aufgabe suchen)" class="h-8 text-sm" />
 

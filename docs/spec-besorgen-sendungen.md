@@ -124,10 +124,11 @@ Diese Punkte gelten für alle Pakete.
   **Entscheid:** Ein Nachziehen der Deadline durch das System ist **keine** Berührung.
   «Unberührt» heisst überall wie in `removeUntouchedSuccessor`: `updated_at − created_at ≤ 1 s`,
   keine Zeitblöcke (Ausnahme siehe 3.4, `planSlot`), keine Kommentare, keine offenen Schritte.
-- **Sperr-Reihenfolge (gegen Verklemmungen), überall gleich:** Elternaufgabe → Aufgabe → Termin →
-  Sendung(en) nach Id → Artikel nach Id, jeweils `SELECT … FOR UPDATE`. (Die Elternaufgabe seit den
+- **Sperr-Reihenfolge (gegen Verklemmungen), überall gleich:** Graph-Sperre des Mandanten →
+  Elternaufgabe → Aufgabe → Termin → Sendung(en) nach Id → Artikel nach Id, jeweils `SELECT … FOR UPDATE`. (Die Elternaufgabe seit den
   Schritten vom 24.12.2026: Ist der Gang ein Schritt, schliesst oder öffnet seine Sendung sie
-  vielleicht mit, `docs/entwurf-mehrteilige-aufgaben.md`, 17.) `TasksService.complete` sperrt heute schon
+  vielleicht mit, `docs/entwurf-mehrteilige-aufgaben.md`, 17. Die Graph-Sperre seit der Wartezeit: Wer
+  mehr als eine Aufgabe schreibt, nimmt sie zuerst, ebenda, 18.) `TasksService.complete` sperrt heute schon
   zuerst die Aufgabe; ein Pfad, der bei der Sendung beginnt (von Hand erledigt, PATCH, DELETE),
   liest `task_id`/`event_id` zuerst **ohne** Sperre, sperrt dann Aufgabe und Termin, danach die
   Sendung, und prüft, dass `task_id`/`event_id` noch dieselben sind (sonst einmal von vorn).

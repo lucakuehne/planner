@@ -37,6 +37,7 @@ import { EventsService } from '../events/events.service'
 import { ItemsService } from '../procurement/items.service'
 import { ShipmentsService } from '../procurement/shipments.service'
 import { ShopsService } from '../procurement/shops.service'
+import { lockTaskGraph } from '../tasks/task-lock'
 import { TasksService } from '../tasks/tasks.service'
 import {
   CHANGE_MESSAGES,
@@ -120,6 +121,10 @@ export function commitErrorOf(error: unknown): DictationCommitError {
     // Änderungen: eine eigene, handlungsleitende Meldung (`docs/spec-diktat-aendern.md`, 14).
     if (code === 'OPEN_SUBTASKS') {
       return { code, message: CHANGE_MESSAGES.OPEN_SUBTASKS, path: 'op' }
+    }
+    // «Trotzdem» gibt es nur in der Aufgabe, wo die Wartezeit auch steht.
+    if (code === 'WAITING_UNTIL') {
+      return { code, message: `${messageOf(body)} Bitte in der Aufgabe abschliessen.`, path: 'op' }
     }
     if (code) return { code, message: messageOf(body) || error.message, path: null }
   }
@@ -298,6 +303,8 @@ export class DictationCommitService {
       try {
         return await this.changeFeed.inTransaction(async (wc) => {
           const db = wc.manager
+          // Vor allem anderen (`task-lock.ts`): Was folgt, trifft oft mehrere Aufgaben.
+          await lockTaskGraph(db, scope.workspaceId)
           const inserted = await db.query<Array<{ entry_id: string }>>(
             `INSERT INTO dictation_entries (entry_id, dictation_id, workspace_id, user_id, kind, op)
              VALUES ($1, $2, $3, $4, $5, $6)
@@ -358,8 +365,10 @@ export class DictationCommitService {
     prepared: DictationCreateRequest,
   ): Promise<DictationCommitResultDto> {
     const db = wc.manager
+    // Vor allem anderen (`task-lock.ts`): Eine Aufgabe kommt oft mit Schritten.
+    await lockTaskGraph(db, scope.workspaceId)
     /*
-     * Zuerst die Zeile: läuft dieselbe `entryId` gleichzeitig ein zweites Mal,
+     * Dann die Zeile: läuft dieselbe `entryId` gleichzeitig ein zweites Mal,
      * wartet dieses INSERT am Schlüssel und sieht danach die festgeschriebene
      * Zeile (bzw. legt an, wenn die erste Transaktion zurückrollte).
      */

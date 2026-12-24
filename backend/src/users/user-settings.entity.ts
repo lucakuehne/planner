@@ -32,6 +32,10 @@ export class UserSettings {
   @Column({ type: 'integer', default: 7 })
   briefingHour: number
 
+  /** «… ist bereit» nach einer Wartezeit in der App melden. */
+  @Column({ type: 'boolean', default: true })
+  stepReadyEnabled: boolean
+
   /** Erledigte Aufgaben sind standardmaessig ausgeblendet. */
   @Column({ type: 'boolean', default: false })
   showCompleted: boolean

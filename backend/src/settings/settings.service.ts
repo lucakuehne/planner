@@ -44,6 +44,7 @@ function toDto(row: UserSettings): UserSettingsDto {
     startView: row.startView,
     briefingEnabled: row.briefingEnabled,
     briefingHour: row.briefingHour,
+    stepReadyEnabled: row.stepReadyEnabled,
     showCompleted: row.showCompleted,
     calendarSnapMinutes: row.calendarSnapMinutes as UserSettingsDto['calendarSnapMinutes'],
     dictationSamplesEnabled: row.dictationSamplesEnabled,

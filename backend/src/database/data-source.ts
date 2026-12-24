@@ -38,7 +38,7 @@ import { StatusSet } from '../status-sets/status-set.entity'
 import { Status } from '../status-sets/status.entity'
 import { Tag, Taggable } from '../tags/tag.entity'
 import { TaskPlace } from '../tasks/task-place.entity'
-import { Task, TaskDependency } from '../tasks/task.entity'
+import { Task, TaskDependency, TaskDependencyBridge } from '../tasks/task.entity'
 import { TemplateItem } from '../templates/template-item.entity'
 import { Template } from '../templates/template.entity'
 import { UserSettings } from '../users/user-settings.entity'
@@ -79,6 +79,7 @@ export const ENTITIES = [
   Taggable,
   Task,
   TaskDependency,
+  TaskDependencyBridge,
   TaskPlace,
   Event,
   Comment,
