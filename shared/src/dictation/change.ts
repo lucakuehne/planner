@@ -1689,10 +1689,39 @@ export function changeDisplayTitle(draft: DictationChangeDraft): string {
   return selectedCandidate(draft)?.before.title ?? draft.query.title
 }
 
+const COUPLED_FIELDS: ReadonlySet<string> = new Set(['endTime', 'fromDate', 'dueDate'])
+
+/**
+ * Das Enddatum zu einem eingetippten Tag oder Ende. Die Karte hat kein Feld
+ * dafür, also folgt es dem, was sie gerade zeigt: Mit dem Tag wandert es mit;
+ * ein neues Ende liegt am letzten Tag eines Termins über 24 Stunden und mehr,
+ * sonst am ersten passenden Zeitpunkt nach dem Beginn (`applyEvent`).
+ */
+function editedEndDate(
+  before: EventSnapshot,
+  base: DictationChangeValues,
+  patch: Partial<DictationChangeValues>,
+): PlainDate | null {
+  const shown = applyChange(before, 'UPDATE', base).after
+  if (shown?.kind !== 'EVENT') return base.endDate
+  let endDate = base.endDate
+  if (patch.endTime !== undefined && !shown.allDay) {
+    const now = eventInstants(shown)
+    const long = now !== null && now.endsAt.getTime() - now.startsAt.getTime() >= 24 * 3_600_000
+    endDate = patch.endTime !== null && long ? shown.endDate : null
+  }
+  if (patch.date === undefined || endDate === null) return endDate
+  return addPlainDays(endDate, plainDaysBetween(shown.date, patch.date ?? before.date))
+}
+
 /**
  * Eine Bearbeitung aus der Karte: explizite Werte, eine Verschiebung wird
  * vorher in konkrete Werte umgesetzt (sonst gälte «eine Stunde später»
- * zusätzlich zur neuen Zeit). Ein Wert gleich «vorher» fällt aus `changes`.
+ * zusätzlich zur neuen Zeit). Ein Wert gleich «vorher» fällt aus `changes`,
+ * aber nur, wenn das nichts ändert: Das Ende hängt sonst an der alten Dauer,
+ * «Ab» und «Bis» einer Aufgabe hängen aneinander, und andere gesagte Werte
+ * springen ein. Diese drei bleiben darum immer stehen, auch wenn das andere
+ * Feld erst danach wechselt.
  */
 export function editChangeValues(
   draft: DictationChangeDraft,
@@ -1705,11 +1734,16 @@ export function editChangeValues(
   }
   const next: DictationChangeValues = { ...base, ...patch }
   if (selected !== null) {
+    if (selected.before.kind === 'EVENT' && patch.endDate === undefined) {
+      next.endDate = editedEndDate(selected.before, base, patch)
+    }
     const b = selected.before as Record<string, unknown>
+    const after = (ch: DictationChangeValues) =>
+      canonical(applyChange(selected.before, 'UPDATE', ch).after)
     for (const key of Object.keys(patch) as Array<keyof DictationChangeValues>) {
-      if (key in b && b[key] === next[key]) {
-        ;(next as Record<string, unknown>)[key] = null
-      }
+      if (COUPLED_FIELDS.has(key) || !(key in b) || b[key] !== next[key]) continue
+      const without: DictationChangeValues = { ...next, [key]: null }
+      if (after(without) === after(next)) (next as Record<string, unknown>)[key] = null
     }
   }
   return next

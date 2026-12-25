@@ -256,6 +256,14 @@ export class DictationChangeService {
         issue?.path ?? null,
       )
     }
+    // Ein getippter Wert gleich «vorher» berührt erst etwas, wenn es inzwischen anders ist.
+    if (!sameTouched(now, before, request.touched)) {
+      throw new DictationChangeFailure(
+        'CHANGED_MEANWHILE',
+        CHANGE_MESSAGES.CHANGED_MEANWHILE,
+        'target',
+      )
+    }
 
     const undo: DictationUndoData = {
       touched: request.touched,

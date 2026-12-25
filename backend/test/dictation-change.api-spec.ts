@@ -831,6 +831,32 @@ describe('Konflikt', () => {
     expect(passes.status).toBe('CHANGED')
   })
 
+  it('ein Ende gleich «vorher» gilt; inzwischen verschoben → Konflikt statt Überschreiben', async () => {
+    await createEvent(luca, PHYSIO)
+    const target = await found(luca, { title: 'Physio', targetKind: 'EVENT' })
+    if (target.before.kind !== 'EVENT') throw new Error('Termin erwartet')
+    const { endTime } = target.before
+    const earlier = await commitChange(
+      luca,
+      changeCard(target, 'UPDATE', { startTime: '07:00', endTime }),
+    )
+    expect(earlier.status).toBe('CHANGED')
+    const fresh = await found(luca, { title: 'Physio', targetKind: 'EVENT' })
+    expect(fresh.before).toMatchObject({ startTime: '07:00', endTime })
+
+    await ok(
+      luca.client.patch(`/events/${fresh.entityId}`, {
+        startsAt: '2026-12-03T05:00:00+01:00',
+        endsAt: '2026-12-03T06:00:00+01:00',
+      }),
+    )
+    const conflict = await commitChange(
+      luca,
+      changeCard(fresh, 'UPDATE', { title: 'Physio Knie', endTime }),
+    )
+    expect(conflict).toMatchObject({ status: 'FAILED', error: { code: 'CHANGED_MEANWHILE' } })
+  })
+
   it('gelöscht → TARGET_GONE; schon erledigt → DONE mit noop, nicht zurücknehmbar', async () => {
     const id = await createTask(luca, { title: 'Formular Gemeinde' })
     const target = await found(luca, { title: 'Formular', targetKind: 'TASK', op: 'DONE' })

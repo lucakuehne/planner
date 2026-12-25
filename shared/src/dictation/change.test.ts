@@ -632,6 +632,118 @@ describe('Karte: Haken, Wahl, Neuprüfung', () => {
     expect(edited.location).toBeNull()
     expect(edited.startTime).toBe('15:00')
   })
+
+  const edit = (d: DictationChangeDraft, ...patches: Partial<DictationChangeValues>[]) =>
+    patches.reduce((draft, patch) => ({ ...draft, changes: editChangeValues(draft, patch) }), d)
+  const afterOf = (d: DictationChangeDraft) =>
+    applyChange(d.candidates[0]!.before, 'UPDATE', d.changes).after
+
+  it('Bearbeiten: Das Ende gleich «vorher» gilt, statt der alten Dauer', () => {
+    const party = { ...physio, startTime: '20:00', endTime: '21:30' }
+    const said = card(party, 'UPDATE', ch({ startTime: '07:00' }))
+    expect(afterOf(said)).toMatchObject({ startTime: '07:00', endTime: '08:30' })
+    expect(afterOf(edit(said, { endTime: '21:30' }))).toMatchObject({
+      startTime: '07:00',
+      endTime: '21:30',
+    })
+    // Auch wenn der Beginn erst danach wechselt.
+    const later = card(party, 'UPDATE', ch({ endTime: '22:00' }))
+    expect(afterOf(edit(later, { endTime: '21:30' }, { startTime: '19:00' }))).toMatchObject({
+      startTime: '19:00',
+      endTime: '21:30',
+    })
+    // Alles wie vorher: keine Änderung. Geleert: wieder die alte Dauer.
+    expect(afterOf(edit(later, { endTime: '21:30' }))).toEqual(party)
+    expect(afterOf(edit(said, { endTime: '21:30' }, { endTime: null }))).toMatchObject({
+      endTime: '08:30',
+    })
+  })
+
+  it('Bearbeiten: Ende gleich «vorher» nach «eine Stunde später»', () => {
+    const d = edit(card(physio, 'UPDATE', ch({ shiftMinutes: 30 })), { endTime: physio.endTime })
+    expect(afterOf(d)).toMatchObject({ startTime: '14:30', endTime: physio.endTime })
+  })
+
+  it('Ein mehrtägiger Termin behält seine Tage, wenn nur das Ende wechselt', () => {
+    const course = {
+      ...physio,
+      date: '2026-12-14',
+      endDate: '2026-12-16',
+      startTime: '10:00',
+      endTime: '16:00',
+    }
+    const moved = card(course, 'UPDATE', ch({ date: '2026-12-21', startTime: '08:00' }))
+    expect(afterOf(edit(moved, { endTime: '16:00' }))).toMatchObject({
+      date: '2026-12-21',
+      endDate: '2026-12-23',
+      endTime: '16:00',
+    })
+    // Über Nacht ist nicht mehrtägig: 23:00 liegt am selben Abend.
+    const night = {
+      ...physio,
+      endDate: '2026-12-08',
+      date: '2026-12-07',
+      startTime: '20:00',
+      endTime: '02:00',
+    }
+    expect(afterOf(edit(card(night, 'UPDATE', ch({})), { endTime: '23:00' }))).toMatchObject({
+      endDate: null,
+      endTime: '23:00',
+    })
+  })
+
+  it('Nur Diktiertes bleibt: Tag, Beginn und Ende gesagt ergibt einen einzigen Tag', () => {
+    const course = { ...physio, date: '2026-12-14', endDate: '2026-12-16', endTime: '16:00' }
+    const said = card(
+      course,
+      'UPDATE',
+      ch({ date: '2026-12-21', startTime: '08:00', endTime: '12:00' }),
+    )
+    expect(afterOf(said)).toMatchObject({ date: '2026-12-21', endDate: null, endTime: '12:00' })
+    // Gesagte Dauer hat ihn schon verkürzt: Ein getipptes Ende dehnt ihn nicht wieder.
+    const short = card(course, 'UPDATE', ch({ startTime: '08:00', durationMinutes: 120 }))
+    expect(afterOf(edit(short, { endTime: '11:00' }))).toMatchObject({
+      date: '2026-12-14',
+      endDate: null,
+      endTime: '11:00',
+    })
+  })
+
+  it('Bearbeiten nach «eine Stunde später» über Mitternacht', () => {
+    const late = { ...physio, date: '2026-12-28', startTime: '22:00', endTime: '23:30' }
+    const d = card(late, 'UPDATE', ch({ shiftMinutes: 60 }))
+    expect(afterOf(d)).toMatchObject({ endDate: '2026-12-29', endTime: '00:30' })
+    expect(afterOf(edit(d, { endTime: '23:30' }))).toMatchObject({
+      date: '2026-12-28',
+      endDate: null,
+      endTime: '23:30',
+    })
+    // Der Tag nimmt das Enddatum mit, in beide Richtungen.
+    for (const [date, endDate] of [
+      ['2026-12-30', '2026-12-31'],
+      ['2026-12-20', '2026-12-21'],
+    ] as const) {
+      expect(afterOf(edit(d, { date }))).toMatchObject({ date, endDate, endTime: '00:30' })
+    }
+  })
+
+  it('Bearbeiten: Werte gleich «vorher» gelten auch, wo sonst ein anderer einspringt', () => {
+    const day = '2026-12-10'
+    const both = { ...offerte, fromDate: day, dueDate: day }
+    const due = card(both, 'UPDATE', ch({ dueDate: '2026-12-14' }))
+    expect(afterOf(due)).toMatchObject({ fromDate: '2026-12-14', dueDate: '2026-12-14' })
+    expect(afterOf(edit(due, { fromDate: day }))).toMatchObject({
+      fromDate: day,
+      dueDate: '2026-12-14',
+    })
+    // Erst «bis» zurück, dann «ab»: Das eben getippte «bis» bleibt.
+    expect(afterOf(edit(due, { dueDate: day }, { fromDate: '2026-12-08' }))).toMatchObject({
+      fromDate: '2026-12-08',
+      dueDate: day,
+    })
+    const other = card(physio, 'UPDATE', ch({ dueDate: '2026-12-20' }))
+    expect(afterOf(edit(other, { date: physio.date }))).toMatchObject({ date: physio.date })
+  })
 })
 
 describe('stattdessen neu anlegen', () => {

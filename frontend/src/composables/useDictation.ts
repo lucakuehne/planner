@@ -1012,7 +1012,8 @@ export function useDictation(options: { runner?: boolean } = {}) {
 
   /**
    * Neue Werte einer Änderungskarte bearbeiten: explizite Werte, eine
-   * Verschiebung wird vorher konkret; ein Wert gleich «vorher» fällt weg.
+   * Verschiebung wird vorher konkret; ein Wert gleich «vorher» fällt weg, wenn
+   * das nichts ändert.
    */
   function editChange(entryId: string, patch: Partial<DictationChangeValues>): void {
     updateCard(
