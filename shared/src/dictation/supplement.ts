@@ -18,7 +18,7 @@ import { duplicateKey } from './duplicates.js'
 import { clipText } from './flags.js'
 import { formatDictationDay } from './format.js'
 import type { DictationModelEntry, DictationUnsureField } from './model-entry.js'
-import { cleanSteps, saysSomething } from './steps.js'
+import { carryOrder, cleanSteps, orderWord, saysSomething, stepLinesOf } from './steps.js'
 import { rankTargets } from './targets.js'
 
 /**
@@ -140,6 +140,11 @@ function deadlineText({ fromDate, dueDate }: DictationTaskDraft, today: PlainDat
   return fromDate !== null ? `Frist ab ${day(fromDate)}` : null
 }
 
+/** Reihenfolge und Wartezeiten der mitgenommenen Schritte: Sie hängen sich lose an. */
+function leftOutOrder(task: DictationTaskDraft, changes: DictationChangeValues): string | null {
+  return orderWord(carryOrder(stepLinesOf(task), changes.steps ?? []))
+}
+
 /**
  * Was auf der Aufgabenkarte steht und die Änderung nicht mitnimmt, mit Werten:
  * Man muss sie sich nicht merken. Was die Änderung inzwischen selbst setzt, fehlt.
@@ -157,6 +162,7 @@ function leftOutHint(
       : null,
     task.description !== null && changes.noteAppend === null ? 'Beschreibung' : null,
     ctx.tagsVisible === true && task.tagIds.length > 0 ? 'Tags' : null,
+    leftOutOrder(task, changes),
     recurrence ? `Wiederholung ${recurrence.detail ?? ''}`.trim() : null,
   ].filter((part) => part !== null)
   if (parts.length === 0) return null
@@ -174,9 +180,16 @@ export function withLeftOut(
   entry: DictationModelEntry,
   ctx: LeftOutContext,
 ): DictationChangeDraft {
-  const shown = draft.hints.some((hint) => hint.code === 'LEFT_OUT')
+  const shown = draft.hints.find((hint) => hint.code === 'LEFT_OUT')
   if (!shown && entry.kind === 'CHANGE') return draft
-  const hint = leftOutHint(task, draft.changes, ctx)
+  // Nannte die KI zu ihrer Änderung nur eine Reihenfolge, geht es auch weiterhin nur um diese.
+  const order = leftOutOrder(task, draft.changes)
+  const hint: DictationHint | null =
+    entry.kind === 'CHANGE' && shown?.detail?.startsWith('Reihenfolge')
+      ? order === null
+        ? null
+        : { code: 'LEFT_OUT', detail: order }
+      : leftOutHint(task, draft.changes, ctx)
   const rest = draft.hints.filter(({ code }) => code !== 'LEFT_OUT')
   const at = rest.findIndex(({ code }) => code === 'TASK_EXISTS') + 1
   return { ...draft, hints: hint ? [...rest.slice(0, at), hint, ...rest.slice(at)] : rest }
@@ -208,7 +221,12 @@ export function supplementFromTask(
     ({ entityKind, before }) => entityKind === 'TASK' && duplicateKey(before.title) === key,
   )
 
-  const leftOut = leftOutHint(draft, EMPTY_CHANGE_VALUES, ctx)
+  const changes: DictationChangeValues = {
+    ...EMPTY_CHANGE_VALUES,
+    steps: draft.steps.length > 0 ? draft.steps : null,
+    shops: draft.places.length > 0 ? draft.places : null,
+  }
+  const leftOut = leftOutHint(draft, changes, ctx)
   const title = clipText(target.before.title, 200).text
   return validateChangeDraft(
     {
@@ -236,11 +254,7 @@ export function supplementFromTask(
       candidates: same,
       targetState: same.length === 1 ? 'FOUND' : 'AMBIGUOUS',
       targetId: same.length === 1 ? targetId : null,
-      changes: {
-        ...EMPTY_CHANGE_VALUES,
-        steps: draft.steps.length > 0 ? draft.steps : null,
-        shops: draft.places.length > 0 ? draft.places : null,
-      },
+      changes,
     },
     ctx,
   )

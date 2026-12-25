@@ -16,6 +16,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
  * **Graph → Aufgaben (Eltern, Schritt, Nachfolger) → Reihenfolge
  * (`task-order`) → Termin → Sendung → Artikel.**
  *
+ * Vorlagen mit ihren Schritten gehören zum Graphen: Wer sie überschreibt oder
+ * löscht, nimmt zuerst sie und erst danach die Zeilen der Vorlage. So sieht das
+ * Anwenden nie eine halb geänderte.
+ *
  * Reine Feldänderungen an einer Aufgabe brauchen sie nicht. Mehrfach genommen
  * kostet sie nichts.
  */

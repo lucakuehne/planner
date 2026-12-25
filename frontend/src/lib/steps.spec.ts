@@ -9,6 +9,7 @@ import {
   startedEarlyText,
   startedWaitNotes,
   stepNoteText,
+  stepOrderText,
   stepsHeading,
   stepsSummary,
   titleWithParent,
@@ -329,6 +330,16 @@ describe('stepsHeading', () => {
     expect(stepsHeading([timed(35), timed(null), timed(null, 'DONE')])).toBe(
       '3 Schritte · noch mindestens 35 min, 1 ohne Dauer',
     )
+  })
+})
+
+describe('stepOrderText', () => {
+  it('sagt nichts, wenn der Schritt lose ist', () => {
+    expect([null, 0, 90].map(stepOrderText)).toEqual([
+      '',
+      'nach vorherigem',
+      'nach vorherigem · Wartezeit 1 h 30 min',
+    ])
   })
 })
 

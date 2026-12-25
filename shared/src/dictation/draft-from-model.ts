@@ -39,7 +39,16 @@ import type {
   DictationUnsureField,
 } from './model-entry.js'
 import { validateDraft } from './recheck.js'
-import { cleanSteps, mergeStepsIntoNewTasks, stepLines } from './steps.js'
+import {
+  cleanStepLines,
+  mergeStepsIntoNewTasks,
+  orderFromModel,
+  stepFieldsOf,
+  stepLines,
+  type ModelOrder,
+} from './steps.js'
+import { matchTemplate, type TemplateCandidate } from './template-match.js'
+import { describeWait } from '../tasks/readiness.js'
 import { changeDraftFromModel, changeInitiallyChecked, withTargets } from './change.js'
 import {
   Collector,
@@ -82,6 +91,8 @@ export interface DictationDraftContext {
   targets?: readonly TargetCandidateInput[]
   /** Beginn von heute (Zürich) als ISO, für die Sortierung der Kandidaten. */
   todayStart?: string
+  /** Aufgaben-Vorlagen mit Schritten; fehlen sie, gibt es keinen Vorschlag. */
+  templates?: readonly TemplateCandidate[]
 }
 
 const TITLE_MAX = { TASK: 500, EVENT: 500, ITEM: 200, SHIPMENT: 300, UNTYPED: 500 } as const
@@ -117,6 +128,8 @@ const UNSURE_TARGETS: Record<
     location: 'description',
     places: 'places',
     steps: 'steps',
+    stepsInOrder: 'steps',
+    stepWaits: 'steps',
     tags: 'tags',
     note: 'description',
   },
@@ -148,7 +161,16 @@ const UNSURE_TARGETS: Record<
 
 const RANGE_BASES = new Set(['WEEKEND', 'NEXT_WEEK'])
 
-function taskDraft(c: Collector, ctx: DictationDraftContext): DictationTaskDraft {
+/** Eine gesagte Wartezeit, die nirgends hinpasst, fällt nie still weg. */
+function waitsDropped(c: Collector, minutes: number | null): void {
+  if (minutes !== null) c.hints.push({ code: 'WAITS_DROPPED', detail: describeWait(minutes) })
+}
+
+function taskDraft(
+  c: Collector,
+  ctx: DictationDraftContext,
+  order: ModelOrder,
+): DictationTaskDraft {
   const e = c.entry
   const on = c.pick('start', ['onDate', 'date', 'expectedOn'])
   const from = c.pick('start', ['fromDate'])
@@ -226,15 +248,19 @@ function taskDraft(c: Collector, ctx: DictationDraftContext): DictationTaskDraft
     timeLine,
     location === '' || known ? null : `Ort: ${location}`,
   ])
-  const steps = cleanSteps(e.steps)
+  const steps = cleanStepLines(order.lines)
   if (steps.clipped) c.mark(['steps'], [{ level: 'UNSURE', code: 'TOO_LONG', detail: null }])
   if (steps.repeated.length > 0) {
     c.hints.push({ code: 'STEPS_REPEATED', detail: clipText(steps.repeated.join(', '), 100).text })
   }
+  if (order.capped) c.mark(['steps'], [{ level: 'UNSURE', code: 'WAIT_CAPPED', detail: null }])
+  waitsDropped(c, order.dropped ?? steps.dropped)
+  const title = c.title(TITLE_MAX.TASK)
+  const match = steps.lines.length === 0 ? matchTemplate(title, ctx.templates ?? []) : null
 
   return {
     kind: 'TASK',
-    title: c.title(TITLE_MAX.TASK),
+    title,
     fragment: '',
     flags: [],
     hints: [],
@@ -244,7 +270,14 @@ function taskDraft(c: Collector, ctx: DictationDraftContext): DictationTaskDraft
     dueDate,
     estimatedMinutes,
     places,
-    steps: steps.steps,
+    ...stepFieldsOf(steps.lines),
+    template: match && {
+      id: match.id,
+      name: match.name,
+      stepCount: match.stepCount,
+      use: match.exact,
+    },
+    errands: [],
     tagIds: tagIdsOf(e.tags, ctx.tags),
   }
 }
@@ -510,6 +543,8 @@ function untypedDraft(c: Collector): DictationUntypedDraft {
 export function draftFromModelEntry(
   entry: DictationModelEntry,
   ctx: DictationDraftContext,
+  /** `looseFrom`: siehe `mergeStepsIntoNewTasks`; `order`: die Punkte wie auf der Karte bearbeitet. */
+  options: { looseFrom?: number; order?: ModelOrder } = {},
 ): DictationDraft {
   const fragment = clipFragment(replaceEszett(entry.fragment))
 
@@ -534,19 +569,21 @@ export function draftFromModelEntry(
   const supplement = supplementExisting(entry, ctx, fragment)
   if (supplement !== null) return supplement
 
+  const order = options.order ?? orderFromModel(entry, options.looseFrom)
   // Nur Aufgaben haben Unteraufgaben; sonst bleiben die Punkte als Zeilen in der Notiz.
-  const said =
-    entry.steps.length > 0 && ['EVENT', 'PURCHASE', 'SHIPMENT'].includes(entry.kind)
-      ? {
-          ...entry,
-          note: joinLines([entry.note, ...stepLines(cleanSteps(entry.steps).steps)]) ?? '',
-        }
-      : entry
+  const asNote =
+    order.lines.length > 0 && ['EVENT', 'PURCHASE', 'SHIPMENT'].includes(entry.kind)
+      ? cleanStepLines(order.lines)
+      : null
+  const said = asNote
+    ? { ...entry, note: joinLines([entry.note, ...stepLines(asNote.lines)]) ?? '' }
+    : entry
   const c = new Collector(said, ctx.today)
+  if (asNote) waitsDropped(c, order.dropped ?? asNote.dropped)
   let draft: Exclude<DictationDraft, { kind: 'CHANGE_NOTICE' | 'CHANGE' }>
   switch (entry.kind) {
     case 'TASK':
-      draft = taskDraft(c, ctx)
+      draft = taskDraft(c, ctx, order)
       break
     case 'EVENT':
       draft = eventDraft(c, ctx)
@@ -607,11 +644,13 @@ export function buildParsedCards(
   newId: () => string,
 ): { cards: DictationParsedCard[]; truncated: boolean } {
   const merged = mergeStepsIntoNewTasks(entries)
-  const cards = merged.slice(0, DICTATION_MAX_ENTRIES).map((entry): DictationParsedCard => ({
-    entryId: newId(),
-    draft: draftFromModelEntry(entry, ctx),
-    modelEntry: { ...entry, fragment: clipFragment(entry.fragment) },
-  }))
+  const cards = merged
+    .slice(0, DICTATION_MAX_ENTRIES)
+    .map(({ entry, looseFrom }): DictationParsedCard => ({
+      entryId: newId(),
+      draft: draftFromModelEntry(entry, ctx, { looseFrom }),
+      modelEntry: { ...entry, fragment: clipFragment(entry.fragment) },
+    }))
   return {
     cards: markSameTarget(markRepeats(cards)),
     truncated: merged.length > DICTATION_MAX_ENTRIES,

@@ -433,8 +433,9 @@ export class AutomationRulesService {
   }
 
   /**
-   * Vorlagen: es muss sie geben, sie muss zur Aktion passen, und eine neue
-   * Aufgabe braucht am Ende einen Titel — aus der Vorlage oder aus der Aktion.
+   * Vorlagen: es muss sie geben, sie muss zur Aktion passen, eine mit Schritten
+   * kann nicht selbst ein Schritt werden, und eine neue Aufgabe braucht am Ende
+   * einen Titel — aus der Vorlage oder aus der Aktion.
    */
   private async checkTemplates(scope: Scope, rule: RuleDefinition): Promise<Issue[]> {
     const ids = rule.actions
@@ -444,9 +445,17 @@ export class AutomationRulesService {
       ids.length === 0
         ? []
         : await this.dataSource.query<
-            Array<{ id: string; entity_type: AutomationEntityType; title: unknown }>
+            Array<{
+              id: string
+              entity_type: AutomationEntityType
+              title: unknown
+              has_steps: boolean
+            }>
           >(
-            `SELECT t.id, t.entity_type, i.payload->'title' AS title
+            `SELECT t.id, t.entity_type, i.payload->'title' AS title,
+                    EXISTS (SELECT 1 FROM template_items s
+                             WHERE s.template_id = t.id AND s.parent_item_id IS NOT NULL)
+                      AS has_steps
                FROM templates t
                LEFT JOIN template_items i ON i.template_id = t.id AND i.position = 0
               WHERE t.workspace_id = $1 AND t.deleted_at IS NULL AND t.id = ANY($2::uuid[])`,
@@ -474,6 +483,14 @@ export class AutomationRulesService {
             wanted === 'TASK'
               ? 'Eine Termin-Vorlage passt nicht zu „Aufgabe anlegen".'
               : 'Eine Aufgaben-Vorlage passt nicht zu „Termin vorschlagen".',
+        })
+        return
+      }
+      if (config.type === 'CREATE_TASK' && config.asSubtaskOfTrigger && template?.has_steps) {
+        issues.push({
+          path,
+          code: 'TEMPLATE_HAS_STEPS',
+          message: 'Eine Vorlage mit Schritten kann nicht selbst ein Schritt werden.',
         })
         return
       }

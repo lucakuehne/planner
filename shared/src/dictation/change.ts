@@ -31,7 +31,15 @@ import { duplicateKey } from './duplicates.js'
 import { addFlag, clipText, type FlagMark } from './flags.js'
 import { formatDictationDay } from './format.js'
 import type { DictationModelEntry, DictationUnsureField } from './model-entry.js'
-import { cleanSteps, splitKnownSteps, stepKey, stepLines } from './steps.js'
+import {
+  cleanSteps,
+  orderFromModel,
+  orderWord,
+  splitKnownSteps,
+  stepKey,
+  stepLines,
+  stepLinesOf,
+} from './steps.js'
 import type {
   EventSnapshot,
   ItemSnapshot,
@@ -173,6 +181,8 @@ const UNSURE_CHANGE: Partial<Record<DictationUnsureField, DictationFlagField>> =
   places: 'shops',
   removePlaces: 'shops',
   steps: 'steps',
+  stepsInOrder: 'steps',
+  stepWaits: 'steps',
   merchant: 'merchant',
   pickupPlace: 'pickupPlace',
   tracking: 'tracking',
@@ -186,6 +196,12 @@ const UNSURE_CHANGE: Partial<Record<DictationUnsureField, DictationFlagField>> =
  */
 export function stepsAreNote(entry: DictationModelEntry): boolean {
   return entry.steps.length > 0 && entry.targetKind !== 'TASK' && entry.targetKind !== 'NONE'
+}
+
+/** Nennt die KI trotzdem Reihenfolge oder Wartezeiten, die eine Änderung nicht mitnimmt? */
+function saidOrder(entry: DictationModelEntry): string | null {
+  if (entry.stepWaits.some((minutes) => minutes > 0)) return 'Reihenfolge und Wartezeiten'
+  return orderWord(orderFromModel(entry).lines)
 }
 
 /**
@@ -290,7 +306,7 @@ export function changeDraftFromModel(
     pickupPlace: shopRef(entry.pickupPlace, ctx.shops),
     ready: entry.shipmentType === 'READY' ? true : null,
     noteAppend: c.text(
-      asNote ? [entry.note, ...stepLines(said.steps)].join('\n') : entry.note,
+      asNote ? [entry.note, ...stepLines(stepLinesOf(said))].join('\n') : entry.note,
       2000,
       'note',
     ),
@@ -319,6 +335,9 @@ export function changeDraftFromModel(
   if (appends && said.repeated.length > 0) {
     hints.push({ code: 'STEPS_REPEATED', detail: clipText(said.repeated.join(', '), 100).text })
   }
+  // An Bestehendes hängt das Diktat Schritte immer lose an.
+  const order = appends ? saidOrder(entry) : null
+  if (order !== null) hints.push({ code: 'LEFT_OUT', detail: order })
 
   return validateChangeDraft(
     {

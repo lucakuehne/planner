@@ -1,6 +1,6 @@
 # Messreihe Diktat-Erfassung: Datensatz
 
-`dataset.json` enthält 63 **erfundene** Diktate (Version 6; d31 bis d44 sind Änderungsfälle, d45 bis d52 Ortsfälle, d53 bis d63 Unteraufgaben, siehe unten) für die Messreihe aus Paket 0 von `docs/entwurf-diktat.md` (Entscheid 22). Zu jedem Diktat steht das erwartete Ergebnis im **Modellschema** (Abschnitt «PROMPT UND MODELLSCHEMA»), nicht im Draft-Schema der App. Personen, Firmen und Sendungsnummern sind ausgedacht.
+`dataset.json` enthält 72 **erfundene** Diktate (Version 7; d31 bis d44 sind Änderungsfälle, d45 bis d52 Ortsfälle, d53 bis d63 Unteraufgaben, d64 bis d72 Abläufe, siehe unten) für die Messreihe aus Paket 0 von `docs/entwurf-diktat.md` (Entscheid 22). Zu jedem Diktat steht das erwartete Ergebnis im **Modellschema** (Abschnitt «PROMPT UND MODELLSCHEMA»), nicht im Draft-Schema der App. Personen, Firmen und Sendungsnummern sind ausgedacht.
 
 Die Texte sind so geschrieben, wie das iPhone mit «Deutsch (Schweiz)» sie aufschreibt: mit Satzzeichen, Zahlen teils als Ziffern, vereinzelt mit Erkennungsfehlern («Rüben Lee», «Nasen Spray»).
 
@@ -31,6 +31,9 @@ Pro erwartetem Eintrag: `kind` (TASK, EVENT, PURCHASE, SHIPMENT, UNKNOWN, CHANGE
 - **Orte** (`merchant`, `pickupPlace`, `targetPlace`, je Eintrag von `places` und `removePlaces`): Der Wert des Modells wird wie `resolveShopQuery` aufgelöst (exakter Name vor eindeutigem Präfix), der Zusatz «(online)» zählt dabei nicht. «beim Coop» muss also «Coop» ergeben, nicht «Coop City» oder «Coop Bahnhof»; ein unbekannter Ort («Landi») bleibt als neuer Ort stehen. Verlangt die Erwartung «(online)» («Interdiscount (online)»), muss das Modell den Ort so markieren.
 - **Ortslisten** (`places`, `removePlaces`): gleiche Anzahl, und jeder erwartete Ort entspricht einem gelieferten (Reihenfolge egal); ein einzelner Text heisst genau ein Ort. Läufe von vor Version 5 (`shop`, `targetShop`) liest der Bewerter als `places` bzw. `targetPlace`.
 - **Unteraufgaben** (`steps`): gleiche Anzahl, und jeder erwartete Text steht im gelieferten Punkt an derselben Stelle (die gesagte Reihenfolge zählt; «Pass» trifft «Pass prüfen»). Ein Element darf eine Liste von Varianten sein.
+- **Wartezeiten** (`stepWaits`): Stelle für Stelle gleich, nie als Menge; fehlende am Schluss zählen als 0, und eine Liste aus lauter Nullen ist leer. Erwartete Wartezeiten sind ganze Minuten ab 0 und nicht mehr als die erwarteten Schritte, sonst bricht das Laden ab.
+- **`errands`:** Orte, für die ein Schritt in der App ein Einkaufsgang werden muss; gerechnet mit derselben Funktion (`errandSteps`) aus den gelieferten Schritten und Besorgungen.
+- **`stepsNone`:** Keiner dieser Texte darf in einem Schritt stehen, etwa die Wartezeit, die in `stepWaits` gehört.
 - **Sendungsnummern** werden nur über Buchstaben und Ziffern verglichen («99 00 1234 5678» = «99.00.1234.5678»).
 - **`unsureAny`:** Mindestens einer dieser Feldnamen steht in `unsure` des Modells.
 - **Schreibung:** In keinem Textfeld darf ein Eszett stehen.
@@ -64,18 +67,23 @@ Seit 15.12.2026 kennt das Diktat Orte (Paket D1, `docs/entwurf-orte-reihenfolge-
 
 Seit 24.12.2026 kennt das Diktat Unteraufgaben (`steps`, Textliste). Die Fälle d53 bis d63 (Schwerpunkt `punkte`, eigene Zeile «Unteraufgaben» in der Auswertung) prüfen: eine neue Aufgabe mit Punkten (d53), Punkte zu einer bestehenden Aufgabe als CHANGE (d54, d55), ein gemischtes Diktat (d56), Punkte zu einer Aufgabe aus demselben Diktat ohne CHANGE (d57), einen einzelnen Punkt streichen, ohne die ganze Aufgabe zu treffen (d63), und fünf Negativfälle, in denen `steps` leer bleibt: Einkäufe mit genanntem Zweck (d58), eine Einkaufsliste (d59), ein Vorhaben ohne genannte Punkte (d60), drei unabhängige Aufgaben mit «danach» (d61) und ein Tag als Überschrift einer Aufzählung (d62). Läufe von vor Version 6 kennen `steps` nicht; der Bewerter zählt das als Schemalücke.
 
-## Letzte Messung (24.12.2026)
+## Abläufe
 
-Alle 63 Fälle, `claude-sonnet-5-5`: 57 ganz richtig, 917 von 929 Prüfungen, keine API-Fehler, 0.56 $. d45 bis d63 sind damit erstmals gemessen; Unteraufgaben (d53 bis d63): 10 von 11 Fällen, 134 von 136 Prüfungen. Bekannte Fehler:
+Seit 25.12.2026 kennt das Diktat Reihenfolge und Wartezeiten (`stepsInOrder`, `stepWaits`; `docs/entwurf-mehrteilige-aufgaben.md`, Abschnitt 20). Die Fälle d64 bis d72 (Schwerpunkt `ablauf`, eigene Zeile «Abläufe») prüfen: Abläufe mit und ohne Wartezeit (d64, d65, d68), «über Nacht» (d69), einen Einkauf als Schritt samt Besorgungen (d66) und eigene Arbeitszeit, die keine Wartezeit ist (d71). In den Negativfällen bleiben beide Felder leer: eine blosse Aufzählung (d67), «und dann» zwischen Unabhängigem (d70) und Einkäufe ohne Vorhaben (d72). d53 bis d56 verlangen das neu auch. Läufe von vor Version 7 kennen die Felder nicht; der Bewerter zählt das als Schemalücke.
 
-| Fall | Was falsch ist                                                      |
-| ---- | ------------------------------------------------------------------- |
-| d07  | eine Prüfung: «um sieben» als `BARE` statt `EXACT` oder `DAYPART`   |
-| d23  | Frist «gestern» verloren                                            |
-| d31  | `targetKind` leer                                                   |
-| d41  | Frist einer Rücksendung als neue Sendung statt Änderung             |
-| d49  | Ort zu einer bestehenden Aufgabe als neue Aufgabe statt Änderung    |
-| d54  | Punkte zu einer bestehenden Aufgabe als neue Aufgabe statt Änderung |
+## Letzte Messung (25.12.2026)
+
+Version 7, alle 72 Fälle, `claude-sonnet-5-5`: 67 ganz richtig, 1031 von 1043 Prüfungen, keine API-Fehler, 0.66 $. Abläufe (d64 bis d72): 9 von 9 Fällen, 106 von 106 Prüfungen; Unteraufgaben (d53 bis d63): 10 von 11. Bekannte Fehler:
+
+| Fall | Was falsch ist                                                                           |
+| ---- | ---------------------------------------------------------------------------------------- |
+| d07  | eine Prüfung: «um sieben» als `BARE` statt `EXACT` oder `DAYPART`                        |
+| d23  | Frist «gestern» verloren, steht nur in der Notiz                                         |
+| d34  | «morgen» fehlt in `targetDate`; Termin und Verschiebung stimmen (am 24.12. noch richtig) |
+| d41  | Frist einer Rücksendung als neue Sendung statt Änderung                                  |
+| d54  | Punkte zu einer bestehenden Aufgabe als neue Aufgabe statt Änderung                      |
+
+Am 24.12.2026 (Version 6, 63 Fälle) waren es 57 ganz richtig und 917 von 929 Prüfungen. d31 und d49 waren damals falsch und sind jetzt richtig; einzelne Fälle schwanken von Lauf zu Lauf.
 
 d49 und d54 fängt die App ab, wenn der Titel mit einer offenen Aufgabe übereinstimmt (Auffangnetz, `docs/spec-diktat-aendern.md`). Der Bewerter prüft die Antwort der KI und zählt sie weiterhin als Fehler. Ihre echten Antworten liegen in `backend/test/fixtures/messreihe-2026-12-24.json` für die API-Tests.
 

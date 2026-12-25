@@ -15,6 +15,7 @@ import { ArrowDown, ArrowUp, X } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { useTemplates } from '@/api/queries'
 import ActionFieldsEditor from '@/components/automation/ActionFieldsEditor.vue'
+import { templateOptionText, templateStepCount } from '@/lib/template-steps'
 
 /**
  * Eine Aktion einer Regel.
@@ -77,10 +78,24 @@ function patch(values: Record<string, unknown>): void {
   emit('update:modelValue', { ...props.modelValue, ...values } as ActionConfig)
 }
 
+/** Bringt die Vorlage eigene Schritte mit? Schritte gibt es nur eine Ebene tief. */
+function templateHasSteps(templateId: string | null | undefined): boolean {
+  const template = taskTemplates.data.value?.find((entry) => entry.id === templateId)
+  return template !== undefined && templateStepCount(template) > 0
+}
+const stepsBlocked = computed(
+  () =>
+    props.modelValue.type === 'CREATE_TASK' &&
+    props.entityType === 'TASK' &&
+    templateHasSteps(props.modelValue.templateId),
+)
+
 /**
  * Vorlage wählen. Die vorbelegte **leere** Titelzeile fällt dabei weg: sie
  * überschriebe den Titel der Vorlage, und der Server wiese die Regel wegen
  * des leeren Titels ab — ein Fehler, den nichts in der Oberfläche erklärt.
+ * Bringt die Vorlage Schritte mit, geht «als Schritt …» aus: Beides zusammen
+ * lehnt der Server ab.
  */
 function chooseTemplate(templateId: string | null): void {
   const config = props.modelValue
@@ -90,7 +105,8 @@ function chooseTemplate(templateId: string | null): void {
   if (templateId && title?.kind === 'LITERAL' && String(title.value ?? '').trim() === '') {
     delete fields.title
   }
-  patch({ templateId, fields })
+  const steps = config.type === 'CREATE_TASK' && templateHasSteps(templateId)
+  patch({ templateId, fields, ...(steps ? { asSubtaskOfTrigger: false } : {}) })
 }
 
 const selectClass = 'h-9 rounded-md border border-input bg-background px-2 text-sm'
@@ -158,7 +174,7 @@ const selectClass = 'h-9 rounded-md border border-input bg-background px-2 text-
         Vorlage
         <select
           :value="modelValue.templateId ?? ''"
-          :class="selectClass"
+          :class="[selectClass, 'max-w-full']"
           @change="chooseTemplate(($event.target as HTMLSelectElement).value || null)"
         >
           <option value="">keine</option>
@@ -168,7 +184,7 @@ const selectClass = 'h-9 rounded-md border border-input bg-background px-2 text-
             :key="template.id"
             :value="template.id"
           >
-            {{ template.name }}
+            {{ templateOptionText(template) }}
           </option>
         </select>
       </label>
@@ -180,10 +196,14 @@ const selectClass = 'h-9 rounded-md border border-input bg-background px-2 text-
           type="checkbox"
           :checked="modelValue.asSubtaskOfTrigger"
           class="size-4"
+          :disabled="stepsBlocked && !modelValue.asSubtaskOfTrigger"
           @change="patch({ asSubtaskOfTrigger: ($event.target as HTMLInputElement).checked })"
         />
         als Schritt der auslösenden Aufgabe
       </label>
+      <p v-if="stepsBlocked" class="text-xs text-muted-foreground">
+        Eine Vorlage mit Schritten kann nicht selbst ein Schritt werden.
+      </p>
       <p v-if="modelValue.type === 'CREATE_EVENT'" class="text-xs text-muted-foreground">
         Legt keinen Termin an, sondern einen Vorschlag: er öffnet sich als normaler Termin-Dialog im
         Tab, in dem die Änderung gemacht wurde — oder wartet unter „Zu bestätigen".

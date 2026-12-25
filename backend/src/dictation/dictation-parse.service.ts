@@ -36,6 +36,7 @@ import {
   type LoadedTarget,
   type TargetSearch,
 } from './dictation-targets.service'
+import { DictationTemplatesService } from './dictation-templates.service'
 import { dictationDailyLimitMessage, dictationError } from './dictation-http-errors'
 import { DICTATION_MODEL_CLIENT, type DictationModelClient } from './dictation-model-client'
 import {
@@ -93,6 +94,7 @@ export class DictationParseService {
     private readonly results: DictationResultsService,
     private readonly duplicates: DictationDuplicatesService,
     private readonly targets: DictationTargetsService,
+    private readonly templates: DictationTemplatesService,
   ) {}
 
   async parse(ctx: AuthContext, request: DictationParseRequest): Promise<DictationParseResponse> {
@@ -317,8 +319,13 @@ export class DictationParseService {
       return [{ targetKind: 'TASK', query, op: 'UPDATE', ready: false }]
     })
 
+    // Eine Vorlage wird nur einer Aufgabe ohne eigene Schritte vorgeschlagen.
+    const templates = first.cards.some(({ draft }) => draft.kind === 'TASK' && !draft.steps.length)
+      ? await this.templates.candidates(scope)
+      : []
+
     let built = first
-    if (probes.length > 0 || searches.length > 0) {
+    if (probes.length > 0 || searches.length > 0 || templates.length > 0) {
       const found =
         probes.length > 0
           ? await this.duplicates.candidates(scope, probes, input.today)
@@ -333,6 +340,7 @@ export class DictationParseService {
           ...base,
           candidates: found.candidates,
           acquiredItemNames: found.acquiredItemNames,
+          templates,
           ...(targets === undefined
             ? {}
             : { targets, todayStart: startOfLocalDay(input.today).toISOString() }),

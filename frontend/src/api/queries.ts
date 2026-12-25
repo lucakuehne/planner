@@ -90,7 +90,7 @@ import {
   useQueryClient,
 } from '@tanstack/vue-query'
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
-import { api, toApiError } from './client'
+import { api, ApiError, toApiError } from './client'
 import { qk } from './queryKeys'
 import { placeSearchWanted } from '@/lib/place-search'
 
@@ -258,6 +258,12 @@ export function useCreateTask() {
     mutationFn: async (body: Record<string, unknown>): Promise<TaskDto> =>
       unwrap(await api.POST('/api/v1/tasks', { body: body as never })),
     onSuccess: () => invalidateEverything(queryClient),
+    onError: (error, body) => {
+      // Die gewählte Vorlage gibt es nicht mehr: die Auswahl neu laden.
+      if (body.templateId && error instanceof ApiError && error.status === 404) {
+        void queryClient.invalidateQueries({ queryKey: qk.templates.all })
+      }
+    },
   })
 }
 
@@ -813,8 +819,12 @@ export function useSaveCapacity() {
 // ── Vorlagen ─────────────────────────────────────────────────────────────────
 
 /** Vorlagen des Mandanten, wahlweise nach Art gefiltert. */
-export function useTemplates(filter: MaybeRefOrGetter<TemplateFilter> = {}) {
+export function useTemplates(
+  filter: MaybeRefOrGetter<TemplateFilter> = {},
+  enabled: MaybeRefOrGetter<boolean> = true,
+) {
   return useQuery({
+    enabled: computed(() => toValue(enabled)),
     queryKey: computed(() => qk.templates.list(toValue(filter))),
     queryFn: async (): Promise<TemplateDto[]> => {
       const { entityType } = toValue(filter)
@@ -847,6 +857,12 @@ export function useCreateTemplate() {
   })
 }
 
+/** Auch die Aufgaben: Eine Aufgabe nennt ihre Vorlage mit Namen und Zahl der Schritte. */
+function invalidateTemplates(queryClient: ReturnType<typeof useQueryClient>): void {
+  void queryClient.invalidateQueries({ queryKey: qk.templates.all })
+  void queryClient.invalidateQueries({ queryKey: qk.tasks.all })
+}
+
 export function useUpdateTemplate() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -860,7 +876,7 @@ export function useUpdateTemplate() {
           body: input.body as never,
         }),
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.templates.all }),
+    onSuccess: () => invalidateTemplates(queryClient),
   })
 }
 
@@ -871,7 +887,7 @@ export function useDeleteTemplate() {
       const result = await api.DELETE('/api/v1/templates/{id}', { params: { path: { id } } })
       if (result.error) throw toApiError(result.response.status, result.error)
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.templates.all }),
+    onSuccess: () => invalidateTemplates(queryClient),
   })
 }
 
@@ -883,8 +899,10 @@ export function useTemplateFromEntity() {
       entityType: 'TASK' | 'EVENT'
       entityId: string
       name: string
+      /** Diese Vorlage überschreiben statt eine neue anzulegen. */
+      replaceTemplateId?: string
     }): Promise<TemplateDto> => unwrap(await api.POST('/api/v1/templates/from-entity', { body })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.templates.all }),
+    onSuccess: () => invalidateTemplates(queryClient),
   })
 }
 
@@ -973,8 +991,14 @@ export async function fetchRun(id: string): Promise<AutomationRunDto> {
 /**
  * Rückgängig. Ein Konflikt (409) ist hier kein Fehler, sondern eine Rückfrage:
  * er kommt als Ergebnis mit `status: 'CONFLICT'` zurück, damit die Oberfläche
- * die betroffenen Felder zeigen und „trotzdem" anbieten kann.
+ * die betroffenen Felder zeigen und „trotzdem" anbieten kann. Jedes andere 409
+ * (etwa `SUCCESSOR_IN_USE`) ist ein Fehler mit eigener Meldung.
  */
+export function undoConflictOf(status: number, body: unknown): UndoResultDto | null {
+  const result = body as Partial<UndoResultDto> | null | undefined
+  return status === 409 && result?.status === 'CONFLICT' ? (result as UndoResultDto) : null
+}
+
 export function useUndoRun() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -990,10 +1014,7 @@ export function useUndoRun() {
           ...(input.force ? { force: true } : {}),
         },
       })
-      if (result.response.status === 409 && result.error) {
-        return result.error as unknown as UndoResultDto
-      }
-      return unwrap(result)
+      return undoConflictOf(result.response.status, result.error) ?? unwrap(result)
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: qk.automation.all })

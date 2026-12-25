@@ -32,9 +32,13 @@ import {
   addRefusal,
   addToTask,
   addableTarget,
+  appendRow,
+  droppedWaitsText,
   canUndoSplit,
   hasStep,
   losesDetails,
+  moveRow,
+  orderRow,
   removeRow,
   renameRow,
   splitSteps,
@@ -353,25 +357,148 @@ describe('«Zu ‹…› hinzufügen»', () => {
   })
 })
 
+describe('Trennen und Zurück mit Reihenfolge', () => {
+  const LAUNDRY = model({
+    kind: 'TASK',
+    title: 'Wäsche waschen',
+    steps: ['Füllen', 'In den Trockner', 'Falten'],
+    stepsInOrder: true,
+    stepWaits: [90, 120, 0],
+  })
+  const chain = { steps: LAUNDRY.steps, stepAfter: [null, 90, 120] }
+  const taskOf = (record: DictationRecord | null, index = 0) =>
+    record!.cards[index]!.draft as DictationTaskDraft
+  const patch = (record: DictationRecord, entryId: string, over: Partial<DictationTaskDraft>) => ({
+    ...record,
+    cards: record.cards.map((card) =>
+      card.entryId === entryId
+        ? { ...card, draft: { ...(card.draft as DictationTaskDraft), ...over } }
+        : card,
+    ),
+  })
+
+  it('getrennte Karten tragen keine, «Rückgängig» stellt sie wieder her', () => {
+    const before = reviewed(LAUNDRY)
+    expect(taskOf(before)).toMatchObject(chain)
+    const result = split(before)
+    expect(taskOf(result.record)).toMatchObject({ steps: [], stepAfter: [] })
+    expect(result.added).toHaveLength(3)
+    expect(undoSplit(result.record, result, ctx)!.cards).toEqual(before.cards)
+    // Auch nach einem Neuladen.
+    const stored = parseRecord(JSON.parse(JSON.stringify(result.record)))!
+    expect(taskOf(undoSplit(stored, splitToUndo(stored, result.added[0]!)!, ctx))).toMatchObject(
+      chain,
+    )
+  })
+
+  it('umbenannt behält, weggelassen überbrückt, später Ergänztes kommt lose ans Ende', () => {
+    const result = split(reviewed(LAUNDRY))
+    const [, second, third] = result.added
+    const renamed = patch(result.record, third!, { title: 'Zusammenlegen' })
+    const without = { ...renamed, cards: renamed.cards.filter((c) => c.entryId !== second) }
+    const more = patch(without, id(1), { steps: ['Bügeln'] })
+    expect(taskOf(undoSplit(more, result, ctx))).toMatchObject({
+      steps: ['Füllen', 'Zusammenlegen', 'Bügeln'],
+      stepAfter: [null, 90, null],
+    })
+  })
+
+  it('Schritte einer getrennten Karte folgen ihrer Zeile, die nächste wird lose', () => {
+    const result = split(reviewed(LAUNDRY))
+    const own = patch(result.record, result.added[0]!, {
+      steps: ['Sortieren', 'Einräumen'],
+      stepAfter: [null, 0],
+    })
+    expect(taskOf(undoSplit(own, result, ctx))).toMatchObject({
+      steps: ['Füllen', 'Sortieren', 'Einräumen', 'In den Trockner', 'Falten'],
+      stepAfter: [null, null, 0, null, 120],
+    })
+  })
+
+  it('Hinweise zu Wartezeiten gehen und kommen mit den Schritten', () => {
+    const before = reviewed({ ...LAUNDRY, stepWaits: [90, 0, 30] })
+    expect(taskOf(before).hints.map((hint) => hint.code)).toEqual(['WAITS_DROPPED'])
+    const result = split(before)
+    expect(taskOf(result.record).hints).toEqual([])
+    expect(taskOf(undoSplit(result.record, result, ctx)).hints).toEqual(taskOf(before).hints)
+  })
+
+  it('zurückgeholte Schritte schalten eine inzwischen gewählte Vorlage aus', () => {
+    const result = split(reviewed(LAUNDRY))
+    const template = { id: 'v', name: 'Wäsche', stepCount: 3, use: true }
+    const chosen = patch(result.record, id(1), { template })
+    expect(taskOf(undoSplit(chosen, result, ctx)).template).toMatchObject({ use: false })
+  })
+
+  it('eine Hauptkarte von vor P4 ist ganz lose', () => {
+    const old = JSON.parse(JSON.stringify(split(reviewed(TASK)).record))
+    delete old.splits[0].original.draft.stepAfter
+    const stored = parseRecord(old)!
+    expect(taskOf(undoSplit(stored, stored.splits![0]!, ctx))).toMatchObject({
+      steps: TASK.steps,
+      stepAfter: [],
+    })
+  })
+})
+
 describe('Zeilen des Felds', () => {
+  const linesOf = (...titles: string[]) => titles.map((title) => ({ title, after: null }))
   const rowsOf = (...titles: string[]) => {
     let n = 0
-    return syncRows([], titles, () => (n += 1))
+    return syncRows([], linesOf(...titles), () => (n += 1))
   }
+  const chained = () => orderRow(orderRow(rowsOf('A', 'B', 'C'), 2, 90), 3, 120)
   it('zweimal dieselbe Zeile entfernen löscht genau einen Punkt', () => {
     const rows = rowsOf('Pass', 'Koffer', 'Katze')
     const once = removeRow(rows, rows[0]!.id)
-    expect(removeRow(once, rows[0]!.id).map((row) => row.text)).toEqual(['Koffer', 'Katze'])
+    expect(removeRow(once, rows[0]!.id).map((row) => row.title)).toEqual(['Koffer', 'Katze'])
   })
   it('behält die Kennungen gleicher Texte und erkennt gleiche Namen', () => {
     const rows = rowsOf('Pass', 'Koffer')
-    expect(syncRows(rows, ['Koffer', 'Neu'], () => 9)).toEqual([
-      { id: 2, text: 'Koffer' },
-      { id: 9, text: 'Neu' },
+    expect(syncRows(rows, linesOf('Koffer', 'Neu'), () => 9)).toEqual([
+      { id: 2, title: 'Koffer', after: null },
+      { id: 9, title: 'Neu', after: null },
     ])
-    expect(renameRow(rows, 2, 'Tasche').map((row) => row.text)).toEqual(['Pass', 'Tasche'])
+    expect(renameRow(rows, 2, 'Tasche').map((row) => row.title)).toEqual(['Pass', 'Tasche'])
     expect(hasStep(rows, 'pass')).toBe(true)
     expect(hasStep(rows, 'pass', 1)).toBe(false)
+  })
+  it('entfernen überbrückt, umbenennen behält die Abhängigkeit', () => {
+    expect(removeRow(chained(), 2)).toEqual([
+      { id: 1, title: 'A', after: null },
+      { id: 3, title: 'C', after: 90 },
+    ])
+    expect(removeRow(chained(), 1).map((row) => row.after)).toEqual([null, 120])
+    expect(renameRow(chained(), 2, 'Neu')[1]).toEqual({ id: 2, title: 'Neu', after: 90 })
+  })
+  it('verschieben nimmt die Kennung mit und nennt eine entfallene Wartezeit', () => {
+    expect(moveRow(chained(), 2, 'down')).toEqual({
+      rows: [
+        { id: 1, title: 'A', after: null },
+        { id: 3, title: 'C', after: 90 },
+        { id: 2, title: 'B', after: 0 },
+      ],
+      droppedWaitsAfter: ['B'],
+    })
+    for (const [row, direction] of [
+      [1, 'up'],
+      [3, 'down'],
+      [9, 'up'],
+    ] as const) {
+      expect(moveRow(chained(), row, direction)).toEqual({
+        rows: chained(),
+        droppedWaitsAfter: [],
+      })
+    }
+  })
+  it('die Meldung nennt jede entfallene Wartezeit', () => {
+    expect(droppedWaitsText([])).toBeNull()
+    expect(droppedWaitsText(['A'])).toBe('Wartezeit nach «A» entfällt.')
+    expect(droppedWaitsText(['A', 'B', 'C'])).toBe('Wartezeiten nach «A», «B» und «C» entfallen.')
+  })
+  it('ergänzen verlängert eine Kette, sonst kommt der Schritt lose dazu', () => {
+    expect(appendRow(chained(), 4, 'D').at(-1)).toEqual({ id: 4, title: 'D', after: 0 })
+    expect(appendRow(rowsOf('A', 'B'), 4, 'D').at(-1)).toEqual({ id: 4, title: 'D', after: null })
   })
 })
 
@@ -381,6 +508,7 @@ describe('Aus einer Änderung eine neue Aufgabe', () => {
       {
         entryId: id(1),
         relist: false,
+        template: null,
         duplicate: {
           source: 'EXISTING' as const,
           entityKind: 'TASK' as const,

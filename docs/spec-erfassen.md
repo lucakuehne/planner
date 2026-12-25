@@ -6,6 +6,12 @@
 > mehr gemerkt; «+ Neu» wählt keine Art der Ansicht mehr vor. Wo die Abschnitte 3 bis 19 anderes
 > sagen, gilt Abschnitt 20.
 
+> **Hinweis (25.12.2026, `docs/entwurf-mehrteilige-aufgaben.md`, 19):** «Aus Vorlage …» im Formular
+> «Aufgabe» bietet auch Vorlagen mit Schritten an («Wäsche waschen · 3 Schritte»). Gewählt zeigt das
+> Formular die Schritte schreibgeschützt; «Anlegen» legt alles an. «Vorlage entfernen» oder die leere
+> Auswahl hebt die Wahl auf, die Eingaben bleiben. Im Entwurf aus dem Diktat gibt es keine
+> Vorlagenwahl.
+
 > **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, D1):** In der
 > Diktat-Prüfliste haben Aufgaben-Karten das Feld **«Orte»** (dieselbe Ortsauswahl wie das
 > Formular, dazu gelbe Marken für Orte, die erst das Übernehmen anlegt, und eine Auswahl bei

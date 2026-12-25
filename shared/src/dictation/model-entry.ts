@@ -151,6 +151,8 @@ export const DICTATION_UNSURE_FIELDS = [
   'places',
   'removePlaces',
   'steps',
+  'stepsInOrder',
+  'stepWaits',
   'shipmentType',
   'merchant',
   'pickupPlace',
@@ -235,6 +237,13 @@ export const dictationModelEntrySchema = z.strictObject({
    * Titel. Mit Vorgabe für ältere gespeicherte Formen.
    */
   steps: z.array(z.string()).default([]),
+  /** Die Punkte in `steps` kommen ausdrücklich nacheinander (P4). Mit Vorgabe wie `steps`. */
+  stepsInOrder: z.boolean().default(false),
+  /**
+   * Gesagte Wartezeit in Minuten **nach** dem Punkt an derselben Stelle von
+   * `steps`, sonst 0. Umgerechnet wird nur in `orderFromModel`.
+   */
+  stepWaits: z.array(z.number().int()).default([]),
 
   // Sendung
   shipmentType: z.enum(DICTATION_SHIPMENT_TYPES),

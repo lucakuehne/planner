@@ -81,6 +81,10 @@ export interface TaskRow {
   not_needed: string[] | null
   /** Die Serie gibt es (`series_id` kann auf eine fehlende zeigen). */
   series_alive?: boolean
+  /** Spalte der Aufgabe; Name und Zahl der Schritte nur bei einer lebenden Vorlage. */
+  template_id: string | null
+  template_name: string | null
+  template_step_count: number | null
 }
 
 export interface TaskRelations {
@@ -167,6 +171,10 @@ export function toTaskDto(row: TaskRow, relations: TaskRelations, now: Date): Ta
           : null,
     seriesId: row.series_id,
     planSlot,
+    template:
+      row.template_id !== null && row.template_name !== null
+        ? { id: row.template_id, name: row.template_name, stepCount: row.template_step_count ?? 0 }
+        : null,
 
     places,
     // Ein gelöschter Laden verschwindet aus dem DTO; die Spalte bleibt stehen,
@@ -261,6 +269,11 @@ export const TASK_SELECT = `
   rs.after_completion_unit  AS series_after_completion_unit,
   (rs.prototype->>'dueOffsetDays')::int AS series_due_offset_days,
   (rs.id IS NOT NULL) AS series_alive,
+  tpl.name AS template_name,
+  CASE WHEN tpl.id IS NULL THEN NULL ELSE (
+    SELECT count(*)::int FROM template_items tpi
+     WHERE tpi.template_id = tpl.id AND tpi.parent_item_id IS NOT NULL
+  ) END AS template_step_count,
   -- Besorgen: die Wochentag-Einrastung eines Wocheneinkaufs, der Laden (nur
   -- nicht gelöscht) und was an diesem Gang noch hängt.
   rs.prototype->'planSlot' AS series_plan_slot,
@@ -299,6 +312,7 @@ export const TASK_SELECT = `
 export const TASK_JOINS = `
   FROM tasks t
   LEFT JOIN recurrence_series rs ON rs.id = t.series_id
+  LEFT JOIN templates tpl ON tpl.id = t.template_id AND tpl.deleted_at IS NULL
   JOIN statuses s ON s.id = t.status_id
   LEFT JOIN users au ON au.id = t.assignee_user_id
   LEFT JOIN shops sh ON sh.id = t.shop_id AND sh.deleted_at IS NULL

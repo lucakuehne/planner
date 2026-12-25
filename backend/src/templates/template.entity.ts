@@ -6,11 +6,10 @@ import { User } from '../users/user.entity'
 import { Workspace } from '../workspaces/workspace.entity'
 
 /**
- * Eine Vorlage: Feld-Vorbefüllung **eines** Objekts.
+ * Eine Vorlage: Feld-Vorbefüllung eines Objekts, bei Aufgaben samt Schritten.
  *
- * Die Werte stehen nicht hier, sondern in genau einer Zeile von
- * `template_items`. Heute ist das ein Umweg; er hält Ablaufvorlagen offen,
- * ohne dass es sie gibt.
+ * Die Werte stehen in `template_items`: eine Zeile für das Objekt selbst, dazu
+ * eine je Schritt.
  */
 @Entity('templates')
 @Unique('ux_templates_workspace_id_id', ['workspaceId', 'id'])

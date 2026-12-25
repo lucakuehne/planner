@@ -166,6 +166,7 @@ describe('describeTemplate', () => {
           {
             id: 'i',
             position: 0,
+            parentItemId: null,
             entityType: 'EVENT',
             payload: {
               title: 'Coiffeur',
@@ -187,6 +188,7 @@ describe('describeTemplate', () => {
           {
             id: 'i',
             position: 0,
+            parentItemId: null,
             entityType: 'TASK',
             payload: { title: 'Coiffeur anrufen', notNeeded: ['PLACE'] },
           },
@@ -195,11 +197,31 @@ describe('describeTemplate', () => {
     ).toBe('„Coiffeur anrufen" · Nicht nötig: Ort')
   })
 
+  it('zählt die Schritte', () => {
+    const item = (position: number, payload: Record<string, unknown>) => ({
+      id: `i${position}`,
+      position,
+      parentItemId: position === 0 ? null : 'i0',
+      entityType: 'TASK' as const,
+      payload,
+    })
+    expect(
+      describeTemplate({
+        entityType: 'TASK',
+        items: [
+          item(0, { title: 'Wäsche waschen', estimatedDurationMinutes: 15 }),
+          item(1, { title: 'Maschine füllen' }),
+          item(2, { title: 'In den Trockner' }),
+        ],
+      }),
+    ).toBe('„Wäsche waschen" · 15 min · 2 Schritte')
+  })
+
   it('sagt es, wenn eine Vorlage nichts vorbefüllt', () => {
     expect(
       describeTemplate({
         entityType: 'TASK',
-        items: [{ id: 'i', position: 0, entityType: 'TASK', payload: {} }],
+        items: [{ id: 'i', position: 0, parentItemId: null, entityType: 'TASK', payload: {} }],
       }),
     ).toBe('ohne Werte')
   })

@@ -164,6 +164,12 @@ export const taskSchema = z.object({
    * 17:30») — aus dem Serienprototyp. `null` ohne Serie oder ohne Einrastung.
    */
   planSlot: planSlotSchema.nullable(),
+  /**
+   * Die Vorlage, aus der diese Aufgabe stammt oder als die sie gespeichert
+   * wurde: Die nächste Wiederholung nimmt ihre Schritte von dort. Nur auf
+   * oberster Ebene; `null` auch, wenn es die Vorlage nicht mehr gibt.
+   */
+  template: z.object({ id: z.string(), name: z.string(), stepCount: z.number() }).nullable(),
 
   // ── Orte und Besorgen ──
   /**
@@ -265,6 +271,12 @@ const shopIdField = {
 export const createTaskSchema = z.object({
   ...taskWritableFields,
   ...shopIdField,
+  /**
+   * Die gewählte Vorlage: Der Server legt ihre Schritte mit an. Die übrigen
+   * Felder schickt der Aufrufer selbst. Wie `shopId` nicht in
+   * `taskWritableFields`; nachträglich ändert es niemand.
+   */
+  templateId: z.string().nullable().optional(),
 })
 export type CreateTaskRequest = z.infer<typeof createTaskSchema>
 
@@ -300,7 +312,8 @@ export const completeTaskSchema = z.object({
 })
 export type CompleteTaskRequest = z.infer<typeof completeTaskSchema>
 
-const waitMinutes = z
+/** Eine Wartezeit in Minuten; `null` heisst keine. */
+export const waitMinutesSchema = z
   .number()
   .int('Die Wartezeit wird in ganzen Minuten angegeben.')
   .min(1, 'Zwischen 1 Minute und 7 Tagen.')
@@ -311,11 +324,11 @@ export const createDependencySchema = z.object({
   /** Die Aufgabe, auf die gewartet wird. */
   blockedByTaskId: z.string(),
   /** Wartezeit nach dieser Aufgabe; `null` oder ohne Angabe keine. */
-  waitMinutes: waitMinutes.optional(),
+  waitMinutes: waitMinutesSchema.optional(),
 })
 export type CreateDependencyRequest = z.infer<typeof createDependencySchema>
 
-export const updateDependencySchema = z.object({ waitMinutes })
+export const updateDependencySchema = z.object({ waitMinutes: waitMinutesSchema })
 export type UpdateDependencyRequest = z.infer<typeof updateDependencySchema>
 
 // ── Filter ───────────────────────────────────────────────────────────────────

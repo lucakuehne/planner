@@ -12,6 +12,7 @@ import FormField from '@/components/FormField.vue'
 import PlaceCombo from '@/components/place/PlaceCombo.vue'
 import PlacePicker from '@/components/place/PlacePicker.vue'
 import TagPicker from '@/components/TagPicker.vue'
+import TemplateStepList from '@/components/template/TemplateStepList.vue'
 import { TAGS_ENABLED } from '@/lib/features'
 import Alert from '@/components/ui/Alert.vue'
 import Button from '@/components/ui/Button.vue'
@@ -32,6 +33,7 @@ import {
   type TemplatePlaces,
 } from '@/composables/useTemplates'
 import { FIELD_LABELS } from '@/lib/completeness'
+import { templateStepCount } from '@/lib/template-steps'
 
 /**
  * Vorlagen verwalten.
@@ -39,6 +41,9 @@ import { FIELD_LABELS } from '@/lib/completeness'
  * Eine Vorlage befüllt **ein** Objekt vor — hier stehen genau die Felder, die
  * sie tragen darf. Feste Daten und Uhrzeiten fehlen absichtlich: die setzt,
  * wer das Objekt anlegt. Bei Terminen tritt die **Länge** an ihre Stelle.
+ *
+ * Schritte zeigt der Editor nur an. Geändert werden sie an einer Aufgabe, die
+ * man unter demselben Namen wieder als Vorlage speichert.
  */
 const templates = useTemplates()
 const createTemplate = useCreateTemplate()
@@ -71,6 +76,8 @@ interface Draft {
   places: TemplatePlaces
   /** Der gespeicherte Stand — damit Werte ohne Editorfeld erhalten bleiben. */
   original: Record<string, unknown>
+  /** Die Vorlage selbst, wenn sie Schritte trägt. */
+  withSteps: TemplateDto | null
 }
 
 const draft = ref<Draft | null>(null)
@@ -93,6 +100,7 @@ function open(entityType: 'TASK' | 'EVENT', template: TemplateDto | null = null)
     event: eventTemplateToForm(payload),
     places: templatePlaces(payload),
     original: payload,
+    withSteps: template && templateStepCount(template) > 0 ? template : null,
   }
 }
 
@@ -115,7 +123,9 @@ async function submit(): Promise<void> {
     draft.value = null
   } catch (caught) {
     error.value =
-      caught instanceof ApiError ? caught.message : 'Die Vorlage konnte nicht gespeichert werden.'
+      caught instanceof ApiError
+        ? (caught.fieldErrors.name ?? caught.message)
+        : 'Die Vorlage konnte nicht gespeichert werden.'
   }
 }
 
@@ -169,7 +179,9 @@ async function remove(id: string): Promise<void> {
           >
             <div class="min-w-0 flex-1">
               <p class="text-sm font-medium">{{ template.name }}</p>
-              <p class="truncate text-xs text-muted-foreground">{{ describeTemplate(template) }}</p>
+              <p class="break-words text-xs text-muted-foreground">
+                {{ describeTemplate(template) }}
+              </p>
             </div>
             <Button size="sm" variant="ghost" @click="open(template.entityType, template)">
               Bearbeiten
@@ -184,7 +196,12 @@ async function remove(id: string): Promise<void> {
               Löschen
             </Button>
             <template v-else>
-              <span class="text-sm text-muted-foreground">Wirklich löschen?</span>
+              <span class="text-sm text-muted-foreground">
+                Wirklich löschen?
+                <template v-if="templateStepCount(template) > 0">
+                  Bestehende Aufgaben behalten ihre Schritte, neue Wiederholungen kommen ohne.
+                </template>
+              </span>
               <Button
                 size="sm"
                 variant="destructive"
@@ -282,6 +299,12 @@ async function remove(id: string): Promise<void> {
                 class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
               />
             </FormField>
+            <TemplateStepList v-if="draft.withSteps" :template="draft.withSteps" heading="Schritte">
+              <p class="text-xs text-muted-foreground">
+                Schritte änderst du so: Vorlage anwenden, Aufgabe anpassen, als Vorlage speichern
+                und überschreiben.
+              </p>
+            </TemplateStepList>
           </template>
 
           <!-- Termin -->

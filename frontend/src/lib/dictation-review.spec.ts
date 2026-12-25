@@ -28,6 +28,7 @@ import {
   applyParseFailure,
   applyParseResponse,
   applyTargetsResponse,
+  applyTemplateAnswer,
   cardsFromParse,
   checkedCount,
   clearPendingCommit,
@@ -35,6 +36,7 @@ import {
   commitNotice,
   commitRequestOf,
   emptyTally,
+  errandsOf,
   type CommitTally,
   commitSurelyRejected,
   draftPatch,
@@ -121,6 +123,8 @@ function modelEntry(overrides: Partial<DictationModelEntry> = {}): DictationMode
     targetPlace: '',
     removePlaces: [],
     steps: [],
+    stepsInOrder: false,
+    stepWaits: [],
     shiftMinutes: 0,
     targetDate: date,
     targetTime: time,
@@ -142,6 +146,9 @@ function taskDraft(overrides: Partial<DictationTaskDraft> = {}): DictationTaskDr
     estimatedMinutes: null,
     places: [],
     steps: [],
+    stepAfter: [],
+    template: null,
+    errands: [],
     tagIds: [],
     ...overrides,
   }
@@ -315,7 +322,7 @@ describe('Prüfliste: Haken und Senden', () => {
         },
       ],
     }
-    const request = commitRequestOf(rec, rec.cards)
+    const request = commitRequestOf(rec, rec.cards, [])
     expect(request.dictationId).toBe(rec.dictationId)
     expect(request.entries.map((e) => [e.entryId, e.dictatedAt, e.draft.kind])).toEqual([
       [first.entryId, '2026-12-02T09:00:00.000Z', 'TASK'],
@@ -440,7 +447,9 @@ describe('Prüfliste: nach dem Übernehmen', () => {
     const task = card(taskDraft())
     const rec = record([hint, task])
     expect(sendableCards(rec.cards)).toEqual([task])
-    expect(commitRequestOf(rec, rec.cards).entries.map((e) => e.entryId)).toEqual([task.entryId])
+    expect(commitRequestOf(rec, rec.cards, []).entries.map((e) => e.entryId)).toEqual([
+      task.entryId,
+    ])
     const after = applyCommitResults(rec, [
       {
         entryId: task.entryId,
@@ -619,8 +628,8 @@ describe.runIf(s1Ready)('Prüfliste mit Duplikaten (braucht S1)', () => {
       before,
       {
         results: [
-          { entryId: milk.entryId, duplicate: existing, relist: false },
-          { entryId: bread.entryId, duplicate: null, relist: false },
+          { entryId: milk.entryId, duplicate: existing, relist: false, template: null },
+          { entryId: bread.entryId, duplicate: null, relist: false, template: null },
         ],
       },
       ctx,
@@ -654,7 +663,7 @@ describe.runIf(s1Ready)('Prüfliste mit Duplikaten (braucht S1)', () => {
     })
     const rechecked = applyDuplicatesResponse(
       record([milk]),
-      { results: [{ entryId: milk.entryId, duplicate: existing, relist: false }] },
+      { results: [{ entryId: milk.entryId, duplicate: existing, relist: false, template: null }] },
       ctx,
     )
     expect(rechecked.cards[0]!.checked).toBe(true)
@@ -918,6 +927,165 @@ describe('Aufteilen: Fehler führen in die Warteschlange oder zurück ins Feld (
   })
 })
 
+describe('Vorlage auf der Karte', () => {
+  const ctx = { today: '2026-12-02', shops: [], tagIds: [] }
+  const match = { id: 'v1', name: 'Wäsche waschen', stepCount: 3, exact: true }
+  const chosen = { id: 'v1', name: 'Wäsche waschen', stepCount: 3, use: true }
+  const laundry = (over: Partial<DictationTaskDraft> = {}, card_: Partial<DictationCard> = {}) =>
+    card(taskDraft({ title: 'Wäsche waschen', ...over }), card_)
+  /** `chosen` nennt der Server, sobald die Karte eine Vorlage trägt. */
+  const answer = (
+    c: DictationCard,
+    template: typeof match | null,
+    chosen: { id: string; name: string; stepCount: number } | null = template,
+  ) => ({
+    results: [{ entryId: c.entryId, duplicate: null, relist: false, template, chosen }],
+  })
+  const templateOf = (rec: DictationRecord) => (rec.cards[0]!.draft as DictationTaskDraft).template
+
+  it('ein genauer Treffer schaltet sich ein, vor dem Senden aber nie', () => {
+    const c = laundry()
+    expect(templateOf(applyDuplicatesResponse(record([c]), answer(c, match), ctx))).toEqual(chosen)
+    expect(
+      templateOf(
+        applyDuplicatesResponse(record([c]), answer(c, match), ctx, { newMatchOn: false }),
+      ),
+    ).toEqual({ ...chosen, use: false })
+    // Was die Person sah und stehen liess, bleibt auch vor dem Senden an.
+    const seen = laundry({ template: chosen })
+    expect(
+      templateOf(
+        applyDuplicatesResponse(record([seen]), answer(seen, match), ctx, { newMatchOn: false }),
+      ),
+    ).toEqual(chosen)
+  })
+
+  it('weggefallen und eingeschaltet: Haken weg, Prüfliste bleibt offen; ausgeschaltet: still', () => {
+    const on = laundry({ template: chosen })
+    const gone = applyDuplicatesResponse(record([on]), answer(on, null), ctx)
+    expect(gone.cards[0]).toMatchObject({ checked: false, lostCheck: true })
+    expect(gone.cards[0]!.draft).toMatchObject({
+      template: null,
+      hints: [{ code: 'TEMPLATE_GONE', detail: 'Wäsche waschen' }],
+    })
+    expect(shouldCloseRecord(gone)).toBe(false)
+    // Erneut angehakt geht die Aufgabe ohne Schritte hinaus.
+    const again = { ...gone, cards: gone.cards.map(toggleCard) }
+    const second = applyDuplicatesResponse(again, answer(on, null), ctx, { newMatchOn: false })
+    expect(sendableCards(second.cards)).toHaveLength(1)
+
+    const off = laundry({ template: { ...chosen, use: false } })
+    const quiet = applyDuplicatesResponse(record([off]), answer(off, null), ctx)
+    expect(quiet.cards[0]).toMatchObject({ checked: true, lostCheck: false })
+    expect(quiet.cards[0]!.draft).toMatchObject({ template: null, hints: [] })
+  })
+
+  it('eine eingeschaltete bleibt, solange es sie gibt; gefragt wird mit ihrer Kennung', () => {
+    const on = laundry({ template: chosen })
+    expect(duplicatesRequestOf([on])!.entries[0]).toMatchObject({ templateId: 'v1' })
+    expect(duplicatesRequestOf([laundry()])!.entries[0]).not.toHaveProperty('templateId')
+    const now = { id: 'v1', name: 'Kochwäsche', stepCount: 2 }
+    const kept = applyDuplicatesResponse(record([on]), answer(on, null, now), ctx)
+    expect(templateOf(kept)).toEqual({ ...now, use: true })
+    expect(kept.cards[0]).toMatchObject({ checked: true, lostCheck: false })
+  })
+
+  it('nach eigenen Schritten im Diktat schaltet sich keine Vorlage selbst ein', () => {
+    const c = laundry({}, { modelEntry: modelEntry({ steps: ['Füllen', 'Falten'] }) })
+    const next = applyDuplicatesResponse(record([c]), answer(c, match), ctx)
+    expect(templateOf(next)).toEqual({ ...chosen, use: false })
+  })
+
+  it('eine verspätete Antwort zum alten Titel bringt keine Vorlage', () => {
+    const old = laundry()
+    const asked = duplicatesRequestOf([old])!.entries
+    const renamed = { ...old, draft: { ...old.draft, title: 'Keller putzen' } } as DictationCard
+    const next = applyDuplicatesResponse(record([renamed]), answer(old, match), ctx, { asked })
+    expect(templateOf(next)).toBeNull()
+  })
+
+  it('ungewisse Karten bleiben unberührt', () => {
+    const c = laundry({ template: chosen })
+    const rec = markPendingCommit(record([c]), [c.entryId])
+    expect(applyDuplicatesResponse(rec, answer(c, null), ctx).cards[0]).toEqual(c)
+    const [asked] = duplicatesRequestOf([c])!.entries
+    expect(applyTemplateAnswer(rec, asked!, { template: null, chosen: null })).toBe(rec)
+  })
+
+  it('nach einem neuen Titel zählt nur die Vorlage, und nur zum heutigen Titel', () => {
+    const c = laundry()
+    const rec = record([c])
+    const [asked] = duplicatesRequestOf([c])!.entries
+    const found = { template: match }
+    expect(applyTemplateAnswer(rec, { ...asked!, title: 'Wäsche' }, found)).toBe(rec)
+    // Nichts Neues: dasselbe Objekt, sonst zeichnete sich die Karte beim Tippen neu.
+    expect(applyTemplateAnswer(rec, asked!, { template: null })).toBe(rec)
+    const next = applyTemplateAnswer(rec, asked!, found)
+    expect(next.cards).toEqual([
+      { ...c, draft: { ...(c.draft as DictationTaskDraft), template: chosen } },
+    ])
+  })
+})
+
+describe('Einkaufsgang', () => {
+  const HARDWARE = { id: 'bau', name: 'Baumarkt', kind: 'STORE' as const }
+  const at = [{ kind: 'MATCH' as const, shopId: 'bau' }]
+  const cable = () =>
+    card(taskDraft({ title: 'Kabel verlegen', steps: ['Planen', 'Einkauf Baumarkt'] }))
+  const errandsSent = (rec: DictationRecord, cards: DictationCard[]) =>
+    commitRequestOf(rec, cards, [HARDWARE]).entries.map(({ draft }) =>
+      draft.kind === 'TASK' ? draft.errands : null,
+    )
+  const errand = { title: 'Einkauf Baumarkt', shop: at[0] }
+  const saved = (c: DictationCard, kind: 'TASK' | 'ITEM') => ({
+    entryId: c.entryId,
+    status: 'CREATED' as const,
+    kind,
+    id: `id-${c.entryId}`,
+    createdShopIds: [],
+    noop: false,
+    undoable: false,
+    error: null,
+  })
+
+  it('gilt über Paketgrenzen; die Karte selbst bleibt ohne', () => {
+    const task = cable()
+    const rec = record([task, card(itemDraft({ shops: at }))])
+    expect(errandsSent(rec, [task])).toEqual([[errand]])
+    expect((rec.cards[0]!.draft as DictationTaskDraft).errands).toEqual([])
+  })
+
+  it('nicht bei abgewählter, roter oder anderswo nötiger Besorgung', () => {
+    const task = cable()
+    for (const other of [
+      card(itemDraft({ shops: at }), { checked: false }),
+      card(itemDraft({ shops: at, flags: [{ ...red, field: 'title' }] })),
+      card(itemDraft({ shops: [{ kind: 'NEW', newShop: 'Coop' }] })),
+      card(itemDraft({ shops: at }), { sectionId: 's2' }),
+    ]) {
+      expect(errandsOf(record([task, other]), [HARDWARE]).size).toBe(0)
+    }
+  })
+
+  it('bleibt, wenn die Besorgung schon gespeichert ist, auch nach einem Neuladen', () => {
+    const task = cable()
+    const item = card(itemDraft({ shops: at }))
+    const { record: rest } = applyCommitResults(record([task, item]), [saved(item, 'ITEM')])
+    expect(rest.cards).toEqual([task])
+    expect(errandsSent(rest, [task])).toEqual([[errand]])
+    const stored = parseRecord(JSON.parse(JSON.stringify(rest)))!
+    expect(errandsSent(stored, stored.cards)).toEqual([[errand]])
+  })
+
+  it('eine zweite Aufgabe bekommt denselben Gang nicht nochmals', () => {
+    const [first, second, item] = [cable(), cable(), card(itemDraft({ shops: at }))]
+    const start = record([first, second, item])
+    expect(errandsSent(start, start.cards)).toEqual([[errand], [], null])
+    const { record: rest } = applyCommitResults(start, [saved(first, 'TASK'), saved(item, 'ITEM')])
+    expect(errandsSent(rest, rest.cards)).toEqual([[]])
+  })
+})
+
 describe('Übernehmen: verlorene Antwort (Lens 3, Nr. 2)', () => {
   it('ungewisse Karten bekommen bei der Neuprüfung keine Duplikat-Marke ihrer selbst', () => {
     const own = card(taskDraft())
@@ -936,6 +1104,7 @@ describe('Übernehmen: verlorene Antwort (Lens 3, Nr. 2)', () => {
               match: 'TITLE',
             },
             relist: false,
+            template: null,
           },
         ],
       },
@@ -1092,7 +1261,7 @@ describe('Änderungskarten in der Prüfliste', () => {
   it('commitRequestOf schickt Änderungen mit; duplicatesRequestOf nicht', () => {
     const change = card(changeDraft())
     const r = record([change])
-    expect(commitRequestOf(r, [change]).entries.map((e) => e.draft.kind)).toEqual(['CHANGE'])
+    expect(commitRequestOf(r, [change], []).entries.map((e) => e.draft.kind)).toEqual(['CHANGE'])
     expect(duplicatesRequestOf([change])).toBeNull()
   })
 

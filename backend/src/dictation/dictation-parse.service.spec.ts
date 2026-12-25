@@ -181,6 +181,7 @@ function setup(
     }),
   }
   const targets = { candidates: vi.fn(async () => [PHYSIO_TARGET]) }
+  const templates = { candidates: vi.fn(async () => []) }
   const scopes = {
     forUser: vi.fn(async () => new Scope(USER, WS, options.role ?? 'OWNER')),
   }
@@ -194,8 +195,10 @@ function setup(
     results as never,
     duplicates as never,
     targets as never,
+    templates as never,
   )
   return {
+    templates,
     service,
     runs,
     saved,
@@ -707,6 +710,7 @@ describe('DictationParseService.parse', () => {
         t.results as never,
         t.duplicates as never,
         t.targets as never,
+        t.templates as never,
       )
       expect(await httpError(failing.parse(ctx, parseRequest()))).toMatchObject({
         status: 503,

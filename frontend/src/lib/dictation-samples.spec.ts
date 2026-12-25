@@ -193,6 +193,29 @@ describe('Anzeige', () => {
     expect(sampleSummary({ kept: 3, edited: 0, discarded: 0 })).toBe('3 unverändert')
   })
 
+  it('nennt die Reihenfolge ab dem zweiten Schritt', () => {
+    const side = (stepAfter?: string[]) => ({
+      kind: 'TASK' as const,
+      values: { title: 'Wäsche', ...(stepAfter ? { stepAfter } : {}) },
+    })
+    const row = (proposed?: string[], adopted?: string[]) =>
+      sampleRows({
+        entryId: A,
+        result: 'EDITED',
+        duplicate: false,
+        separate: [],
+        changes: [],
+        proposed: side(proposed),
+        adopted: side(adopted),
+      }).find(({ field }) => field === 'stepAfter')
+    expect(row(['', '0', '', '90'], undefined)).toMatchObject({
+      label: 'Reihenfolge',
+      proposed: 'nach vorherigem, lose, nach vorherigem · Wartezeit 1 h 30 min',
+      adopted: '–',
+    })
+    expect(row()).toBeUndefined()
+  })
+
   it('stellt Vorschlag und Übernommenes gegenüber, ohne leere Felder', () => {
     const rows = sampleRows(
       {

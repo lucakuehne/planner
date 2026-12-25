@@ -106,6 +106,8 @@ function modelEntry(): DictationModelEntry {
     targetPlace: '',
     removePlaces: [],
     steps: [],
+    stepsInOrder: false,
+    stepWaits: [],
     shiftMinutes: 0,
     targetDate: date,
     targetTime: time,
@@ -126,6 +128,9 @@ function taskDraft(): DictationTaskDraft {
     estimatedMinutes: null,
     places: [],
     steps: [],
+    stepAfter: [],
+    template: null,
+    errands: [],
     tagIds: [],
   }
 }

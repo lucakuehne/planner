@@ -1,11 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import {
-  describeReadyAt,
-  EMPTY_CHANGE_VALUES,
-  toLocal,
-  type DictationChangeDraft,
-  type DictationTargetCandidate,
-} from '@planner/shared'
+import { describeReadyAt, toLocal } from '@planner/shared'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ChangeFeedService, type ReadyJob } from '../src/activity/change-feed.service'
 import { AutomationDispatcher } from '../src/automation/automation-dispatcher.service'
@@ -13,7 +7,12 @@ import { DependencyWait1788720000000 } from '../src/database/migrations/17887200
 import { BriefingService } from '../src/notifications/briefing.service'
 import { StepReadyService } from '../src/notifications/step-ready.service'
 import { lockTaskGraph } from '../src/tasks/task-lock'
-import { commitOk, enableFakeDictation, fixDictationClock } from './dictation-helpers'
+import {
+  dictateChange,
+  enableFakeDictation,
+  fixDictationClock,
+  undoDictated,
+} from './dictation-helpers'
 import {
   createFirstUser,
   createShipment,
@@ -206,39 +205,9 @@ async function ruleSets(category: string, id: string): Promise<any> {
 
 const undoRun = (id: string) => ok(luca.client.post(`/automation/runs/${id}/undo`, {}))
 
-/** «… erledigt» bzw. «… löschen» per Diktat. */
-async function dictate(id: string, title: string, op: 'DONE' | 'DELETE'): Promise<any> {
-  const query = { title, day: null, dayFlexible: false, time: null, shop: null }
-  const { results } = await ok(
-    luca.client.post('/capture/dictation/targets', {
-      entries: [
-        { entryId: randomUUID(), op, targetKind: 'TASK', query, targetId: id, ready: false },
-      ],
-    }),
-  )
-  const chosen = results[0].candidates.find((c: DictationTargetCandidate) => c.entityId === id)
-  const draft: DictationChangeDraft = {
-    kind: 'CHANGE',
-    title,
-    fragment: 'erfunden',
-    flags: [],
-    hints: [],
-    duplicate: null,
-    op,
-    targetKind: 'TASK',
-    query,
-    candidates: [chosen],
-    targetState: 'FOUND',
-    targetId: id,
-    changes: { ...EMPTY_CHANGE_VALUES },
-  }
-  const entryId = randomUUID()
-  const [result] = await commitOk(luca, [{ entryId, draft }])
-  return { ...result, entryId }
-}
-
-const undoDictation = async (entryId: string): Promise<any> =>
-  (await ok(luca.client.post('/capture/dictation/undo', { entryIds: [entryId] }))).results[0]
+const dictate = (id: string, title: string, op: 'DONE' | 'DELETE') =>
+  dictateChange(luca, id, title, op)
+const undoDictation = (entryId: string) => undoDictated(luca, entryId)
 
 // ── ready_at über jeden Weg ──────────────────────────────────────────────────
 

@@ -19,6 +19,7 @@ import { DictationResultsService } from './dictation-results.service'
 import { DictationRun } from './dictation-run.entity'
 import { DictationRunsService } from './dictation-runs.service'
 import { DictationTargetsService } from './dictation-targets.service'
+import { DictationTemplatesService } from './dictation-templates.service'
 import { DictationController } from './dictation.controller'
 import { DictationSample } from './samples/dictation-sample.entity'
 import { DictationSamplesController } from './samples/dictation-samples.controller'
@@ -59,6 +60,7 @@ import { DictationSamplesService } from './samples/dictation-samples.service'
     DictationResultsService,
     DictationDuplicatesService,
     DictationTargetsService,
+    DictationTemplatesService,
     DictationChangeService,
     DictationParseService,
     DictationCommitService,

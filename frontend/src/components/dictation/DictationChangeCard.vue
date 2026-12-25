@@ -7,6 +7,7 @@ import {
   changeOpLabel,
   changeSummary,
   selectedCandidate,
+  stepLinesOf,
   type DictationChangeDraft,
   type DictationChangeOp,
   type DictationChangeValues,
@@ -16,6 +17,7 @@ import {
   type DictationShopRef,
   type PlainDate,
   type ShopDto,
+  type StepLine,
 } from '@planner/shared'
 import {
   CalendarClock,
@@ -94,6 +96,8 @@ const noTarget = computed(() => draft.value.candidates.length === 0)
 const red = computed(() => isRed(draft.value))
 /** Schritte, die dazukommen sollen (ohne gewählte Aufgabe steht kein «nachher» da). */
 const steps = computed(() => stepsOf(draft.value))
+/** Angehängt wird immer lose, darum nur Titel. */
+const stepRows = computed(() => stepLinesOf({ steps: steps.value }))
 /** «Neue Aufgabe ‹…› mit diesen Schritten» steht da und ersetzt «Stattdessen neu anlegen». */
 const offersNewTask = computed(() => !selected.value && steps.value.length > 0)
 
@@ -169,6 +173,10 @@ const dateOrNull = (event: Event): string | null => valueOf(event) || null
 
 function edit(patch: Partial<DictationChangeValues>): void {
   dictation.editChange(entryId.value, patch)
+}
+
+function editSteps(rows: readonly StepLine[]): void {
+  edit({ steps: rows.length > 0 ? rows.map((row) => row.title) : null })
 }
 
 function setOp(op: DictationChangeOp): void {
@@ -626,8 +634,8 @@ function createInstead(toKind: DictationEntityKind): void {
           </div>
           <DictationStepsField
             label="Neue Schritte"
-            :model-value="steps"
-            @update:model-value="edit({ steps: $event.length > 0 ? $event : null })"
+            :model-value="stepRows"
+            @update:model-value="editSteps"
           />
         </template>
 
@@ -753,8 +761,8 @@ function createInstead(toKind: DictationEntityKind): void {
       <DictationStepsField
         v-else-if="draft.op === 'UPDATE' && draft.targetKind === 'TASK'"
         label="Neue Schritte"
-        :model-value="steps"
-        @update:model-value="edit({ steps: $event.length > 0 ? $event : null })"
+        :model-value="stepRows"
+        @update:model-value="editSteps"
       />
 
       <div class="flex flex-wrap items-center gap-2">

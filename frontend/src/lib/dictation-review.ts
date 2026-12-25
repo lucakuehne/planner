@@ -4,7 +4,9 @@ import {
   addLocalDays,
   changeOpLabel,
   applyChange,
+  applyTemplateCheck,
   draftDays,
+  errandSteps,
   formatDictationDay,
   initialChecked,
   isRedChange,
@@ -25,6 +27,7 @@ import {
   type DictationDuplicatesRequest,
   type DictationDuplicatesResponse,
   type DictationEntityKind,
+  type DictationErrand,
   type DictationParseResponse,
   type DictationRecheckContext,
   type DictationStatusDto,
@@ -33,9 +36,15 @@ import {
   type DictationTargetsResponse,
   type DictationUndoResultDto,
   type PlainDate,
+  type ShopKind,
 } from '@planner/shared'
 import { ApiError } from '@/api/client'
-import type { DictationCard, DictationRecord, DictationSection } from './dictation-drafts'
+import type {
+  DictationCard,
+  DictationCommitted,
+  DictationRecord,
+  DictationSection,
+} from './dictation-drafts'
 import { traceAdopted, traceOf } from './dictation-samples'
 
 /**
@@ -231,15 +240,51 @@ export function sendableCards(cards: readonly DictationCard[]): DictationCard[] 
   )
 }
 
+/** Orte samt Art: Bei einem Online-Ort gibt es keinen Gang. */
+export type ErrandShops = ReadonlyArray<{ id: string; name: string; kind?: ShopKind }>
+
+/**
+ * entryId → Schritte, die ein Einkaufsgang werden (`errandSteps`), über alles,
+ * was übernommen wird oder schon ist. Übernommene Aufgaben zählen zuerst: Hat
+ * eine den Gang schon, bekommt ihn keine zweite.
+ */
+export function errandsOf(
+  record: DictationRecord,
+  shops: ErrandShops,
+): Map<string, DictationErrand[]> {
+  const saved = Object.entries(record.committed).flatMap(([entryId, { errand }]) =>
+    errand ? [{ entryId, ...errand }] : [],
+  )
+  const cards = sendableCards(record.cards)
+  return errandSteps(
+    [
+      ...saved,
+      ...cards.flatMap(({ entryId, sectionId, draft }) =>
+        draft.kind === 'TASK' ? [{ entryId, sectionId, steps: draft.steps }] : [],
+      ),
+    ],
+    [
+      ...saved,
+      ...cards.flatMap(({ sectionId, draft }) =>
+        draft.kind === 'ITEM' ? [{ sectionId, shops: draft.shops }] : [],
+      ),
+    ],
+    shops,
+  )
+}
+
 /**
  * Der Rumpf für `commit`. Jede Karte trägt den Zeitpunkt ihres Diktats
  * (setzt `readyAt` bei «liegt bereit»); Hinweiskarten und Karten ohne Art
- * fallen weg.
+ * fallen weg. Einkaufsgänge kommen erst hier dazu, denn sie hängen an den
+ * übrigen Karten, auch an denen in einem anderen Paket.
  */
 export function commitRequestOf(
   record: DictationRecord,
   cards: readonly DictationCard[],
+  shops: ErrandShops,
 ): DictationCommitRequest {
+  const errands = errandsOf(record, shops)
   const dictatedAtOf = new Map(record.sections.map((s) => [s.sectionId, s.dictatedAt]))
   const entries: DictationCommitRequest['entries'] = []
   for (const card of cards) {
@@ -247,7 +292,10 @@ export function commitRequestOf(
     entries.push({
       entryId: card.entryId,
       dictatedAt: dictatedAtOf.get(card.sectionId) ?? record.updatedAt,
-      draft: card.draft,
+      draft:
+        card.draft.kind === 'TASK'
+          ? { ...card.draft, errands: errands.get(card.entryId) ?? [] }
+          : card.draft,
     })
   }
   return { dictationId: record.dictationId, entries }
@@ -273,6 +321,7 @@ export function duplicatesRequestOf(
     }
     if (draft.kind === 'EVENT') entry.days = draft.date ? draftDays(draft) : []
     if (draft.kind === 'SHIPMENT') entry.tracking = draft.tracking
+    if (draft.kind === 'TASK' && draft.template) entry.templateId = draft.template.id
     entries.push(entry)
   }
   return entries.length > 0 ? { entries } : null
@@ -322,22 +371,36 @@ export function applyTargetsResponse(
  * eine Karte nennt, Duplikat und «kommt wieder auf die Liste»; dann der
  * Abgleich der Haken über alle Karten. Karten, die die Antwort nicht nennt,
  * behalten ihre Duplikat-Marke (nicht geprüft).
+ *
+ * `newMatchOn`: Darf sich eine neu passende Vorlage selbst einschalten? Vor dem
+ * Senden nicht, denn dann sähe sie niemand mehr. `asked`: was gefragt war; die
+ * Vorlage zu einem inzwischen geänderten Titel gilt nicht mehr.
  */
 export function applyDuplicatesResponse(
   record: DictationRecord,
   response: DictationDuplicatesResponse,
   ctx: Omit<DictationRecheckContext, 'duplicateCheck'>,
+  {
+    newMatchOn = true,
+    asked = [],
+  }: { newMatchOn?: boolean; asked?: DictationDuplicatesRequest['entries'] } = {},
 ): DictationRecord {
   const byEntry = new Map(response.results.map((result) => [result.entryId, result]))
+  const askedOf = new Map(asked.map((entry) => [entry.entryId, entry]))
   // Vielleicht schon gespeichert (Antwort verloren): Der gefundene «gleiche
   // Eintrag» wäre die Karte selbst. Erst das erneute Senden klärt das.
   const pending = new Set(record.pendingCommit)
-  const rechecked = record.cards.map((card) => {
-    if (card.draft.kind === 'CHANGE_NOTICE') return card
-    if (card.draft.kind === 'CHANGE') {
-      return { ...card, draft: recheckDraft(card.draft, { ...ctx, duplicateCheck: null }) }
+  const rechecked = record.cards.map((before) => {
+    if (before.draft.kind === 'CHANGE_NOTICE') return before
+    if (before.draft.kind === 'CHANGE') {
+      return { ...before, draft: recheckDraft(before.draft, { ...ctx, duplicateCheck: null }) }
     }
-    const result = pending.has(card.entryId) ? undefined : byEntry.get(card.entryId)
+    const result = pending.has(before.entryId) ? undefined : byEntry.get(before.entryId)
+    const question = askedOf.get(before.entryId)
+    const card =
+      result && (!question || stillAsked(before, question))
+        ? withTemplate(before, result, newMatchOn)
+        : before
     const draft = recheckDraft(card.draft, {
       ...ctx,
       duplicateCheck: result ? { duplicate: result.duplicate, relist: result.relist } : null,
@@ -357,6 +420,56 @@ export function applyDuplicatesResponse(
     return { ...card, draft }
   })
   return { ...record, cards: markSameTarget(reconcileReview(rechecked, committedMap(record))) }
+}
+
+type DuplicatesQuestion = DictationDuplicatesRequest['entries'][number]
+type TemplateAnswer = Pick<DictationDuplicatesResponse['results'][number], 'template' | 'chosen'>
+
+/** Trägt die Karte noch den Titel und die Vorlage, nach denen gefragt war? */
+function stillAsked({ draft }: DictationCard, { title, templateId }: DuplicatesQuestion): boolean {
+  return draft.kind === 'TASK' && draft.title === title && draft.template?.id === templateId
+}
+
+/**
+ * Den Vorlagenvorschlag auffrischen; gibt es eine eingeschaltete nicht mehr, geht
+ * der Haken. Hatte das Diktat eigene Schritte (weggelassen oder «Als eigene
+ * Aufgaben»), schaltet sich keine Vorlage selbst ein: Sie brächte zurück, was
+ * die Person weggenommen hat. Unverändert dieselbe Karte.
+ */
+function withTemplate(
+  card: DictationCard,
+  { template, chosen }: TemplateAnswer,
+  newMatchOn: boolean,
+): DictationCard {
+  if (card.draft.kind !== 'TASK') return card
+  const { draft, lostCheck } = applyTemplateCheck(card.draft, template ?? null, {
+    newMatchOn: newMatchOn && card.modelEntry.steps.length === 0,
+    chosen,
+  })
+  if (JSON.stringify(draft) === JSON.stringify(card.draft)) return card
+  return lostCheck && card.checked
+    ? { ...card, draft, checked: false, lostCheck: true }
+    : { ...card, draft }
+}
+
+/**
+ * Die Antwort nach einem neuen Titel: nur die Vorlage, Duplikate prüft der
+ * nächste volle Durchgang. Unverändert (dasselbe Objekt), wenn die Karte weg oder
+ * ungewiss ist, ihr Titel inzwischen wieder anders lautet oder nichts Neues kam:
+ * Sonst zeichnete sich die Karte neu, während jemand darin tippt.
+ */
+export function applyTemplateAnswer(
+  record: DictationRecord,
+  asked: DuplicatesQuestion,
+  answer: TemplateAnswer,
+): DictationRecord {
+  if (record.pendingCommit.includes(asked.entryId)) return record
+  const cards = record.cards.map((card) =>
+    card.entryId === asked.entryId && stillAsked(card, asked)
+      ? withTemplate(card, answer, true)
+      : card,
+  )
+  return cards.some((card, index) => card !== record.cards[index]) ? { ...record, cards } : record
 }
 
 /** entryId → angelegte Kennung, für `reconcileReview`. */
@@ -426,7 +539,7 @@ export function applyCommitResults(
   const committed = { ...record.committed }
   const failures = new Map<string, DictationCard['lastError']>()
   const saved = new Set<string>()
-  const draftOf = new Map(record.cards.map((card) => [card.entryId, card.draft]))
+  const cardOf = new Map(record.cards.map((card) => [card.entryId, card]))
 
   for (const result of results) {
     if (result.status === 'FAILED') {
@@ -442,7 +555,7 @@ export function applyCommitResults(
         tally.relisted += 1
         break
       case 'CHANGED': {
-        const draft = draftOf.get(result.entryId)
+        const draft = cardOf.get(result.entryId)?.draft
         if (draft?.kind === 'CHANGE' && movedOnly(draft)) tally.moved += 1
         else tally.changed += 1
         break
@@ -458,7 +571,10 @@ export function applyCommitResults(
     }
     if (result.undoable) tally.undoEntryIds.push(result.entryId)
     saved.add(result.entryId)
-    if (result.kind && result.id) committed[result.entryId] = { kind: result.kind, id: result.id }
+    if (result.kind && result.id) {
+      const errand = errandPartOf(cardOf.get(result.entryId))
+      committed[result.entryId] = { kind: result.kind, id: result.id, ...(errand && { errand }) }
+    }
   }
 
   const cards = record.cards
@@ -472,6 +588,18 @@ export function applyCommitResults(
   // Für das aufbewahrte Diktat: der Stand, der übernommen wurde.
   const sections = traceAdopted(record, saved)
   return { record: { ...record, sections, cards, committed, pendingCommit }, ...tally }
+}
+
+function errandPartOf(card: DictationCard | undefined): DictationCommitted['errand'] {
+  if (!card) return undefined
+  const { sectionId, draft } = card
+  if (draft.kind === 'ITEM' && draft.shops.length > 0) {
+    return { sectionId, shops: draft.shops, steps: [] }
+  }
+  if (draft.kind === 'TASK' && draft.steps.length > 0) {
+    return { sectionId, shops: [], steps: draft.steps }
+  }
+  return undefined
 }
 
 // ── Übernehmen ohne Antwort ──────────────────────────────────────────────────
@@ -527,13 +655,18 @@ export function commitBatches(
   maxBytes: number = COMMIT_BATCH_BYTES,
 ): DictationCard[][] {
   const encoder = new TextEncoder()
-  const sizeOf = (card: DictationCard) =>
-    encoder.encode(JSON.stringify(commitRequestOf(record, [card]).entries[0] ?? null)).length
+  // Ohne Gänge gerechnet: Die paar Titel und Orte deckt der Abstand zur Grenze.
+  const sizes = new Map(
+    commitRequestOf(record, cards, []).entries.map((entry) => [
+      entry.entryId,
+      encoder.encode(JSON.stringify(entry)).length,
+    ]),
+  )
   const batches: DictationCard[][] = []
   let current: DictationCard[] = []
   let bytes = 0
   for (const card of cards) {
-    const size = sizeOf(card) + 1
+    const size = (sizes.get(card.entryId) ?? 0) + 1
     if (current.length > 0 && (current.length >= maxCards || bytes + size > maxBytes)) {
       batches.push(current)
       current = []

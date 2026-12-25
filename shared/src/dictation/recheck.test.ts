@@ -48,6 +48,9 @@ function taskDraft(extra: Partial<DictationTaskDraft> = {}): DictationTaskDraft 
     estimatedMinutes: null,
     places: [],
     steps: [],
+    stepAfter: [],
+    template: null,
+    errands: [],
     tagIds: [],
     ...extra,
   }

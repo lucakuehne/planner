@@ -1,8 +1,9 @@
 # Mehrteilige Aufgaben (Abläufe und Vorhaben), Diktate aufbewahren — Entwurf
 
 Stand: Donnerstag, 24.12.2026, erste Fassung. **P0 (Diktate aufbewahren) ist gebaut**, Abweichungen
-in Abschnitt 15, ebenso **P1 (Schritte-Grundlage)**, Abschnitt 17, und **P2 (Wartezeit)**, Abschnitt 18; P3 und P4 sind noch nicht gebaut. **Vorgezogen und gebaut** sind Unteraufgaben im
-Diktat ohne Reihenfolge und Wartezeit (Feld `steps`, Abschnitt 16); P4 baut darauf auf. Grundlage ist der Code von Commit d7bea00 («Erfassen per Diktat zuerst; Sendungen als
+in Abschnitt 15, ebenso **P1 (Schritte-Grundlage)**, Abschnitt 17, **P2 (Wartezeit)**, Abschnitt 18, und **P3 (Ablaufvorlagen und Wiederholung)**, Abschnitt 19. **P4 (Abläufe im Diktat)** ist gebaut und gemessen, Abschnitt 20.
+**Vorgezogen und gebaut** waren Unteraufgaben im Diktat ohne Reihenfolge und Wartezeit (Feld `steps`,
+Abschnitt 16). Grundlage ist der Code von Commit d7bea00 («Erfassen per Diktat zuerst; Sendungen als
 eigener Bereich; Zustand ‹bestellt›»). Der parallel laufende, noch nicht committete Bau
 «Handy-Feinschliff, Ortssuche» berührt dieses Thema nicht; wo er Dateien ändert (Einstellungen,
 `app.module.ts`, `env.ts`), beschreibt der Entwurf das Ziel, nicht die Zeile.
@@ -218,6 +219,8 @@ gebauten `steps` (`stepsInOrder`, `stepWaits`; Abschnitt 8).
 
 ### 6.5 Ablaufvorlagen (Vertragsänderung, keine Datenwanderung)
 
+> Gebaut am 25.12.2026, massgebend ist Abschnitt 19.
+
 - Vorlage TASK nutzt `template_items`: das Wurzel-Item (wie heute) und Kind-Items mit
   `parentItemId = Wurzel` und `position`.
 - Payload eines Kind-Items: die bestehenden schreibbaren Aufgabenfelder (Titel, Notiz,
@@ -231,6 +234,9 @@ gebauten `steps` (`stepsInOrder`, `stepWaits`; Abschnitt 8).
   `wait_minutes`. Dauer je Schritt aus der Vorlage.
 
 ### 6.6 Wiederholung eines Ablaufs
+
+> Gebaut am 25.12.2026, massgebend ist Abschnitt 19. Anders als unten kommen nur die Schritte aus der
+> Vorlage; die Felder der Aufgabe selbst kommen wie bisher aus der Serie.
 
 - Hat eine Elternaufgabe `template_id` und eine Wiederholung nach Erledigung, baut
   `task-series.service.ts` den Nachfolger **aus der Vorlage** neu auf (Eltern + Schritte + Kanten),
@@ -321,6 +327,8 @@ Handy und Computer gleich:
 ---
 
 ## 8. Diktat
+
+**Gebaut am 25.12.2026 (P4).** Es gilt Abschnitt 20; wo er abweicht, ist dieser Abschnitt überholt.
 
 **Stand 24.12.2026:** Die Textliste `steps` ist gebaut (Abschnitt 16): eine Aufgabe trägt ihre
 Schritte selbst, statt dass jeder Schritt ein eigener Eintrag mit gemeinsamem Gruppennamen ist. Der
@@ -702,14 +710,14 @@ offener Schritt ohne offenen Blocker, auch wenn dieser kein Geschwister ist. Rei
   Checkliste und schliesst sich nicht selbst.
 - **Nach «Rückgängig»** steht die Elternaufgabe auf dem ersten offenen Status, auch wenn sie vorher
   «In Arbeit» war, wie bei jedem Wiederöffnen.
-- **Wiederholung:** Beim Selbstabschluss entsteht genau eine Folgeaufgabe, wie bisher ohne Schritte
-  (P3). Das Wiederöffnen legt sie in den Papierkorb, solange sie unberührt ist; sonst bleibt alles, wie
+- **Wiederholung:** Beim Selbstabschluss entsteht genau eine Folgeaufgabe, damals ohne Schritte (seit
+  P3 mit denen der Vorlage, Abschnitt 19). Das Wiederöffnen legt sie in den Papierkorb, solange sie unberührt ist; sonst bleibt alles, wie
   es ist, und eine Meldung nennt den Grund (`SUCCESSOR_IN_USE`).
 - **Behoben nebenbei:** Eine wiederkehrende Aufgabe über Statusfeld oder Board wieder zu öffnen
   scheiterte an der offenen Folgeaufgabe (500); jetzt wird diese wie beim Häkchen weggeräumt.
 - **Erledigte Instanz nachträglich «abgebrochen»:** Die Folgeaufgabe bleibt, und die Serie läuft mit ihr
   weiter. Die abgebrochene Aufgabe tritt dafür aus der Serie aus.
-- **Unverändert:** Wer eine wiederkehrende Aufgabe über Statusfeld oder Board auf «erledigt» stellt,
+- **Überholt durch P3** (Abschnitt 19, jeder Weg erzeugt sie): Wer eine wiederkehrende Aufgabe über Statusfeld oder Board auf «erledigt» stellt,
   bekommt keine Folgeaufgabe; das macht nur das Häkchen (und der Selbstabschluss).
 
 **Oberfläche (7.1 bis 7.5)**
@@ -833,3 +841,182 @@ Zwei Diktate desselben Mandanten werden nacheinander übernommen.
   Neuladen.
 - Nach dem Abhaken nennt der Hinweis unter den Schritten, ab wann der nächste bereit ist. In Liste und
   «Aktuell» steht es ohnehin in der Zeile.
+
+---
+
+## 19. P3 wie gebaut (25.12.2026)
+
+Migration `1788730000000-TaskTemplate` (`tasks.template_id`). Reine Logik in
+`shared/src/tasks/template-steps.ts` und `shared/src/contracts/templates.ts`, das Anlegen der Schritte in
+`backend/src/tasks/template-steps.ts`, Texte der Oberfläche in `frontend/src/lib/template-steps.ts`.
+
+**Vorlage mit Schritten**
+
+- **Ein Schritt trägt** Titel, Notiz, Dauer, Orte, «nach vorherigem» und die Wartezeit danach, höchstens
+  30 Schritte. Daten, Erinnerung, Status, Zuständigkeit und Zweige gibt es nicht.
+  Ist ein Schritt ein Gang, wird dessen Ort ein möglicher Ort.
+- **Anwenden** legt Aufgabe, Schritte, Orte, Abhängigkeiten und Wartezeiten in einer Transaktion an, mit
+  einem Helfer für alle Wege (Manuell, Regel, Wiederholung). Die Felder der Aufgabe schickt das
+  Formular, die Schritte nimmt der Server aus dem jetzigen Stand der Vorlage. Ein Ort im Papierkorb
+  fällt still weg, die Tags der Aufgabe gehen auf die Schritte über.
+- **Nur die Aufgabe selbst löst Regeln aus**, nicht jeder Schritt: Anwenden ist eine Handlung, und 30
+  Regelprüfungen liefen gegen die Drossel. Jeder Schritt hat seinen Verlaufseintrag «angelegt».
+- **Herkunft:** Nur die Aufgabe oberster Ebene merkt sich die Vorlage. Hängt man sie unter eine andere,
+  verliert sie die Herkunft.
+- **Vorlage löschen** bleibt weich und gesperrt, solange eine Regel sie benutzt. Aufgaben behalten ihre
+  Schritte und vergessen die Herkunft; ihre nächste Wiederholung kommt ohne Schritte.
+- **Regeln:** «als Schritt der auslösenden Aufgabe» geht mit einer Vorlage mit Schritten nicht, weil es
+  nur eine Ebene gibt; das Formular sperrt es und nennt den Grund. Das Zurücknehmen eines Laufs nimmt
+  die Schritte mit. «Danach» hat für Aufgaben weiterhin keine Vorlagenwahl; dafür gibt es die Regeln.
+
+**Als Vorlage speichern**
+
+- **Erledigte Schritte gehen mit**, denn ein Ablauf wird oft erst nach dem ersten Durchlauf gespeichert.
+  Abgebrochene nicht; sie werden wie beim Löschen überbrückt.
+- **Was die Vorlage nicht abbildet**, steht vor dem Speichern da: «Nicht übernommen: ‹Packen› wartet auch
+  auf ‹Planen›.», höchstens zwei mit Namen. Eine Überbrückung zum direkt vorherigen Schritt bleibt.
+- **Vergebener Name:** «Die Vorlage ‹X› gibt es schon.» mit «Überschreiben» und «Anderer Name», auch bei
+  Terminen. Überschreiben behält Id und Beschreibung, damit Regeln und Aufgaben weiter auf sie zeigen.
+  Hat die Aufgabe keine Schritte, die Vorlage aber schon, sagt die Frage, dass sie wegfallen.
+- **Es gilt der gespeicherte Stand.** Steht im Formular Ungespeichertes, das in die Vorlage gehörte, steht
+  vor dem Speichern: «Ungespeicherte Änderungen im Formular kommen nicht in die Vorlage.»
+- Vorgeschlagen wird der Name der Vorlage, aus der die Aufgabe stammt. So führt man eine Vorlage nach:
+  anwenden, ändern, speichern, überschreiben. **Darum gibt es keinen Editor für Schritte** in den
+  Einstellungen, nur die Anzeige; er verdoppelte Reihenfolge, Orte und Wartezeit.
+- **Die Aufgabe merkt sich die Vorlage**, eine schon offene Folgeaufgabe ebenso, wenn sie keine Herkunft
+  oder noch dieselbe wie die Aufgabe hat; sonst liefe die Serie still mit der alten weiter. Eine an der
+  Folgeaufgabe selbst gespeicherte Vorlage bleibt. Schritte werden ihr nicht nachgereicht. War die
+  Aufgabe schon erledigt, sagt die Meldung: «Diese Schritte gelten ab der übernächsten Wiederholung.»
+
+**Wiederholung**
+
+- **Jeder Übergang auf «erledigt» erzeugt die Folgeaufgabe:** Häkchen, Selbstabschluss, Diktat und
+  Ladenmodus wie bisher, neu auch Statusfeld, Board, Regel und Sendung. **Das gilt auch für Aufgaben ohne
+  Schritte** und ist die einzige bewusste Änderung an ihnen; ein Verhalten je nach Vorlage wäre nicht
+  erklärbar. Ein Umbau am Status-Set erzeugt weiterhin keine.
+- **«Alle mit abschliessen»:** Auch ein Schritt mit eigener Wiederholung bekommt dabei neu seine
+  Folgeaufgabe, wie wenn man ihn einzeln abhakt.
+- **Schritte aus dem jetzigen Stand der Vorlage**, alles Übrige aus der Serie. Eine geänderte Vorlage
+  wirkt auf die nächste Aufgabe, nicht auf die laufende.
+- **Board:** Die Folgeaufgabe übernimmt den Platz der erledigten, diese geht ans Ende ihrer Spalte; die
+  gezogene Stelle gilt nur ohne Folgeaufgabe.
+- **Kaskade:** Schliesst eine Regel die Aufgabe ab, zählt die Folgeaufgabe zu deren Kaskade. Sonst
+  erzeugte «Aufgabe angelegt → erledigt» endlos neue.
+- **Wieder öffnen** legt die unberührte Folgeaufgabe samt ihren Schritten in den Papierkorb. Die
+  mitgelieferten Schritte zählen nicht als Berührung. Jede Änderung an ihnen zählt (auch Orte,
+  Abhängigkeiten, Zeitblock, Kommentar, ein zusätzlicher oder gelöschter Schritt), Umsortieren nicht.
+  Sonst kommt die Meldung «Die Folgeaufgabe ist schon bearbeitet, verplant oder kommentiert. …», neu auch bei «doch nicht erledigt»
+  an einer Sendung und beim Zurücknehmen einer Regel. **Grenzen:** Eine reine Tag-Änderung an einem
+  mitgelieferten Schritt zählt nicht (sie steht nicht im Verlauf), ebenso wenig ein Schritt, der
+  herausgelöst oder endgültig gelöscht wurde, denn er hängt nicht mehr an der Folgeaufgabe.
+- **Wiederholung nach Kalender** gibt es für Aufgaben nicht, nur «nach Erledigung».
+- **Hinweis im Aufgabendialog:** «Schritte werden bei der Wiederholung nicht übernommen. Als Vorlage
+  speichern?» öffnet das Speichern gleich. Mit Vorlage steht dort «Die Schritte kommen bei der
+  Wiederholung aus der Vorlage ‹X›.».
+
+**Erfassen von Hand**
+
+- Die Vorlagenwahl zeigt «Wäsche waschen · 3 Schritte». Gewählt stehen die Schritte schreibgeschützt im
+  Formular («10 min · nach vorherigem · Wartezeit 1 h 30 min»). «Vorlage entfernen» oder «Aus Vorlage …» hebt
+  die Wahl auf; was schon im Formular steht, bleibt.
+- Gibt es eine Vorlage mit Schritten beim Speichern nicht mehr, sagt es das Formular, und die Eingaben
+  bleiben. Eine Vorlage ohne Schritte füllt wie bisher nur das Formular; die Aufgabe merkt sie sich nicht.
+
+**Technik**
+
+- Vorlagenzeilen werden erst nach der Graph-Sperre geschrieben (`task-lock.ts`).
+- TypeORM kennt `ON DELETE SET NULL` mit Spaltenangabe nicht: `db:generate` schlägt deshalb das Entfernen
+  von `fk_tasks_template_id_workspace_id` vor. Nicht übernehmen.
+- Ein Rückbau der Migration löscht die Schritte der Vorlagen, weil der alte Code sie falsch läse.
+
+## 20. P4 wie gebaut (25.12.2026)
+
+Ohne Migration. Reine Logik in `shared/src/dictation/` (`steps.ts`, neu `template-match.ts` und
+`errand-steps.ts`), Anlegen in `backend/src/tasks/template-steps.ts`, Übernehmen in
+`backend/src/dictation/dictation-commit.service.ts`.
+
+**Reihenfolge und Wartezeiten**
+
+- **Zwei Felder nur an der KI** (`stepsInOrder`, `stepWaits`; Schema 29 Eigenschaften, 2746 Zeichen). Die
+  Karte trägt eine einzige Liste `stepAfter`: je Schritt lose, «nach vorherigem» oder die Minuten
+  Wartezeit davor. Umgerechnet wird an einer Stelle (`orderFromModel`).
+- Eine Wartezeit ohne gesagte Reihenfolge ordnet nur den Schritt nach ihr.
+- «Dauert 90 Minuten» ist eigene Arbeit, keine Wartezeit: Es bleibt im Text des Schritts und geht nicht
+  in die Dauer der Aufgabe. «Über Nacht» sind 720 Minuten.
+- Die Wörter bleiben «nach vorherigem» und «Wartezeit».
+- Über 7 Tage wird gekürzt (gelb); eine Wartezeit ohne nächsten Schritt oder vor einem doppelt
+  genannten entfällt mit Hinweis.
+- **Bearbeiten:** Weglassen überbrückt wie an der Aufgabe (P2). In einer durchgehenden Kette bleibt es
+  beim Verschieben eine, und die Wartezeit bleibt bei dem Schritt, nach dem sie läuft; sonst entsteht nie
+  eine neue Abhängigkeit. Umsortiert wird auf der Karte mit Pfeilen.
+- **Bestehendes:** Eine Änderung hängt Schritte weiter lose an und sagt, dass Reihenfolge und Wartezeiten
+  nicht mitkommen. Eine gesagte Abfolge zum Titel einer offenen Aufgabe bleibt eine neue Aufgabe mit
+  Duplikat-Hinweis. Später im Diktat nachgereichte Punkte sind lose, auch an einer Kette. Wird aus einer
+  Änderung ohne Ziel eine neue Aufgabe, gilt eine gesagte Reihenfolge wieder.
+
+**Vorlagenvorschlag**
+
+- Nur für eine Aufgabe ohne eigene Schritte, nie bei «Antwort sagen». Der Server vergleicht Titel und
+  Namen; die KI kennt die Vorlagen nicht. Gleich (ohne Artikel) → ein, Teiltreffer → aus, bei
+  Gleichstand kein Vorschlag.
+- Beim Übernehmen gilt der heutige Stand der Vorlage. Sie füllt nur, was auf der Karte leer ist, nie
+  gemischt; der Titel ist immer der gesagte. Orte im Papierkorb fallen weg.
+- Fehlt die Vorlage oder hat sie keine Schritte mehr, scheitert die Karte (`TEMPLATE_GONE`), statt still
+  eine Aufgabe ohne die gezeigten Schritte anzulegen. Die nächste Prüfung nimmt Schalter und Haken weg
+  und sagt es. Eine andere passende Vorlage erscheint dann ausgeschaltet.
+- **Eine eingeschaltete Vorlage bleibt**, solange es sie gibt, auch umbenannt oder wenn eine andere
+  besser passt. Dafür schickt das Gerät ihre Kennung mit (`templateId`), und `duplicates` meldet ihren
+  heutigen Stand (`chosen`).
+- Hatte das Diktat eigene Schritte und sind sie weg (entfernt, «Als eigene Aufgaben»), erscheint die
+  Vorlage ausgeschaltet.
+- **Grenze:** Ein gelöschtes Tag oder eine nicht mehr berechtigte Zuständigkeit in der Vorlage lässt die
+  Karte scheitern; ohne Vorlage geht sie.
+
+**Einkauf als Schritt**
+
+- «Einkauf Baumarkt» wird ein Gang, wenn derselbe Abschnitt angehakte oder schon übernommene
+  Besorgungen mit diesem Ort hat. Gerechnet wird auf dem Gerät über alle Karten (`errandSteps`), denn der
+  Server übernimmt Karte für Karte.
+- Ein Gang je Ort und Abschnitt; nie bei Online-Orten, gelöschten oder mehrdeutigen. Ein neuer Ort
+  entsteht einmal. Die Besorgungen bleiben eigene Karten und werden nicht verknüpft.
+- Ein Zusatz nach dem Ort stört nicht («Einkauf Baumarkt: Kabelkanäle», «… (Kabelkanäle)»).
+- **«Kein Einkauf geplant»:** Der Gang hat kein eigenes Datum. Für diesen Hinweis gilt deshalb die Frist
+  der Aufgabe darüber; reicht sie für den Tag, an dem man die Besorgung braucht, fällt er weg.
+  **Grenze:** Ohne Frist oder mit späterer bleibt er stehen, und «Einkauf einplanen» legt wie bisher einen
+  eigenen Gang an, ohne den undatierten Schritt zu suchen.
+
+**Prüfliste**
+
+- Zugeklappt steht hinter jedem Schritt klein, wie er am vorherigen hängt, und «Einkaufsgang». Lose
+  Zettel sehen aus wie bisher.
+- Aufgeklappt, ab zwei Schritten: dieselben Bedienelemente wie an der Aufgabe (`StepFollows.vue`,
+  `WaitField.vue`; `WaitPicker.vue` speichert nur noch) und Pfeile, auch Alt + ↑/↓. Änderungskarten
+  haben sie nicht. Was in einem Schritt oder als freie Wartezeit getippt ist, geht mit «Übernehmen» und
+  bei einer Prüfung im Hintergrund nicht verloren. Der kleine Knopf der Wartezeit heisst überall «Setzen».
+- **Vorlage:** Schalter «Vorlage «…» verwenden (3 Schritte)», auch zugeklappt; «Schritte ansehen» zeigt,
+  was entsteht und was die Vorlage sonst ergänzt (ausser den Angaben «nicht nötig»). Es steht nur ein
+  Vorschlag aufs Mal: Duplikat ohne Haken → nur «Zu «…» hinzufügen», mit Haken → nur die Vorlage.
+- Ein neuer Titel einer Aufgabe fragt im Hintergrund nur nach der Vorlage. Vor dem Senden schaltet sich
+  keine mehr selbst ein.
+- Damit eine später übernommene Karte den Gang noch bekommt und keine zweite denselben, merkt sich das
+  Gerät zu übernommenen Karten Orte und Schritte (`committed[…].errand`, freiwillig, gleiche Version).
+- «Rückgängig» nach «Als eigene Aufgaben» legt die heutigen Titel auf die alten Zeilen. Hat eine
+  getrennte Karte eigene Schritte bekommen, folgen diese ihr, und die nächste alte Zeile wird lose.
+- Die aufbewahrten Diktate zeigen «Reihenfolge» als eigene Zeile, ab dem zweiten Schritt.
+
+**Übernehmen**
+
+- Aufgabe, Orte, Schritte, Abhängigkeiten und Gang entstehen in einer Transaktion je Karte, idempotent
+  wie bisher.
+- Diktierte Schritte lösen «Aufgabe angelegt» weiterhin je Schritt aus, Schritte einer Vorlage nicht. Der
+  Weg zum Anlegen ist derselbe, nur das Melden unterscheidet sich.
+- Kein neues Rückgängig: Zurück geht es über das Löschen der Aufgabe, das Schritte mitnimmt und beim
+  Wiederherstellen samt Abhängigkeiten zurückbringt. «Als eigene Aufgaben → Rückgängig» stellt die
+  Reihenfolge wieder her.
+- Kein «Als Vorlage speichern» nach dem Selbstabschluss: Der Hinweis trägt schon «Rückgängig». Die
+  Erfolgsmeldung zählt weiterhin Karten.
+
+**Messergebnis Version 7 (25.12.2026):** 67 von 72 Fällen ganz richtig, 1031 von 1043 Prüfungen, 0.66 $.
+Die neuen Fälle d64 bis d72 (Abläufe) stimmen alle, ebenso die leeren Felder in d53 bis d56. Falsch sind
+d07, d23, d34, d41 und d54; keiner davon betrifft Reihenfolge oder Wartezeiten. Einzelheiten in
+`backend/scripts/dictation-eval/README.md`.

@@ -346,7 +346,7 @@ describe('Eltern mit Wiederholung', () => {
     expect(response.body).toMatchObject({
       code: 'SUCCESSOR_IN_USE',
       message:
-        'Die Folgeaufgabe von «Wäsche» ist schon verplant oder kommentiert. Schliesse sie ab oder lösche sie zuerst.',
+        'Die Folgeaufgabe von «Wäsche» ist schon bearbeitet, verplant oder kommentiert. Schliesse sie ab oder lösche sie zuerst.',
     })
     expect(await stateOf(steps[1]!)).toEqual(BY_HAND)
     expect(await stateOf(parent)).toEqual(AUTO)

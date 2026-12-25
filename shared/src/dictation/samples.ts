@@ -6,6 +6,7 @@ import type {
   DictationSampleValue,
   DictationSampleWireCard,
 } from '../contracts/dictation-samples.js'
+import { stepLinesOf } from './steps.js'
 import { materializeShift, selectedCandidate } from './change.js'
 import {
   EMPTY_MODEL_DATE,
@@ -47,6 +48,8 @@ export const EMPTY_MODEL_ENTRY: DictationModelEntry = {
   places: [],
   removePlaces: [],
   steps: [],
+  stepsInOrder: false,
+  stepWaits: [],
   neededBy: { ...EMPTY_MODEL_DATE },
   shipmentType: 'NONE',
   merchant: '',
@@ -95,6 +98,7 @@ export function toSampleDraft(draft: DictationDraft): DictationSampleDraft | nul
         estimatedMinutes: draft.estimatedMinutes,
         places: draft.places,
         steps: draft.steps,
+        stepAfter: draft.stepAfter,
       }
     case 'EVENT':
       return {
@@ -300,6 +304,14 @@ export function sampleSideOf(
       },
     }
   }
+  if (draft.kind === 'TASK') {
+    const { kind, stepAfter: _stepAfter, ...values } = draft
+    void _stepAfter
+    // Je Schritt ein Text: '' = lose, sonst die Minuten. Ist alles lose, fehlt das Feld wie vor P4.
+    const after = stepLinesOf(draft).map((line) => (line.after === null ? '' : String(line.after)))
+    const ordered = after.some((text) => text !== '')
+    return { kind, values: { ...flat(values), ...(ordered ? { stepAfter: after } : {}) } }
+  }
   const { kind, ...values } = draft
   return { kind, values: flat(values) }
 }
@@ -340,8 +352,9 @@ export function sampleChanges(
   const changes: DictationSampleCard['changes'] = []
   const sameKind = proposed.kind === adopted.kind
   if (!sameKind) changes.push({ field: 'kind', before: proposed.kind, after: adopted.kind })
-  for (const field of Object.keys(adopted.values)) {
-    if (NOT_COMPARED.has(field) || (!sameKind && !(field in proposed.values))) continue
+  for (const field of new Set([...Object.keys(adopted.values), ...Object.keys(proposed.values)])) {
+    const shared = field in proposed.values && field in adopted.values
+    if (NOT_COMPARED.has(field) || (!sameKind && !shared)) continue
     const before = proposed.values[field] ?? null
     const after = adopted.values[field] ?? null
     // Der gemeinte Eintrag zählt nach Kennung: Sein Text ändert sich mit ihm.

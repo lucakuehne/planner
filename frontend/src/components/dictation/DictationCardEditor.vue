@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {
   DICTATION_SHIPMENT_KINDS,
+  stepFieldsOf,
+  stepLinesOf,
   type DictationEventDraft,
   type DictationItemDraft,
   type DictationShipmentDraft,
@@ -65,7 +67,13 @@ function editShipment(patch: Partial<DictationShipmentDraft>): void {
   dictation.edit<DictationShipmentDraft>(entryId.value, patch)
 }
 
+const stepRows = computed(() => (draft.value.kind === 'TASK' ? stepLinesOf(draft.value) : []))
+
+/** Was gerade im Titel steht: Zeichnet eine Antwort im Hintergrund die Karte neu, bleibt es. */
+const typedTitle = ref<string | null>(null)
+
 function editTitle(event: Event): void {
+  typedTitle.value = null
   const title = valueOf(event).trim()
   switch (draft.value.kind) {
     case 'UNTYPED':
@@ -228,11 +236,13 @@ const shipmentDateField = computed(() => {
       </label>
       <input
         :id="fieldId('title')"
-        :value="draft.title"
+        :value="typedTitle ?? draft.title"
         :class="INPUT"
         :maxlength="draft.kind === 'ITEM' ? 200 : draft.kind === 'SHIPMENT' ? 300 : 500"
         :placeholder="draft.kind === 'SHIPMENT' ? 'leer: wird aus Händler und Art gebildet' : ''"
+        @input="typedTitle = valueOf($event)"
         @change="editTitle"
+        @blur="typedTitle = null"
       />
     </div>
 
@@ -271,8 +281,9 @@ const shipmentDateField = computed(() => {
         />
       </div>
       <DictationStepsField
-        :model-value="draft.steps"
-        @update:model-value="editTask({ steps: $event })"
+        ordered
+        :model-value="stepRows"
+        @update:model-value="editTask(stepFieldsOf($event))"
       />
       <Button
         v-if="draft.steps.length > 0"

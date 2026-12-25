@@ -239,8 +239,11 @@ export function taskFormToDraft(
       ...[...new Set(form.placeIds)].map((shopId) => ({ kind: 'MATCH' as const, shopId })),
       ...previous.places.filter((ref) => ref.kind !== 'MATCH'),
     ],
-    // Unteraufgaben bearbeitet die Karte.
+    // Schritte, Reihenfolge und Vorlage bearbeitet die Karte.
     steps: previous.steps,
+    stepAfter: previous.stepAfter,
+    template: previous.template,
+    errands: previous.errands,
     tagIds: [...form.tagIds],
   }
   return finish(

@@ -26,6 +26,7 @@ import {
   type DictationCreateRequest,
   type DictationEntityKind,
   type DictationShopInput,
+  type TaskTemplatePayload,
   type dictationCommitRequestSchema,
 } from '@planner/shared'
 import { DataSource, type EntityManager } from 'typeorm'
@@ -39,6 +40,12 @@ import { ShipmentsService } from '../procurement/shipments.service'
 import { ShopsService } from '../procurement/shops.service'
 import { lockTaskGraph } from '../tasks/task-lock'
 import { TasksService } from '../tasks/tasks.service'
+import {
+  findTaskTemplate,
+  livingPlaceIds,
+  templateRootPayload,
+  type StepPlan,
+} from '../tasks/template-steps'
 import {
   CHANGE_MESSAGES,
   DictationChangeFailure,
@@ -82,6 +89,7 @@ export class DictationCommitFailure extends Error {
 
 const SAVE_FAILED = 'Speichern fehlgeschlagen.'
 const ENTRY_TAKEN_MESSAGE = 'Diese Karte lässt sich nicht speichern.'
+const TEMPLATE_GONE_MESSAGE = 'Diese Vorlage gibt es nicht mehr. Bitte nochmals «Übernehmen».'
 /** Alte Hinweiskarte (Entscheid 23, abgelöst): ändert nichts. */
 const CHANGE_NOTICE_MESSAGE =
   'Diese alte Hinweiskarte ändert nichts. Bitte das Diktat neu aufteilen oder im Planer ändern.'
@@ -422,32 +430,33 @@ export class DictationCommitService {
   ): Promise<{ entityId: string; relisted: boolean }> {
     switch (prepared.kind) {
       case 'TASK': {
-        // Mögliche Orte (Paket D1): bestehende prüfen, neue anlegen; nie ein Gang.
-        const { places, steps, ...rest } = prepared.request
+        // Orte der Aufgabe und Gänge: bestehende prüfen, neue anlegen, alles in dieser Transaktion.
+        const { places, steps = [], ...rest } = prepared.request
         const inputs = places ?? []
-        await this.assertShopsExist(
-          wc.manager,
-          workspaceId,
-          inputs.map((input) => ({ input, path: 'places' })),
-        )
+        await this.assertShopsExist(wc.manager, workspaceId, [
+          ...inputs.map((input) => ({ input, path: 'places' })),
+          ...steps.flatMap(({ shop }) => (shop ? [{ input: shop, path: 'steps' }] : [])),
+        ])
         const placeIds: string[] = []
         for (const input of inputs) {
           const id = await this.resolveShop(ctx, wc, workspaceId, input, 'places', createdShopIds)
           if (!placeIds.includes(id)) placeIds.push(id)
         }
-        const request = validated(createTaskSchema, {
-          ...rest,
-          ...(placeIds.length > 0 ? { placeIds } : {}),
-        })
-        const task = await this.tasks.createWithin(ctx, wc, request)
-        // Unteraufgaben in derselben Transaktion, in der gesagten Reihenfolge.
-        for (const title of steps ?? []) {
-          await this.tasks.createWithin(
-            ctx,
-            wc,
-            validated(createTaskSchema, { title, parentTaskId: task.id, tagIds: rest.tagIds }),
-          )
+        const plan: StepPlan[] = []
+        for (const { shop, ...step } of steps) {
+          const shopId = shop
+            ? await this.resolveShop(ctx, wc, workspaceId, shop, 'steps', createdShopIds)
+            : null
+          plan.push({ ...step, shopId })
         }
+        const card = { ...rest, ...(placeIds.length > 0 ? { placeIds } : {}) }
+        const request = validated(createTaskSchema, {
+          ...card,
+          ...(rest.templateId
+            ? await this.templateFields(wc.manager, workspaceId, rest.templateId, card)
+            : {}),
+        })
+        const task = await this.tasks.createWithin(ctx, wc, request, { steps: plan })
         return { entityId: task.id, relisted: false }
       }
       case 'EVENT': {
@@ -512,6 +521,36 @@ export class DictationCommitService {
         return { entityId: outcome.shipmentId, relisted: false }
       }
     }
+  }
+
+  /**
+   * Was die Vorlage der Aufgabe mitgibt, im heutigen Stand: nur, was auf der
+   * Karte leer ist, nie gemischt. Gibt es sie nicht mehr oder hat sie keine
+   * Schritte mehr, scheitert die Karte: Eine Aufgabe ohne die gezeigten Schritte
+   * hat niemand bestätigt.
+   */
+  private async templateFields(
+    db: Db,
+    workspaceId: string,
+    templateId: string,
+    card: Record<string, unknown>,
+  ): Promise<TaskTemplatePayload> {
+    const template = await findTaskTemplate(db, workspaceId, templateId)
+    const root = template?.stepCount
+      ? await templateRootPayload(db, workspaceId, template.id)
+      : null
+    if (root === null) {
+      throw new DictationCommitFailure('TEMPLATE_GONE', TEMPLATE_GONE_MESSAGE, 'template')
+    }
+    const open = Object.entries(root).filter(([field]) => {
+      const value = card[field]
+      return value === undefined || value === null || (Array.isArray(value) && value.length === 0)
+    })
+    const fields = Object.fromEntries(open) as TaskTemplatePayload
+    if (fields.placeIds) {
+      fields.placeIds = await livingPlaceIds(db, workspaceId, fields.placeIds)
+    }
+    return fields
   }
 
   /**

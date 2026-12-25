@@ -145,6 +145,10 @@ export class TaskSeriesService {
    * Eindeutigkeitsindex `ux_tasks_open_series_instance` sichert das zusätzlich
    * ab — zweimaliges Abhaken erzeugt zwei verschiedene Schlüssel und liefe
    * sonst durch.
+   *
+   * Die Schritte legt danach der Aufrufer an (`TasksService`): aus der Vorlage
+   * `templateId`, die der Nachfolger mitnimmt. Alle Felder der Aufgabe selbst
+   * kommen aus dem Prototyp, nie aus der Vorlage.
    */
   async spawnNext(
     manager: EntityManager,
@@ -154,6 +158,8 @@ export class TaskSeriesService {
     previousOccurrenceStart?: Date | null,
     /** Die abgehakte Aufgabe: ihr Platz in der Reihenfolge geht an die Folgeaufgabe. */
     predecessorId?: string | null,
+    /** Die lebende Vorlage der abgehakten Instanz. */
+    templateId?: string | null,
   ): Promise<Task | null> {
     if (series.mode !== 'AFTER_COMPLETION') return null
     if (!series.afterCompletionCount || !series.afterCompletionUnit) return null
@@ -226,6 +232,7 @@ export class TaskSeriesService {
           PLACE: Boolean(proto.shopId) || (proto.placeIds ?? []).length > 0,
         }),
         sortOrder,
+        templateId: templateId ?? null,
         seriesId: series.id,
         seriesOccurrenceStart: await this.freeOccurrenceKey(manager, series.id, occurrenceStart),
       }),
@@ -331,12 +338,21 @@ export class TaskSeriesService {
    * Räumt einen **unberührten** Nachfolger weg, wenn die Aufgabe wieder
    * geöffnet wird.
    *
-   * Unberührt heisst: nie geändert, keine Zeitblöcke, keine Kommentare,
-   * keine Unteraufgaben. Eine Unteraufgabe berührt die Zeile des Nachfolgers
-   * nicht — sie ist trotzdem Arbeit an ihm, und sie verschwände mit ihm.
+   * Unberührt heisst: nie geändert, keine Zeitblöcke, keine Kommentare, keine
+   * eigenen Schritte. Ein Schritt berührt die Zeile des Nachfolgers nicht — er
+   * ist trotzdem Arbeit an ihm, und er verschwände mit ihm.
    *
-   * Entfernt wird hier nicht: der Aufrufer legt den Nachfolger in den
-   * Papierkorb und meldet es, damit Verlauf und offene Ansichten stimmen.
+   * Die aus der Vorlage **mitgelieferten** Schritte (dieselbe Transaktion,
+   * dieselbe `created_at`) zählen nicht, solange auch sie niemand angefasst hat:
+   * nicht geändert, erledigt oder gelöscht, ohne Zeitblock, Kommentar und
+   * Sendung. Orte und Abhängigkeiten hinterlassen an der Aufgabe keine Spur,
+   * wohl aber im Verlauf; deshalb zählt dort jeder Eintrag ausser «created».
+   * Umsortieren ist wie überall keine Änderung, und reine Tag-Änderungen stehen
+   * nicht im Verlauf. Ein herausgelöster oder endgültig gelöschter Schritt
+   * hängt nicht mehr am Nachfolger und zählt darum auch nicht.
+   *
+   * Entfernt wird hier nicht: der Aufrufer legt den Nachfolger samt Schritten
+   * in den Papierkorb und meldet es, damit Verlauf und offene Ansichten stimmen.
    *
    * Wer am Nachfolger schon gearbeitet hat, soll ihn **nicht** verlieren —
    * sonst verschwände Arbeit durch einen Klick, der bloss „doch noch nicht
@@ -356,6 +372,18 @@ export class TaskSeriesService {
     exceptTaskId: string,
   ): Promise<{ removed: Task | null; blocked: boolean }> {
     const tasks = manager.getRepository(Task)
+    // Gesperrt prüfen, Eltern vor Schritten: Eine reine Feldänderung nimmt die
+    // Graph-Sperre nicht und ginge sonst zwischen Prüfen und Weglegen verloren.
+    for (const column of ['id', 'parent_task_id']) {
+      await manager.query(
+        `SELECT id FROM tasks
+          WHERE ${column} IN (SELECT o.id FROM tasks o
+                               WHERE o.series_id = $1 AND o.id <> $2
+                                 AND o.completed_at IS NULL AND o.deleted_at IS NULL)
+          ORDER BY id FOR UPDATE`,
+        [series.id, exceptTaskId],
+      )
+    }
     const kandidaten = await tasks.find({
       where: { seriesId: series.id, completedAt: IsNull(), deletedAt: IsNull() },
     })
@@ -387,7 +415,19 @@ export class TaskSeriesService {
               + (SELECT count(*) FROM comments
                   WHERE entity_type = 'TASK' AND entity_id = t.id)
               + (SELECT count(*) FROM tasks c
-                  WHERE c.parent_task_id = t.id AND c.deleted_at IS NULL) AS count
+                  WHERE c.parent_task_id = t.id
+                    AND CASE WHEN c.created_at <> t.created_at THEN c.deleted_at IS NULL
+                        ELSE c.deleted_at IS NOT NULL OR c.completed_at IS NOT NULL
+                          OR c.updated_at > c.created_at + interval '1 second'
+                          OR EXISTS (SELECT 1 FROM time_blocks cb WHERE cb.task_id = c.id)
+                          OR EXISTS (SELECT 1 FROM comments cc
+                                      WHERE cc.entity_type = 'TASK' AND cc.entity_id = c.id)
+                          OR EXISTS (SELECT 1 FROM shipments cs
+                                      WHERE cs.task_id = c.id AND cs.deleted_at IS NULL)
+                          OR EXISTS (SELECT 1 FROM activity_log cl
+                                      WHERE cl.entity_type = 'TASK' AND cl.entity_id = c.id
+                                        AND cl.action <> 'created')
+                        END) AS count
            FROM tasks t WHERE t.id = $1`,
         [kandidat.id, systemBlocks],
       )

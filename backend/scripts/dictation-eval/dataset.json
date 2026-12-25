@@ -1,6 +1,6 @@
 {
-  "version": 6,
-  "description": "Messreihe Diktat-Erfassung (Paket 0, docs/entwurf-diktat.md): 30 erfundene Diktate mit erwartetem Modellergebnis. Keine echten Personendaten. Ab Version 4 (14.12.2026) dazu Änderungen an Bestehendem: d31 und d32 umgeschrieben, d33 bis d44 neu (docs/spec-diktat-aendern.md, 17). Ab Version 5 (15.12.2026) Orte im Diktat (Paket D1, docs/entwurf-orte-reihenfolge-nachfragen.md 10.2): shop heisst places (Liste), targetShop heisst targetPlace, neu removePlaces; d45 bis d52 neu. Ab Version 6 (24.12.2026) Unteraufgaben im Diktat: neu steps; d53 bis d63 neu.",
+  "version": 7,
+  "description": "Messreihe Diktat-Erfassung (Paket 0, docs/entwurf-diktat.md): 30 erfundene Diktate mit erwartetem Modellergebnis. Keine echten Personendaten. Ab Version 4 (14.12.2026) dazu Änderungen an Bestehendem: d31 und d32 umgeschrieben, d33 bis d44 neu (docs/spec-diktat-aendern.md, 17). Ab Version 5 (15.12.2026) Orte im Diktat (Paket D1, docs/entwurf-orte-reihenfolge-nachfragen.md 10.2): shop heisst places (Liste), targetShop heisst targetPlace, neu removePlaces; d45 bis d52 neu. Ab Version 6 (24.12.2026) Unteraufgaben im Diktat: neu steps; d53 bis d63 neu. Ab Version 7 (25.12.2026) Abläufe im Diktat (docs/entwurf-mehrteilige-aufgaben.md, 20): neu stepsInOrder und stepWaits; d64 bis d72 neu, d53 bis d56 verlangen beide leer.",
   "context": {
     "dictatedAt": "2026-12-02T09:15:00+01:00",
     "timezone": "Europe/Zurich",
@@ -64,7 +64,9 @@
       "shiftMinutes": "relative Verschiebung in Minuten, frueher negativ; 0 = Platzhalter",
       "targetDate": "bisheriges Datum des bestehenden Eintrags (Datumsfeld)",
       "targetTime": "bisherige Uhrzeit des bestehenden Eintrags (Uhrzeitfeld)",
-      "steps": "Liste kurzer Titel: Aufgabe ihre Unteraufgaben, Aenderung an einer Aufgabe die, die dazukommen"
+      "steps": "Liste kurzer Titel: Aufgabe ihre Unteraufgaben, Aenderung an einer Aufgabe die, die dazukommen",
+      "stepsInOrder": "boolean, true nur bei ausdruecklich gesagter Abfolge der steps",
+      "stepWaits": "Liste ganzer Minuten, an derselben Stelle wie in steps: Wartezeit nach diesem Schritt, 0 = keine"
     },
     "scorerAliases": {
       "busy": "Erwartungsschluessel; der Bewerter liest ihn als !showAsFree",
@@ -94,7 +96,8 @@
       "forbiddenTitles": "kein Eintrag enthaelt eines dieser Woerter im Titel"
     },
     "placeListRule": "places und removePlaces: gleiche Anzahl, jeder erwartete Ort entspricht einem gelieferten (Reihenfolge egal). Ein einzelner Text als Erwartung heisst genau dieser eine Ort.",
-    "stepListRule": "steps: gleiche Anzahl, jeder erwartete Text steht im gelieferten Punkt an derselben Stelle (ohne Gross/Klein, gesagte Reihenfolge). Ein Element darf auch eine Liste von Varianten sein."
+    "stepListRule": "steps: gleiche Anzahl, jeder erwartete Text steht im gelieferten Punkt an derselben Stelle (ohne Gross/Klein, gesagte Reihenfolge). Ein Element darf auch eine Liste von Varianten sein.",
+    "stepWaitRule": "stepWaits: Stelle fuer Stelle gleich, nie als Menge; fehlende am Schluss zaehlen als 0. Leer ist auch eine Liste aus lauter Nullen."
   },
   "cases": [
     {
@@ -2036,7 +2039,8 @@
             "titleAny": ["Ferien"],
             "fields": {
               "steps": ["Pass", "Koffer", "Katze"]
-            }
+            },
+            "mustNotHave": ["stepsInOrder", "stepWaits"]
           }
         ]
       }
@@ -2059,7 +2063,7 @@
               },
               "steps": ["Reiseapotheke", "Ladekabel"]
             },
-            "mustNotHave": ["note", "places"]
+            "mustNotHave": ["note", "places", "stepsInOrder", "stepWaits"]
           }
         ]
       }
@@ -2082,7 +2086,7 @@
               },
               "steps": ["Schlauch", "Kette", "Bremsen"]
             },
-            "mustNotHave": ["note", "places"]
+            "mustNotHave": ["note", "places", "stepsInOrder", "stepWaits"]
           }
         ]
       }
@@ -2105,7 +2109,8 @@
                 "offset": 0
               },
               "steps": ["Nachmieter", ["Zügelfirma", "Umzugsfirma"], "Adresse"]
-            }
+            },
+            "mustNotHave": ["stepsInOrder", "stepWaits"]
           },
           {
             "kind": "EVENT",
@@ -2345,6 +2350,243 @@
               }
             },
             "mustNotHave": ["steps"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d64-waesche-wartezeiten",
+      "title": "Ablauf mit zwei Wartezeiten",
+      "text": "Wäsche waschen: zuerst die Maschine füllen und starten, die läuft anderthalb Stunden, dann alles in den Trockner, der braucht zwei Stunden, und danach zusammenlegen.",
+      "focus": ["ablauf", "wartezeit"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "TASK",
+            "titleAny": ["Wäsche"],
+            "fields": {
+              "steps": ["Maschine", "Trockner", ["zusammenlegen", "falten"]],
+              "stepsInOrder": true,
+              "stepWaits": [90, 120, 0]
+            },
+            "stepsNone": ["Stunde", "Std", "Minute"],
+            "mustNotHave": ["durationMinutes"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d65-waesche-ohne-wartezeiten",
+      "title": "Ablauf ohne Wartezeit",
+      "text": "Wäsche machen: zuerst sortieren, dann waschen, danach aufhängen.",
+      "focus": ["ablauf"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "TASK",
+            "titleAny": ["Wäsche"],
+            "fields": {
+              "steps": ["sortieren", "waschen", "aufhängen"],
+              "stepsInOrder": true
+            },
+            "mustNotHave": ["stepWaits"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d66-kabel-mit-einkauf",
+      "title": "Ablauf mit Einkauf: ein Gang als Schritt, die Dinge als Besorgungen",
+      "text": "Kabel vom Wohnzimmer ins Esszimmer verlegen bis Ende Januar: Zuerst plane ich das, dann fahre ich in den Baumarkt und kaufe Kabelkanäle und Klebeband, danach montiere ich den Kanal, und am Schluss ziehe ich das Kabel ein.",
+      "focus": ["ablauf", "gemischt"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "TASK",
+            "titleAny": ["Kabel"],
+            "fields": {
+              "dueDate": {
+                "value": "2027-01-31",
+                "basis": "MONTH_END",
+                "basisAny": ["NO_YEAR", "ABSOLUTE", "OTHER"],
+                "offset": 1
+              },
+              "steps": ["plan", "Baumarkt", ["Kanal", "montieren"], ["Kabel", "einziehen"]],
+              "stepsInOrder": true
+            },
+            "errands": ["Baumarkt"],
+            "mustNotHave": ["stepWaits"]
+          },
+          {
+            "kind": "PURCHASE",
+            "titleAny": ["Kabelkanäle"],
+            "fields": {
+              "places": ["Baumarkt"]
+            },
+            "mustNotHave": ["steps"]
+          },
+          {
+            "kind": "PURCHASE",
+            "titleAny": ["Klebeband"],
+            "fields": {
+              "places": ["Baumarkt"]
+            },
+            "mustNotHave": ["steps"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d67-lose-aufzaehlung",
+      "title": "Negativ: blosse Aufzählung mit «irgendwann noch»",
+      "text": "Keller ausmisten: Regale leeren, Altmetall entsorgen und irgendwann noch das Velo verkaufen.",
+      "focus": ["ablauf", "negativ"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "TASK",
+            "titleAny": ["Keller"],
+            "fields": {
+              "steps": ["Regal", "Altmetall", "Velo"]
+            },
+            "mustNotHave": ["stepsInOrder", "stepWaits"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d68-ablauf-sobald",
+      "title": "Ablauf mit «sobald» und «anschliessend»",
+      "text": "Steuererklärung machen: Belege sammeln, sobald die da sind das Formular ausfüllen und anschliessend einreichen.",
+      "focus": ["ablauf"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "TASK",
+            "titleAny": ["Steuer"],
+            "fields": {
+              "steps": ["Belege", ["Formular", "ausfüllen"], ["einreichen", "abschicken"]],
+              "stepsInOrder": true
+            },
+            "mustNotHave": ["stepWaits"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d69-trocknen-ueber-nacht",
+      "title": "Wartezeit «über Nacht»",
+      "text": "Gartenbank streichen: zuerst abschleifen, dann die Grundierung drauf, die muss über Nacht trocknen, danach der Lack.",
+      "focus": ["ablauf", "wartezeit"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "TASK",
+            "titleAny": ["Gartenbank"],
+            "fields": {
+              "steps": ["schleifen", ["Grundierung", "grundieren"], "Lack"],
+              "stepsInOrder": true,
+              "stepWaits": [0, 720, 0]
+            },
+            "stepsNone": ["Nacht", "Stunde"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d70-dann-unabhaengig",
+      "title": "Negativ: «und dann» zwischen Unabhängigem",
+      "text": "Wäsche waschen und dann Milch kaufen.",
+      "focus": ["ablauf", "negativ"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "TASK",
+            "titleAny": ["Wäsche"],
+            "fields": {},
+            "mustNotHave": ["steps", "stepsInOrder", "stepWaits"]
+          },
+          {
+            "kind": "PURCHASE",
+            "titleAny": ["Milch"],
+            "fields": {},
+            "mustNotHave": ["steps", "stepsInOrder", "stepWaits"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d71-dauer-keine-wartezeit",
+      "title": "Eigene Arbeitszeit ist keine Wartezeit",
+      "text": "Wohnzimmer putzen: zuerst staubsaugen, das dauert eine halbe Stunde, dann den Boden feucht aufnehmen.",
+      "focus": ["ablauf"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "TASK",
+            "titleAny": ["Wohnzimmer"],
+            "fields": {
+              "steps": [
+                [
+                  "halbe Stunde",
+                  "halbstünd",
+                  "halbe Std",
+                  "30 Min",
+                  "30min",
+                  "½ Stunde",
+                  "½ Std",
+                  "1/2 Stunde",
+                  "0.5 Std",
+                  "0,5 Std"
+                ],
+                "Boden"
+              ],
+              "stepsInOrder": true
+            },
+            "mustNotHave": ["stepWaits", "durationMinutes"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "d72-einkauf-ohne-vorhaben",
+      "title": "Negativ: Einkäufe an zwei Orten ohne Vorhaben",
+      "text": "Im Baumarkt brauche ich noch Schrauben und Dübel, und in der Apotheke Pflaster.",
+      "focus": ["ablauf", "negativ"],
+      "expected": {
+        "countExact": true,
+        "entries": [
+          {
+            "kind": "PURCHASE",
+            "titleAny": ["Schrauben"],
+            "fields": {
+              "places": ["Baumarkt"]
+            },
+            "mustNotHave": ["steps", "stepsInOrder", "stepWaits"]
+          },
+          {
+            "kind": "PURCHASE",
+            "titleAny": ["Dübel"],
+            "fields": {
+              "places": ["Baumarkt"]
+            },
+            "mustNotHave": ["steps", "stepsInOrder", "stepWaits"]
+          },
+          {
+            "kind": "PURCHASE",
+            "titleAny": ["Pflaster"],
+            "fields": {
+              "places": ["Apotheke"]
+            },
+            "mustNotHave": ["steps", "stepsInOrder", "stepWaits"]
           }
         ]
       }

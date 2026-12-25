@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { dictationJsonSchema } from './dictation-model-schema'
 import {
@@ -158,9 +159,26 @@ describe('DICTATION_SYSTEM_PROMPT: Änderungen an Bestehendem', () => {
 describe('DICTATION_SYSTEM_PROMPT: Unteraufgaben', () => {
   it('erklärt steps bei neuer und bestehender Aufgabe, samt Beispiel', () => {
     expect(DICTATION_SYSTEM_PROMPT).toContain('# Unteraufgaben (steps)')
-    expect(DICTATION_SYSTEM_PROMPT).toContain('removePlaces [], steps [], shiftMinutes 0')
+    expect(DICTATION_SYSTEM_PROMPT).toContain(
+      'steps [], stepsInOrder false, stepWaits [], shiftMinutes 0',
+    )
     expect(DICTATION_SYSTEM_PROMPT).toContain('13. «')
     expect(DICTATION_SYSTEM_PROMPT).toContain('steps [«Regal abbauen», «Boden wischen»]')
+  })
+
+  it('lässt die vier bisherigen Punkte stehen und stellt drei dahinter (P4)', () => {
+    const section = DICTATION_SYSTEM_PROMPT.split('# Unteraufgaben (steps)\n')[1]!
+      .split('\n\n')[0]!
+      .split('\n')
+    expect(section).toHaveLength(7)
+    expect(
+      createHash('sha256').update(section.slice(0, 4).join('\n')).digest('hex').slice(0, 16),
+    ).toBe('db888ee74c7c38c5')
+    expect(section[4]).toContain('- stepsInOrder ist nur true')
+    expect(section[5]).toContain('«über Nacht» sind 720')
+    expect(section[5]).toContain('Bei CHANGE bleiben stepsInOrder false und stepWaits []')
+    expect(section[6]).toContain('ist der Gang eine davon')
+    expect(DICTATION_SYSTEM_PROMPT).toContain('stepsInOrder true; stepWaits [60, 0, 0]')
   })
 
   it('grenzt Unabhängiges und Einkäufe ab und erfindet nichts', () => {

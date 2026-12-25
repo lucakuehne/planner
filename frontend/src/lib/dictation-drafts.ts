@@ -2,12 +2,14 @@ import {
   DICTATION_DRAFT_KINDS,
   DICTATION_ENTITY_KINDS,
   dictationSampleWireCardSchema,
+  dictationShopRefSchema,
   storedDictationDraftSchema,
   storedModelEntrySchema,
   type DictationEntityKind,
   type DictationKindHistory,
   type DictationReviewCard,
   type DictationSampleWireCard,
+  type DictationShopRef,
 } from '@planner/shared'
 import { z } from 'zod'
 
@@ -86,6 +88,18 @@ export interface DictationStepSplit {
   added: string[]
 }
 
+/** Eine schon übernommene Karte. */
+export interface DictationCommitted {
+  kind: DictationEntityKind
+  id: string
+  /**
+   * Was sie zu den Einkaufsgängen ihres Diktats beiträgt (`errandsOf`), wenn die
+   * übrigen Karten erst später übernommen werden: Orte einer Besorgung, Schritte
+   * einer Aufgabe.
+   */
+  errand?: { sectionId: string; shops: DictationShopRef[]; steps: string[] }
+}
+
 export interface DictationRecord {
   key: 'open'
   version: 1
@@ -98,7 +112,7 @@ export interface DictationRecord {
   /** Getrennte Unteraufgaben, für «zusammenfassen» (auch nach einem Neuladen). */
   splits?: DictationStepSplit[]
   /** entryId → angelegt. */
-  committed: Record<string, { kind: DictationEntityKind; id: string }>
+  committed: Record<string, DictationCommitted>
   /**
    * Karten, die an `commit` gingen, ohne dass die Antwort ankam. Sie werden
    * vor jeder Neuprüfung zuerst nochmals gesendet (der Server liefert für
@@ -218,7 +232,18 @@ const recordSchema = z.object({
   splits: z.array(z.unknown()).optional(),
   committed: z.record(
     z.string(),
-    z.object({ kind: z.enum(DICTATION_ENTITY_KINDS), id: z.string() }),
+    z.object({
+      kind: z.enum(DICTATION_ENTITY_KINDS),
+      id: z.string(),
+      errand: z
+        .object({
+          sectionId: z.string(),
+          shops: z.array(dictationShopRefSchema),
+          steps: z.array(z.string()),
+        })
+        .optional()
+        .catch(undefined),
+    }),
   ),
   // Später dazugekommen: ältere Datensätze haben das Feld nicht.
   pendingCommit: z.array(z.string()).default([]),

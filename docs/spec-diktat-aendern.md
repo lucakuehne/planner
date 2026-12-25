@@ -1,5 +1,10 @@
 # Spezifikation: Bestehendes per Diktat ändern; Erfassen ohne Kurzschrift
 
+> **Hinweis (25.12.2026, Abläufe):** Eine Änderung hängt Schritte weiterhin lose an. Nennt die KI trotzdem
+> eine Reihenfolge oder Wartezeiten, steht auf der Karte «Kommt nicht mit: Reihenfolge und Wartezeiten»
+> (`LEFT_OUT`). Vorlagenvorschlag und Gang gibt es nur bei neuen Aufgaben. Schema (29 Eigenschaften,
+> 2746 Zeichen) und Rest: `docs/entwurf-mehrteilige-aufgaben.md`, Abschnitt 20.
+
 > **Hinweis (24.12.2026, Schritte):** «Bei Ferien vorbereiten noch Reiseapotheke und Ladekabel
 > dazu» ist eine Änderungskarte mit `changes.steps`: Das Übernehmen hängt Schritte an, unten und
 > in der gesagten Reihenfolge.

@@ -89,14 +89,20 @@ function setup(role: WorkspaceRole = 'OWNER') {
     createdAt: '2026-11-28T10:00:00.000Z',
   } as unknown as EventDto
   const calendar = { eventsBetween: vi.fn(async () => [event, event]) }
+  const templates = {
+    candidates: vi.fn(async () => [
+      { id: 'tpl', name: 'Wäsche waschen', stepCount: 3, updatedAt: '2026-12-01T00:00:00.000Z' },
+    ]),
+  }
   const scopes = { forUser: vi.fn(async () => new Scope(USER, WS, role)) }
   const service = new DictationDuplicatesService(
     { now: () => NOW, sleep: async () => {} },
     dataSource as never,
     scopes as never,
     calendar as never,
+    templates as never,
   )
-  return { service, sql, calendar }
+  return { service, sql, calendar, templates }
 }
 
 beforeEach(() => {
@@ -117,6 +123,28 @@ describe('eventDayWindows', () => {
       { first: '2027-01-01', last: '2027-01-01' },
       { first: '2027-03-01', last: '2027-03-01' },
     ])
+  })
+})
+
+describe('Vorlagen', () => {
+  const ask = (t: ReturnType<typeof setup>, kind: 'TASK' | 'ITEM', titles: string[]) =>
+    t.service.check({ userId: USER, workspaceId: WS }, {
+      entries: titles.map((title, index) => ({ entryId: `e${index}`, kind, title })),
+    } as never)
+  it('nur bei Aufgaben, einmal je Anfrage geladen', async () => {
+    const t = setup()
+    const { results } = await ask(t, 'TASK', ['Die Wäsche waschen', 'Wäsche', 'Steuern'])
+    const match = { id: 'tpl', name: 'Wäsche waschen', stepCount: 3 }
+    expect(results.map((r) => r.template)).toEqual([
+      { ...match, exact: true },
+      { ...match, exact: false },
+      null,
+    ])
+    expect(t.templates.candidates).toHaveBeenCalledTimes(1)
+
+    const items = setup()
+    expect((await ask(items, 'ITEM', ['Wäsche waschen'])).results[0]!.template).toBeNull()
+    expect(items.templates.candidates).not.toHaveBeenCalled()
   })
 })
 
@@ -244,11 +272,11 @@ describe('DictationDuplicatesService.check', () => {
     })
 
     expect(response.results).toEqual([
-      { entryId: ids[0], duplicate: existing, relist: false },
-      { entryId: ids[1], duplicate: null, relist: true },
-      { entryId: ids[2], duplicate: null, relist: false },
-      { entryId: ids[3], duplicate: null, relist: false },
-      { entryId: ids[4], duplicate: null, relist: false },
+      { entryId: ids[0], duplicate: existing, relist: false, template: null },
+      { entryId: ids[1], duplicate: null, relist: true, template: null },
+      { entryId: ids[2], duplicate: null, relist: false, template: null },
+      { entryId: ids[3], duplicate: null, relist: false, template: null },
+      { entryId: ids[4], duplicate: null, relist: false, template: null },
     ])
     // Leerer Titel und Termin ohne Tage: findDuplicate wird gar nicht gefragt;
     // eine Sendung mit Nummer schon.

@@ -5,9 +5,13 @@ import {
   NotFoundException,
 } from '@nestjs/common'
 import {
+  stepsToTemplate,
+  stepTemplatePayloadSchema,
+  TEMPLATE_MAX_STEPS,
   templatePayloadSchemaFor,
   type CreateTemplateRequest,
   type EventDto,
+  type StepTemplatePayload,
   type TaskDto,
   type TemplateDto,
   type TemplateFilter,
@@ -15,11 +19,13 @@ import {
   type UpdateTemplateRequest,
 } from '@planner/shared'
 import { DataSource, In, IsNull, type EntityManager } from 'typeorm'
+import type { ActivityChange } from '../activity/activity-log.entity'
 import { ActivityService } from '../activity/activity.service'
 import type { AuthContext } from '../auth/auth-context'
 import { AccessScopeService, type Scope } from '../common/access-scope.service'
 import { EventsService } from '../events/events.service'
 import { Tag } from '../tags/tag.entity'
+import { lockTaskGraph } from '../tasks/task-lock'
 import { TasksService } from '../tasks/tasks.service'
 import { TemplateItem } from './template-item.entity'
 import { Template } from './template.entity'
@@ -40,13 +46,14 @@ interface TemplateRow {
 }
 
 /**
- * Vorlagen: halb ausgefüllte Formulare für **ein** Objekt.
+ * Vorlagen: halb ausgefüllte Formulare für ein Objekt, bei Aufgaben samt ihren
+ * Schritten. Angewandt werden diese in `tasks/template-steps.ts`.
  *
  * Eine Vorlage gehört dem Mandanten, in dem sie angelegt wird, und gilt dort
  * überall.
  *
- * Gelöscht wird weich (`deleted_at`). Ab Paket 4 zeigen Regelaktionen auf
- * Vorlagen; ein hartes Löschen scheiterte dort am `RESTRICT`.
+ * Gelöscht wird weich (`deleted_at`). Regelaktionen zeigen auf Vorlagen; ein
+ * hartes Löschen scheiterte dort am `RESTRICT`.
  */
 @Injectable()
 export class TemplatesService {
@@ -86,20 +93,23 @@ export class TemplatesService {
     scope.assertCanWrite(scope.workspaceId)
     const payload = await this.checkPayload(scope, request.payload)
 
-    const id = await this.dataSource.transaction(async (manager) => {
-      const template = await this.insert(manager, scope, ctx, {
-        entityType: request.entityType,
-        name: request.name,
-        description: request.description ?? null,
-        payload,
-      })
-      await this.activity.record(
-        ctx,
-        { entityType: 'TEMPLATE', entityId: template.id, action: 'created' },
-        manager,
-      )
-      return template.id
-    })
+    const id = await this.namingConflicts(scope, request.entityType, request.name, () =>
+      this.dataSource.transaction(async (manager) => {
+        const template = await this.insert(manager, scope, ctx, {
+          entityType: request.entityType,
+          name: request.name,
+          description: request.description ?? null,
+          payload,
+          steps: [],
+        })
+        await this.activity.record(
+          ctx,
+          { entityType: 'TEMPLATE', entityId: template.id, action: 'created' },
+          manager,
+        )
+        return template.id
+      }),
+    )
     return this.loadDto(scope, id)
   }
 
@@ -108,7 +118,12 @@ export class TemplatesService {
    *
    * Gelesen wird über die Fachdienste, damit dieselbe Sichtprüfung gilt wie
    * beim Öffnen des Objekts. Übernommen wird nur, was eine Vorlage tragen
-   * darf — die Nutzlast-Schemata entscheiden das, nicht diese Methode.
+   * darf — die Nutzlast-Schemata entscheiden das, nicht diese Methode. Von den
+   * Abhängigkeiten der Schritte bleibt «nach vorherigem» (`stepsToTemplate`);
+   * was dabei wegfällt, nennt die Oberfläche vor dem Speichern.
+   *
+   * Eine Aufgabe oberster Ebene merkt sich die Vorlage: Ihre nächste
+   * Wiederholung nimmt die Schritte von dort.
    */
   async fromEntity(ctx: AuthContext, request: TemplateFromEntityRequest): Promise<TemplateDto> {
     const scope = await this.scopes.forUser(ctx)
@@ -117,10 +132,11 @@ export class TemplatesService {
     if (request.entityType === 'TASK' && !UUID.test(request.entityId)) {
       throw new NotFoundException('Diese Aufgabe gibt es nicht.')
     }
-    const raw =
-      request.entityType === 'TASK'
-        ? taskToPayload(await this.tasks.get(ctx, request.entityId))
-        : eventToPayload(await this.events.get(ctx, request.entityId))
+    const task = request.entityType === 'TASK' ? await this.tasks.get(ctx, request.entityId) : null
+    const steps = task && task.subtaskCount > 0 ? await this.stepsOf(ctx, task.id) : []
+    const raw = task
+      ? taskToPayload(task)
+      : eventToPayload(await this.events.get(ctx, request.entityId))
 
     const result = templatePayloadSchemaFor(request.entityType).safeParse(raw)
     if (!result.success) {
@@ -131,30 +147,56 @@ export class TemplatesService {
     // scheiterte bei jedem Anwenden.
     const payload = await this.ownTagsOnly(scope, parsed)
 
-    const id = await this.dataSource.transaction(async (manager) => {
-      const template = await this.insert(manager, scope, ctx, {
-        entityType: request.entityType,
-        name: request.name,
-        description: null,
-        payload,
-      })
-      await this.activity.record(
-        ctx,
-        {
-          entityType: 'TEMPLATE',
-          entityId: template.id,
-          action: 'created',
-          changes: [
-            { field: 'source', from: null, to: `${request.entityType}:${request.entityId}` },
-          ],
-        },
-        manager,
-      )
-      return template.id
-    })
+    const source = {
+      field: 'source',
+      from: null,
+      to: `${request.entityType}:${request.entityId}`,
+    }
+    const id = await this.namingConflicts(scope, request.entityType, request.name, () =>
+      this.dataSource.transaction(async (manager) => {
+        // Zuerst der Graph, dann die Vorlage (`task-lock.ts`).
+        if (task) await lockTaskGraph(manager, scope.workspaceId)
+        let templateId = request.replaceTemplateId
+        if (templateId === undefined) {
+          const template = await this.insert(manager, scope, ctx, {
+            entityType: request.entityType,
+            name: request.name,
+            description: null,
+            payload,
+            steps,
+          })
+          templateId = template.id
+          await this.activity.record(
+            ctx,
+            { entityType: 'TEMPLATE', entityId: templateId, action: 'created', changes: [source] },
+            manager,
+          )
+        } else {
+          const changes = await this.replace(manager, scope, templateId, {
+            entityType: request.entityType,
+            name: request.name,
+            payload,
+            steps,
+          })
+          await this.activity.record(
+            ctx,
+            {
+              entityType: 'TEMPLATE',
+              entityId: templateId,
+              action: 'updated',
+              changes: [source, ...changes],
+            },
+            manager,
+          )
+        }
+        if (task && task.parentTaskId === null) await rememberOrigin(manager, task.id, templateId)
+        return templateId
+      }),
+    )
     return this.loadDto(scope, id)
   }
 
+  /** Ändert Kopf und Wurzel. Die Schritte bleiben stehen; die ersetzt nur `fromEntity`. */
   async update(
     ctx: AuthContext,
     templateId: string,
@@ -192,25 +234,24 @@ export class TemplatesService {
       description: request.description !== undefined ? request.description : template.description,
     }
 
-    await this.dataSource.transaction(async (manager) => {
-      await manager
-        .getRepository(Template)
-        .update({ id: templateId }, after)
-        .catch((error: unknown) => rethrowNameConflict(error, after.name))
+    await this.namingConflicts(scope, template.entityType, after.name, () =>
+      this.dataSource.transaction(async (manager) => {
+        await manager.getRepository(Template).update({ id: templateId }, after)
 
-      const changes = ActivityService.diff(before, after, ['name', 'description'])
-      if (payload !== null && JSON.stringify(payload) !== JSON.stringify(item.payload)) {
-        await manager.getRepository(TemplateItem).update({ id: item.id }, { payload })
-        changes.push({ field: 'payload', from: item.payload, to: payload })
-      }
-      if (changes.length > 0) {
-        await this.activity.record(
-          ctx,
-          { entityType: 'TEMPLATE', entityId: templateId, action: 'updated', changes },
-          manager,
-        )
-      }
-    })
+        const changes = ActivityService.diff(before, after, ['name', 'description'])
+        if (payload !== null && JSON.stringify(payload) !== JSON.stringify(item.payload)) {
+          await manager.getRepository(TemplateItem).update({ id: item.id }, { payload })
+          changes.push({ field: 'payload', from: item.payload, to: payload })
+        }
+        if (changes.length > 0) {
+          await this.activity.record(
+            ctx,
+            { entityType: 'TEMPLATE', entityId: templateId, action: 'updated', changes },
+            manager,
+          )
+        }
+      }),
+    )
     return this.loadDto(scope, templateId)
   }
 
@@ -221,29 +262,32 @@ export class TemplatesService {
    * und legte beim nächsten Auslösen Objekte aus Werten an, die man nirgends
    * mehr sehen kann. Die Meldung nennt die Regel, damit man weiss, wo man
    * sie zuerst austauscht.
+   *
+   * Aufgaben daraus behalten ihre Schritte und vergessen die Herkunft: Ihre
+   * nächste Wiederholung kommt ohne Schritte. Roh geschrieben, denn an der
+   * Aufgabe hat niemand etwas geändert.
    */
   async remove(ctx: AuthContext, templateId: string): Promise<void> {
     const scope = await this.scopes.forUser(ctx)
     const template = await this.load(scope, templateId)
     scope.assertCanWrite(template.workspaceId)
 
-    const users = await this.dataSource.query<Array<{ name: string }>>(
-      `SELECT DISTINCT r.name FROM automation_actions a
-         JOIN automation_rules r ON r.id = a.rule_id AND r.deleted_at IS NULL
-        WHERE a.template_id = $1
-        ORDER BY r.name`,
-      [templateId],
-    )
-    if (users.length > 0) {
-      const names = users.map((row) => `„${row.name}“`).join(', ')
-      throw new ConflictException(
-        users.length === 1
-          ? `Die Regel ${names} benutzt diese Vorlage. Entferne sie dort zuerst.`
-          : `Die Regeln ${names} benutzen diese Vorlage. Entferne sie dort zuerst.`,
-      )
-    }
     await this.dataSource.transaction(async (manager) => {
+      await lockTaskGraph(manager, scope.workspaceId)
+      const users = await rulesUsing(manager, templateId)
+      if (users.length > 0) {
+        const names = users.map((name) => `„${name}“`).join(', ')
+        throw new ConflictException(
+          users.length === 1
+            ? `Die Regel ${names} benutzt diese Vorlage. Entferne sie dort zuerst.`
+            : `Die Regeln ${names} benutzen diese Vorlage. Entferne sie dort zuerst.`,
+        )
+      }
       await manager.getRepository(Template).softDelete({ id: templateId })
+      await manager.query(
+        `UPDATE tasks SET template_id = NULL WHERE template_id = $1 AND workspace_id = $2`,
+        [templateId, scope.workspaceId],
+      )
       await this.activity.record(
         ctx,
         { entityType: 'TEMPLATE', entityId: templateId, action: 'deleted' },
@@ -263,23 +307,22 @@ export class TemplatesService {
       name: string
       description: string | null
       payload: Payload
+      steps: readonly StepTemplatePayload[]
     },
   ): Promise<Template> {
     const templates = manager.getRepository(Template)
-    const template = await templates
-      .save(
-        templates.create({
-          workspaceId: scope.workspaceId,
-          entityType: values.entityType,
-          name: values.name,
-          description: values.description,
-          createdByUserId: ctx.userId,
-        }),
-      )
-      .catch((error: unknown) => rethrowNameConflict(error, values.name))
+    const template = await templates.save(
+      templates.create({
+        workspaceId: scope.workspaceId,
+        entityType: values.entityType,
+        name: values.name,
+        description: values.description,
+        createdByUserId: ctx.userId,
+      }),
+    )
 
     const items = manager.getRepository(TemplateItem)
-    await items.save(
+    const root = await items.save(
       items.create({
         workspaceId: scope.workspaceId,
         templateId: template.id,
@@ -289,7 +332,126 @@ export class TemplatesService {
         parentItemId: null,
       }),
     )
+    await this.insertSteps(manager, root, values.steps)
     return template
+  }
+
+  /**
+   * Überschreibt Name, Wurzel und Schritte einer Vorlage. Die Id bleibt, damit
+   * Regeln und Aufgaben weiter auf sie zeigen, die Beschreibung ebenso: Die
+   * kennt die Aufgabe nicht.
+   */
+  private async replace(
+    manager: EntityManager,
+    scope: Scope,
+    templateId: string,
+    values: {
+      entityType: EntityType
+      name: string
+      payload: Payload
+      steps: readonly StepTemplatePayload[]
+    },
+  ): Promise<ActivityChange[]> {
+    const template = UUID.test(templateId)
+      ? await manager.getRepository(Template).findOne({
+          where: {
+            id: templateId,
+            workspaceId: scope.workspaceId,
+            entityType: values.entityType,
+            deletedAt: IsNull(),
+          },
+          lock: { mode: 'pessimistic_write' },
+        })
+      : null
+    if (!template) throw new NotFoundException('Diese Vorlage gibt es nicht.')
+
+    if (values.steps.length > 0) {
+      const [rule] = await rulesUsing(manager, templateId, { asStep: true })
+      if (rule !== undefined) {
+        throw new ConflictException(
+          `Die Regel „${rule}“ legt aus dieser Vorlage einen Schritt an. Ändere sie dort zuerst.`,
+        )
+      }
+    }
+
+    const items = manager.getRepository(TemplateItem)
+    const before = await items.find({ where: { templateId }, order: { position: 'ASC' } })
+    const root = before.find((item) => item.parentItemId === null)
+    if (!root) throw new Error(`Vorlage ${templateId} hat keine Wurzel.`)
+    await items.delete({ templateId, parentItemId: root.id })
+    await items.update({ id: root.id }, { payload: values.payload })
+    await this.insertSteps(manager, root, values.steps)
+    await manager.getRepository(Template).update({ id: templateId }, { name: values.name })
+
+    const changes = ActivityService.diff({ name: template.name }, { name: values.name }, ['name'])
+    if (JSON.stringify(values.payload) !== JSON.stringify(root.payload)) {
+      changes.push({ field: 'payload', from: root.payload, to: values.payload })
+    }
+    if (before.length > 1 || values.steps.length > 0) {
+      changes.push({ field: 'steps', from: before.length - 1, to: values.steps.length })
+    }
+    return changes
+  }
+
+  private async insertSteps(
+    manager: EntityManager,
+    root: TemplateItem,
+    steps: readonly StepTemplatePayload[],
+  ): Promise<void> {
+    if (steps.length === 0) return
+    await manager.getRepository(TemplateItem).insert(
+      steps.map((payload, index) => ({
+        workspaceId: root.workspaceId,
+        templateId: root.templateId,
+        position: index + 1,
+        entityType: root.entityType,
+        payload,
+        parentItemId: root.id,
+      })),
+    )
+  }
+
+  /** Die Schritte einer Aufgabe, so wie eine Vorlage sie trägt. */
+  private async stepsOf(ctx: AuthContext, taskId: string): Promise<StepTemplatePayload[]> {
+    const { steps } = stepsToTemplate(await this.tasks.subtasks(ctx, taskId))
+    if (steps.length > TEMPLATE_MAX_STEPS) {
+      throw new BadRequestException(`Eine Vorlage fasst höchstens ${TEMPLATE_MAX_STEPS} Schritte.`)
+    }
+    return steps.map((step) => stepTemplatePayloadSchema.parse(step))
+  }
+
+  /**
+   * Führt `work` aus und macht aus einem vergebenen Namen ein 409, das die
+   * bestehende Vorlage nennt: Die Oberfläche bietet damit «Überschreiben» an.
+   * Nachgelesen wird erst nach dem Zurückrollen, vorher ist die Transaktion tot.
+   */
+  private async namingConflicts<T>(
+    scope: Scope,
+    entityType: EntityType,
+    name: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await work()
+    } catch (error) {
+      if ((error as { code?: string }).code !== '23505') throw error
+      const [taken] = await this.dataSource.query<Array<{ id: string; step_count: number }>>(
+        `SELECT t.id,
+                (SELECT count(*)::int FROM template_items i
+                  WHERE i.template_id = t.id AND i.parent_item_id IS NOT NULL) AS step_count
+           FROM templates t
+          WHERE t.workspace_id = $1 AND t.entity_type = $2 AND lower(t.name) = lower($3)
+            AND t.deleted_at IS NULL`,
+        [scope.workspaceId, entityType, name],
+      )
+      throw new ConflictException({
+        message: `Eine Vorlage namens „${name}“ gibt es bereits.`,
+        code: 'TEMPLATE_NAME_TAKEN',
+        templateId: taken?.id ?? null,
+        // Für die Frage vor dem Überschreiben: so viele Schritte fielen weg.
+        stepCount: taken?.step_count ?? 0,
+      })
+    }
   }
 
   /** Tags müssen dem eigenen Mandanten gehören — sonst scheitert jedes Speichern daraus. */
@@ -363,6 +525,7 @@ export class TemplatesService {
       items: (byTemplate.get(row.id) ?? []).map((item) => ({
         id: item.id,
         position: item.position,
+        parentItemId: item.parentItemId,
         entityType: item.entityType,
         payload: item.payload as Payload,
       })),
@@ -380,11 +543,49 @@ const TEMPLATE_SELECT = `
          t.created_at, t.updated_at
     FROM templates t`
 
-function rethrowNameConflict(error: unknown, name: string): never {
-  if ((error as { code?: string }).code === '23505') {
-    throw new ConflictException(`Eine Vorlage namens „${name}“ gibt es bereits.`)
-  }
-  throw error
+/** Namen der lebenden Regeln mit dieser Vorlage; `asStep`: nur die, die daraus einen Schritt anlegen. */
+async function rulesUsing(
+  manager: EntityManager,
+  templateId: string,
+  { asStep = false }: { asStep?: boolean } = {},
+): Promise<string[]> {
+  const rows = await manager.query<Array<{ name: string }>>(
+    `SELECT DISTINCT r.name FROM automation_actions a
+       JOIN automation_rules r ON r.id = a.rule_id AND r.deleted_at IS NULL
+      WHERE a.template_id = $1
+        AND (NOT $2::boolean OR a.config->>'asSubtaskOfTrigger' = 'true')
+      ORDER BY r.name`,
+    [templateId, asStep],
+  )
+  return rows.map((row) => row.name)
+}
+
+/**
+ * Die Aufgabe merkt sich ihre Vorlage. Ist sie schon erledigt und die
+ * Folgeaufgabe da, zieht auch diese mit, sofern sie keine Herkunft hat oder
+ * noch dieselbe wie die Aufgabe bisher (`own` ist der Stand vor dem UPDATE).
+ * Sonst liefe die Serie still mit der alten Vorlage weiter. Eine an der
+ * Folgeaufgabe selbst gespeicherte Vorlage bleibt. Schritte werden nicht
+ * nachgereicht; der neue Stand gilt ab der Aufgabe danach.
+ *
+ * Roh, ohne `updated_at` und Verlauf: Eine unberührte Folgeaufgabe bleibt
+ * unberührt.
+ */
+async function rememberOrigin(
+  manager: EntityManager,
+  taskId: string,
+  templateId: string,
+): Promise<void> {
+  await manager.query(
+    `UPDATE tasks t SET template_id = $2
+       FROM tasks own
+      WHERE own.id = $1 AND t.parent_task_id IS NULL
+        AND (t.id = own.id
+             OR (t.series_id = own.series_id
+                 AND (t.template_id IS NULL OR t.template_id = own.template_id)
+                 AND t.completed_at IS NULL AND t.deleted_at IS NULL))`,
+    [taskId, templateId],
+  )
 }
 
 /**

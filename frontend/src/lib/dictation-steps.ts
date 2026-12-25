@@ -1,10 +1,15 @@
 import {
   EMPTY_MODEL_ENTRY,
+  appendLine,
   clipFragment,
-  cleanSteps,
+  cleanStepLines,
   draftFromModelEntry,
+  moveLine,
   onlyAddsSteps,
+  removeLine,
+  stepFieldsOf,
   stepKey,
+  stepLinesOf,
   supplementFromTask,
   supplementTargetOf,
   validateChangeDraft,
@@ -12,45 +17,87 @@ import {
   type DictationDraft,
   type DictationTargetCandidate,
   type PlainDate,
+  type StepLine,
 } from '@planner/shared'
 import type { DictationCard, DictationRecord, DictationStepSplit } from './dictation-drafts'
 import { TAGS_ENABLED } from './features'
 
-// ── Zeilen des Felds «Unteraufgaben» ─────────────────────────────────────────
+// ── Zeilen des Felds «Schritte» ──────────────────────────────────────────────
 
 /**
  * Eine Zeile mit fester Kennung. Über die Stelle in der Liste träfe ein
  * zweites Ereignis (geleertes Feld, dann das X derselben Zeile) den nächsten Punkt.
  */
-export interface StepRow {
+export interface StepRow extends StepLine {
   id: number
-  text: string
 }
 
 /** Die Zeilen an einen neuen Stand angleichen; gleiche Texte behalten ihre Kennung. */
 export function syncRows(
   rows: readonly StepRow[],
-  titles: readonly string[],
+  lines: readonly StepLine[],
   newId: () => number,
 ): StepRow[] {
   const free = [...rows]
-  return titles.map((text) => {
-    const at = free.findIndex((row) => row.text === text)
-    return at < 0 ? { id: newId(), text } : free.splice(at, 1)[0]!
+  return lines.map(({ title, after }) => {
+    const at = free.findIndex((row) => row.title === title)
+    return { id: at < 0 ? newId() : free.splice(at, 1)[0]!.id, title, after }
   })
 }
 
+const withIds = (lines: readonly StepLine[], ids: readonly number[]): StepRow[] =>
+  lines.map(({ title, after }, index) => ({ id: ids[index]!, title, after }))
+
+/** Ohne diese Zeile, überbrückt (`removeLine`). */
 export function removeRow(rows: readonly StepRow[], id: number): StepRow[] {
-  return rows.filter((row) => row.id !== id)
+  const ids = rows.map((row) => row.id)
+  return withIds(
+    removeLine(rows, ids.indexOf(id)),
+    ids.filter((other) => other !== id),
+  )
 }
 
-export function renameRow(rows: readonly StepRow[], id: number, text: string): StepRow[] {
-  return rows.map((row) => (row.id === id ? { ...row, text } : row))
+/** Eins hoch oder runter; `droppedWaitsAfter` nennt die Schritte, deren Wartezeit entfiel. */
+export function moveRow(
+  rows: readonly StepRow[],
+  id: number,
+  direction: 'up' | 'down',
+): { rows: StepRow[]; droppedWaitsAfter: string[] } {
+  const ids = rows.map((row) => row.id)
+  const from = ids.indexOf(id)
+  const to = direction === 'up' ? from - 1 : from + 1
+  if (from < 0 || to < 0 || to >= ids.length) return { rows: [...rows], droppedWaitsAfter: [] }
+  const { lines, droppedWaitsAfter } = moveLine(rows, from, direction)
+  ids.splice(to, 0, ...ids.splice(from, 1))
+  return { rows: withIds(lines, ids), droppedWaitsAfter }
+}
+
+/** «Wartezeiten nach «A» und «B» entfallen.»; `null`, wenn keine entfiel. */
+export function droppedWaitsText(titles: readonly string[]): string | null {
+  if (titles.length === 0) return null
+  const names = titles.map((title) => `«${title}»`)
+  const list = [names.slice(0, -1).join(', '), names.at(-1)!].filter(Boolean).join(' und ')
+  return names.length === 1
+    ? `Wartezeit nach ${list} entfällt.`
+    : `Wartezeiten nach ${list} entfallen.`
+}
+
+export function appendRow(rows: readonly StepRow[], id: number, title: string): StepRow[] {
+  return withIds(appendLine(rows, title), [...rows.map((row) => row.id), id])
+}
+
+export function renameRow(rows: readonly StepRow[], id: number, title: string): StepRow[] {
+  return rows.map((row) => (row.id === id ? { ...row, title } : row))
+}
+
+/** «nach vorherigem» (0), Wartezeit in Minuten oder lose (`null`). */
+export function orderRow(rows: readonly StepRow[], id: number, after: number | null): StepRow[] {
+  return rows.map((row) => (row.id === id ? { ...row, after } : row))
 }
 
 /** Heisst schon eine andere Zeile so? Angelegt würde der Punkt nur einmal. */
 export function hasStep(rows: readonly StepRow[], title: string, exceptId?: number): boolean {
-  return rows.some((row) => row.id !== exceptId && stepKey(row.text) === stepKey(title))
+  return rows.some((row) => row.id !== exceptId && stepKey(row.title) === stepKey(title))
 }
 
 // ── «Als eigene Aufgaben» und zurück ─────────────────────────────────────────
@@ -75,6 +122,11 @@ export function stepsOf(draft: DictationDraft): string[] {
   return []
 }
 
+/** Dasselbe mit Reihenfolge; bei einer Änderung ist alles lose. */
+function linesOf(draft: DictationDraft): StepLine[] {
+  return stepLinesOf(draft.kind === 'TASK' ? draft : { steps: stepsOf(draft) })
+}
+
 export interface StepSplit extends DictationStepSplit {
   record: DictationRecord
 }
@@ -91,10 +143,10 @@ export function splitSteps(
   ctx: StepContext,
 ): StepSplit | null {
   const original = record.cards.find((card) => card.entryId === entryId)
-  const titles = original ? cleanSteps(stepsOf(original.draft)).steps : []
-  if (!original || titles.length === 0) return null
+  const lines = original ? cleanStepLines(linesOf(original.draft)).lines : []
+  if (!original || lines.length === 0) return null
 
-  const fresh = titles.map((title): DictationCard => {
+  const fresh = lines.map(({ title }): DictationCard => {
     const modelEntry = {
       ...EMPTY_MODEL_ENTRY,
       kind: 'TASK' as const,
@@ -134,13 +186,16 @@ function withoutSteps(card: DictationCard, ctx: StepContext): DictationCard | nu
   return withSteps(card, [], [], ctx)
 }
 
+/** Hinweise, die nur von den Schritten handeln. */
+const STEP_HINTS: ReadonlySet<string> = new Set(['STEPS_REPEATED', 'WAITS_DROPPED'])
+
 /**
  * Die Karte mit diesen Punkten; Marken und Hinweise dazu kommen aus `marks`
  * (die alten fallen weg). Unverändert, wenn die Karte keine Punkte tragen kann.
  */
 function withSteps(
   card: DictationCard,
-  steps: string[],
+  lines: readonly StepLine[],
   marks: ReadonlyArray<DictationDraft>,
   ctx: StepContext,
 ): DictationCard {
@@ -153,13 +208,27 @@ function withSteps(
       ...from.flatMap((mark) => mark.flags.filter((flag) => flag.field === 'steps')),
     ],
     hints: [
-      ...draft.hints.filter((hint) => hint.code !== 'STEPS_REPEATED'),
-      ...from.flatMap((mark) => mark.hints.filter((hint) => hint.code === 'STEPS_REPEATED')),
+      ...draft.hints.filter((hint) => !STEP_HINTS.has(hint.code)),
+      ...from.flatMap((mark) => mark.hints.filter((hint) => STEP_HINTS.has(hint.code))),
     ],
   }
+  const fields = stepFieldsOf(lines)
+  const { steps } = fields
   const next =
     draft.kind === 'TASK'
-      ? validateDraft({ ...draft, ...about, steps }, ctx.shops)
+      ? validateDraft(
+          {
+            ...draft,
+            ...about,
+            ...fields,
+            // Eigene Schritte schalten die Vorlage aus, wie beim Bearbeiten.
+            template: draft.template && {
+              ...draft.template,
+              use: draft.template.use && steps.length === 0,
+            },
+          },
+          ctx.shops,
+        )
       : validateChangeDraft(
           {
             ...draft,
@@ -200,7 +269,8 @@ export function canUndoSplit(
 
 /**
  * Das Trennen zurücknehmen: Die noch vorhandenen eigenen Karten werden wieder
- * Punkte, mit ihrem heutigen Titel. Die Hauptkarte behält, was seither an ihr
+ * Punkte, mit ihrem heutigen Titel und an ihrer alten Stelle in der Reihenfolge;
+ * weggelassene werden überbrückt. Die Hauptkarte behält, was seither an ihr
  * geändert wurde; fiel sie beim Trennen weg, kommt sie wieder. `null`, wenn es
  * nicht mehr geht (`canUndoSplit`).
  */
@@ -212,14 +282,14 @@ export function undoSplit(
   if (!canUndoSplit(record, split)) return null
   const { added, original } = split
   const own = [...added, original.entryId]
-  const parts = record.cards.filter((card) => added.includes(card.entryId))
   const main = record.cards.find((card) => card.entryId === original.entryId)
 
-  const { steps } = cleanSteps([
-    ...parts.flatMap((card) => [card.draft.title, ...stepsOf(card.draft)]),
-    ...(main ? stepsOf(main.draft) : []),
+  const { lines } = cleanStepLines([
+    ...joinedLines(record, split),
+    // Später an der Hauptkarte Ergänztes: hinten, ohne Bezug zu den alten.
+    ...(main ? linesOf(main.draft) : []),
   ])
-  const joined = withSteps(main ?? original, steps, [original.draft], ctx)
+  const joined = withSteps(main ?? original, lines, [original.draft], ctx)
   const drop = new Set(own)
   const at = record.cards.findIndex((card) => drop.has(card.entryId))
   const before = record.cards.slice(0, at)
@@ -229,6 +299,25 @@ export function undoSplit(
     (split) => split.original.entryId !== original.entryId && !drop.has(split.original.entryId),
   )
   return { ...record, cards: [...before, joined, ...after], splits }
+}
+
+/** Die alten Zeilen mit den heutigen Titeln; `added[i]` ist aus Zeile i entstanden. */
+function joinedLines(record: DictationRecord, { added, original }: DictationStepSplit): StepLine[] {
+  let lines = cleanStepLines(linesOf(original.draft)).lines
+  const parts = added.map((id) => record.cards.find((card) => card.entryId === id))
+  for (let index = parts.length - 1; index >= 0; index--) {
+    if (!parts[index]) lines = removeLine(lines, index)
+  }
+  let afterOwnSteps = false
+  return parts
+    .filter((card) => card !== undefined)
+    .flatMap(({ draft }, index) => {
+      const own = linesOf(draft)
+      // Dazwischen stehen Schritte der vorigen Karte: Der alte Vorgänger ist nicht mehr der direkte.
+      const after = afterOwnSteps ? null : (lines[index]?.after ?? null)
+      afterOwnSteps = own.length > 0
+      return [{ title: draft.title, after }, ...own]
+    })
 }
 
 /** Trägt eine der getrennten Karten mehr als einen Titel? Das ginge beim Zusammenfassen verloren. */

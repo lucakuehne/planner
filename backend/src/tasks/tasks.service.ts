@@ -82,6 +82,18 @@ import {
 } from './task-places'
 import { recomputeReadiness } from './task-readiness'
 import { Task, TaskDependency, TaskDependencyBridge } from './task.entity'
+import {
+  addStepsWithin,
+  addTemplateStepsWithin,
+  findTaskTemplate,
+  type StepPlan,
+} from './template-steps'
+
+/** Die Folgeaufgabe einer Wiederholung samt den Schritten aus ihrer Vorlage. */
+interface Successor {
+  task: Task
+  steps: Task[]
+}
 
 /** Felder, deren Änderung im Verlauf protokolliert wird. */
 const LOGGED_FIELDS = [
@@ -111,7 +123,15 @@ export class TasksService {
     private readonly tags: TagsService,
     private readonly effects: ShipmentEffectsService,
   ) {
-    this.effects.registerSettleParent((...args) => this.settleParentWithin(...args))
+    this.effects.registerTaskHooks({
+      settleParent: (...args) => this.settleParentWithin(...args),
+      spawnSuccessor: async (ctx, wc, taskId, completedAt) =>
+        this.recordSuccessor(ctx, wc, await this.spawnSuccessorWithin(wc, taskId, completedAt)),
+      takeBackSuccessor: async (ctx, wc, taskId) => {
+        const task = await wc.manager.getRepository(Task).findOneByOrFail({ id: taskId })
+        await this.takeBackSuccessor(ctx, wc, task, { named: true })
+      },
+    })
   }
 
   // ── Lesen ──────────────────────────────────────────────────────────────────
@@ -242,9 +262,17 @@ export class TasksService {
     ctx: AuthContext,
     wc: WriteContext,
     request: CreateTaskRequest,
-    /** `planSlot`: Wochentag-Einrastung eines wiederkehrenden Einkaufs (geht an die Serie). */
-    options?: { planSlot?: PlanSlot | null },
+    /**
+     * `planSlot`: Wochentag-Einrastung eines wiederkehrenden Einkaufs (geht an
+     * die Serie). `steps`: einzeln genannte Schritte (Diktat), nie zusammen mit
+     * einer Vorlage.
+     */
+    options?: { planSlot?: PlanSlot | null; steps?: readonly StepPlan[] },
   ): Promise<Task> {
+    const planned = options?.steps ?? []
+    if (planned.length > 0 && request.templateId) {
+      throw new Error('Schritte und Vorlage zugleich: Gemeint sein kann nur eines.')
+    }
     const db = wc.manager
     const scope = await this.scopes.forUser(ctx, db)
     // Angelegt wird immer im eigenen Mandanten — wer dort nur lesen darf, nicht.
@@ -261,6 +289,19 @@ export class TasksService {
     if (request.shopId) await this.assertShopUsable(workspaceId, request.shopId, db)
     const placeIds = await this.usablePlaceIds(workspaceId, request.placeIds ?? [], [], db)
     if (request.shopId && placeIds.length > 0) throw tripHasOnePlace()
+
+    const template = request.templateId
+      ? await findTaskTemplate(db, workspaceId, request.templateId)
+      : null
+    if (request.templateId && !template) {
+      throw new NotFoundException('Diese Vorlage gibt es nicht mehr.')
+    }
+    if (request.parentTaskId && (planned.length > 0 || (template?.stepCount ?? 0) > 0)) {
+      throw onlyOneLevel()
+    }
+    for (const shopId of new Set(planned.map((step) => step.shopId))) {
+      if (shopId) await this.assertShopUsable(workspaceId, shopId, db)
+    }
 
     // Ohne Angabe: der erste offene Status aus dem Status-Set des Mandanten.
     const statusId = request.statusId
@@ -294,6 +335,8 @@ export class TasksService {
           ...dates,
           reminderOffsetMinutes: request.reminderOffsetMinutes ?? null,
           notNeeded,
+          // Ein Schritt trägt keine Vorlage, denn er hat selbst keine Schritte.
+          templateId: request.parentTaskId ? null : (template?.id ?? null),
           // Neue Aufgaben kommen unten dazu — auch aus Diktat, Vorlagen und Regeln.
           sortOrder: String(
             await this.placeOrThrow(
@@ -326,7 +369,18 @@ export class TasksService {
           placeIds,
         )
       }
-      await this.recordCreated(ctx, wc, task)
+      const fromTemplate = template !== null && template.stepCount > 0
+      let steps: Task[] = []
+      if (fromTemplate || planned.length > 0) {
+        const stepOptions = {
+          openStatusId: await this.firstStatusId(workspaceId, 'OPEN', db),
+          tagIds: request.tagIds ?? [],
+        }
+        steps = fromTemplate
+          ? await addTemplateStepsWithin(manager, task, template.id, stepOptions)
+          : await addStepsWithin(manager, task, planned, stepOptions)
+      }
+      await this.recordCreated(ctx, wc, task, steps, { stepSignals: !fromTemplate })
       await this.settleParentWithin(ctx, wc, task.parentTaskId, { stepBecameDone: false })
       return task
     }
@@ -407,6 +461,8 @@ export class TasksService {
     if (request.parentTaskId !== undefined && request.parentTaskId !== task.parentTaskId) {
       if (request.parentTaskId !== null) {
         await this.assertParentUsable(scope, request.parentTaskId, taskId, db)
+        // Ein Schritt trägt keine Vorlage.
+        if (task.templateId) patch.templateId = null
       }
       patch.parentTaskId = request.parentTaskId
     }
@@ -499,12 +555,15 @@ export class TasksService {
       if (Object.keys(patch).length > 0) {
         await manager.getRepository(Task).update({ id: taskId }, patch)
       }
-      if (newSortOrder !== null) {
-        await manager.query(`UPDATE tasks SET sort_order = $2 WHERE id = $1`, [
-          taskId,
-          newSortOrder,
-        ])
-      }
+      /*
+       * Entsteht unten eine Folgeaufgabe, übernimmt sie den bisherigen Platz, und
+       * diese hier kommt ans Ende, wie beim Häkchen. Die Stelle in «Erledigt», an
+       * die das Board sie zog, gilt darum nur ohne Folgeaufgabe.
+       */
+      const placeLater = patch.completedAt instanceof Date && !parentChanged
+      const writePlace = () =>
+        manager.query(`UPDATE tasks SET sort_order = $2 WHERE id = $1`, [taskId, newSortOrder])
+      if (newSortOrder !== null && !placeLater) await writePlace()
       if (request.tagIds !== undefined) {
         await this.tags.setTags(manager, {
           workspaceId: task.workspaceId,
@@ -625,6 +684,15 @@ export class TasksService {
             ? 'REOPENED'
             : 'UPDATED'
 
+      // Jeder Weg auf „Erledigt" führt die Wiederholung weiter, nicht nur das
+      // Häkchen. Erst hier: Dieselbe Anfrage kann sie ein- oder ausschalten.
+      const successor =
+        op === 'COMPLETED' && patch.completedAt
+          ? await this.spawnSuccessorWithin(wc, taskId, patch.completedAt)
+          : null
+      const tookPlace = successor !== null && task.parentTaskId === null
+      if (newSortOrder !== null && placeLater && !tookPlace) await writePlace()
+
       if (changes.length > 0 || signalChanges.length > 0) {
         await this.changeFeed.record(ctx, wc, {
           entityType: 'TASK',
@@ -665,6 +733,7 @@ export class TasksService {
       // Sendungen genauso wie das Häkchen (Folge 5) — und zurück.
       if (op === 'COMPLETED') await this.effects.onTaskCompleted(ctx, wc, taskId)
       else if (op === 'REOPENED') await this.effects.onTaskReopened(ctx, wc, taskId)
+      await this.recordSuccessor(ctx, wc, successor)
 
       // Nur wenn sich am Schritt etwas entschied: erledigt, sonstwie gewechselt
       // oder unter eine andere Aufgabe gehängt.
@@ -763,13 +832,14 @@ export class TasksService {
       }
       const durationChanges = changes.filter((change) => change.field === 'actualDurationMinutes')
 
-      let successor: Task | null = null
+      const successors: Array<Successor | null> = []
       if (!alreadyDone) {
+        const completedAt = options.completedAt ?? now
         await repo.update(
           { id: taskId },
           {
             statusId: doneStatusId,
-            completedAt: options.completedAt ?? now,
+            completedAt,
             completedBySteps: options.bySteps === true,
             ...(request.actualDurationMinutes !== undefined && {
               actualDurationMinutes: request.actualDurationMinutes,
@@ -780,35 +850,7 @@ export class TasksService {
         // Der Nachfolger entsteht IN dieser Transaktion. Braeche er nach dem
         // Abschluss weg, waere die Kette stillschweigend gerissen, und niemand
         // bemerkte es, bis der Termin ausbleibt.
-        if (task.seriesId) {
-          const series = await manager
-            .getRepository(RecurrenceSeries)
-            .findOne({ where: { id: task.seriesId } })
-          // Der Tag der abgehakten Instanz: ein Wocheneinkauf rastet von ihm
-          // aus wieder auf seinen Wochentag ein, egal wann abgehakt wurde.
-          if (series) {
-            successor = await this.taskSeries.spawnNext(
-              manager,
-              series,
-              now,
-              task.seriesOccurrenceStart,
-              taskId,
-            )
-          }
-          if (successor) {
-            // Die Tags ordnen und färben — der Nachfolger übernimmt sie vom
-            // Vorgänger, sonst fiele er beim ersten Abhaken aus seiner Ordnung.
-            const tagIds = (await this.tags.tagIdsFor('TASK', [taskId], manager)).get(taskId)
-            if (tagIds?.length) {
-              await this.tags.setTags(manager, {
-                workspaceId: successor.workspaceId,
-                entityType: 'TASK',
-                entityId: successor.id,
-                tagIds,
-              })
-            }
-          }
-        }
+        successors.push(await this.spawnSuccessorWithin(wc, taskId, completedAt))
 
         await this.changeFeed.record(ctx, wc, {
           entityType: 'TASK',
@@ -857,6 +899,10 @@ export class TasksService {
             { id: subtaskId },
             { statusId: doneStatusId, completedAt: now, completedBySteps: false },
           )
+          // Auch ein Schritt kann sich wiederholen; einzeln abgehakt täte er es.
+          if (subtask.seriesId) {
+            successors.push(await this.spawnSuccessorWithin(wc, subtaskId, now))
+          }
 
           // Jede Unteraufgabe meldet sich selbst — eine Regel „Aufgabe wird
           // erledigt" gilt auch für sie. Dieselbe Kaskade wie die Elternaufgabe.
@@ -890,14 +936,87 @@ export class TasksService {
         await this.effects.onTaskCompleted(ctx, wc, completedId)
       }
 
-      // Der Serien-Nachfolger ist fachlich eine von Hand angelegte Aufgabe:
-      // eigene Kaskade, Herkunft SYSTEM.
-      if (successor) await this.recordCreated(ctx, systemWriteContext(wc), successor)
+      for (const successor of successors) await this.recordSuccessor(ctx, wc, successor)
 
       if (!alreadyDone) {
         await this.settleParentWithin(ctx, wc, task.parentTaskId, { stepBecameDone: true })
       }
     }
+  }
+
+  /**
+   * Die Folgeaufgabe einer Wiederholung — der eine Helfer für alle Wege auf
+   * „Erledigt": Häkchen, Statusfeld, Board, Selbstabschluss, Regel, Diktat und
+   * Sendung. Die Aufgabe steht schon auf erledigt; gemeldet wird erst nach
+   * ihrem eigenen Eintrag (`recordSuccessor`).
+   *
+   * Titel, Dauer, Frist und Orte kommen aus der Serie, die Tags von der
+   * Vorgängerin, die Schritte aus dem **heutigen** Stand ihrer Vorlage. Ohne
+   * Vorlage hat die Folgeaufgabe keine Schritte. `null`: keine Wiederholung,
+   * oder es gibt schon eine offene Instanz.
+   */
+  private async spawnSuccessorWithin(
+    wc: WriteContext,
+    taskId: string,
+    completedAt: Date,
+  ): Promise<Successor | null> {
+    const manager = wc.manager
+    const task = await manager.getRepository(Task).findOneByOrFail({ id: taskId })
+    if (!task.seriesId) return null
+    const series = await manager
+      .getRepository(RecurrenceSeries)
+      .findOne({ where: { id: task.seriesId } })
+    if (!series) return null
+    const template = task.templateId
+      ? await findTaskTemplate(manager, task.workspaceId, task.templateId)
+      : null
+    // Der Tag der abgehakten Instanz: ein Wocheneinkauf rastet von ihm aus
+    // wieder auf seinen Wochentag ein, egal wann abgehakt wurde.
+    const successor = await this.taskSeries.spawnNext(
+      manager,
+      series,
+      completedAt,
+      task.seriesOccurrenceStart,
+      taskId,
+      template?.id,
+    )
+    if (!successor) return null
+
+    // Die Tags ordnen und färben — der Nachfolger übernimmt sie vom Vorgänger,
+    // sonst fiele er beim ersten Abhaken aus seiner Ordnung.
+    const tagIds = (await this.tags.tagIdsFor('TASK', [taskId], manager)).get(taskId) ?? []
+    if (tagIds.length > 0) {
+      await this.tags.setTags(manager, {
+        workspaceId: successor.workspaceId,
+        entityType: 'TASK',
+        entityId: successor.id,
+        tagIds,
+      })
+    }
+    const steps =
+      template && template.stepCount > 0
+        ? await addTemplateStepsWithin(manager, successor, template.id, {
+            openStatusId: successor.statusId,
+            tagIds,
+          })
+        : []
+    return { task: successor, steps }
+  }
+
+  /**
+   * Fachlich ist die Folgeaufgabe eine von Hand angelegte: eigene Kaskade,
+   * Herkunft SYSTEM. Hat aber eine Regel die Aufgabe erledigt, gehört sie zu
+   * deren Kaskade — sonst liefe «Aufgabe angelegt → erledigt» endlos, jede
+   * Folgeaufgabe mit frischem Budget.
+   */
+  private async recordSuccessor(
+    ctx: AuthContext,
+    wc: WriteContext,
+    successor: Successor | null,
+  ): Promise<void> {
+    if (!successor) return
+    const target = wc.origin === 'RULE' ? wc : systemWriteContext(wc)
+    await this.recordCreated(ctx, target, successor.task, successor.steps, { stepSignals: false })
   }
 
   /** Wieder öffnen: zurück auf den ersten OPEN-Status des Mandanten. */
@@ -925,7 +1044,9 @@ export class TasksService {
       // Offen oder in Arbeit: es gibt nichts wieder zu öffnen.
       if (fromCategory !== 'DONE' && fromCategory !== 'CANCELLED') return
       const openStatusId = await this.firstStatusId(task.workspaceId, 'OPEN', manager)
-      if (fromCategory === 'DONE') await this.takeBackSuccessor(ctx, wc, task, options)
+      if (fromCategory === 'DONE') {
+        await this.takeBackSuccessor(ctx, wc, task, { named: options.bySteps === true })
+      }
       await manager
         .getRepository(Task)
         .update(
@@ -1035,14 +1156,15 @@ export class TasksService {
    * Aufgabe wieder offen ist - aber nur, wenn ihn seither niemand angefasst hat.
    *
    * Sonst verschwaende Arbeit durch einen Klick, der bloss "doch noch nicht
-   * fertig" bedeuten sollte: Wer am Nachfolger schon geplant oder kommentiert
-   * hat, bekommt 409, und nichts aendert sich.
+   * fertig" bedeuten sollte: Wer am Nachfolger oder an einem seiner Schritte
+   * schon etwas getan hat, bekommt 409, und nichts aendert sich.
    */
   private async takeBackSuccessor(
     ctx: AuthContext,
     wc: WriteContext,
     task: Task,
-    options: { bySteps?: boolean } = {},
+    /** `named`: Der 409 nennt die Aufgabe, denn geklickt wurde anderswo (Schritt, Sendung). */
+    options: { named?: boolean } = {},
   ): Promise<void> {
     if (!task.seriesId) return
     const manager = wc.manager
@@ -1053,11 +1175,11 @@ export class TasksService {
     const ausgang = await this.taskSeries.removeUntouchedSuccessor(manager, series, task.id)
     if (ausgang.blocked) {
       throw new ConflictException({
-        message: options.bySteps
-          ? `Die Folgeaufgabe von «${task.title}» ist schon verplant oder kommentiert. ` +
-            'Schliesse sie ab oder lösche sie zuerst.'
-          : 'Die Folgeaufgabe ist schon verplant oder kommentiert. Schliesse sie ab oder ' +
-            'lösche sie, bevor du diese Aufgabe wieder öffnest.',
+        message: options.named
+          ? `Die Folgeaufgabe von «${task.title}» ist schon bearbeitet, verplant oder ` +
+            'kommentiert. Schliesse sie ab oder lösche sie zuerst.'
+          : 'Die Folgeaufgabe ist schon bearbeitet, verplant oder kommentiert. Schliesse sie ' +
+            'ab oder lösche sie, bevor du diese Aufgabe wieder öffnest.',
         code: 'SUCCESSOR_IN_USE',
       })
     }
@@ -1070,6 +1192,13 @@ export class TasksService {
       .getRepository(Task)
       .update({ id: successor.id }, { seriesId: null, seriesOccurrenceStart: null })
     await manager.getRepository(Task).softDelete({ id: successor.id })
+    // Ihre Schritte gehen in derselben Transaktion mit, also mit demselben
+    // Zeitpunkt: So holt der Papierkorb sie auch zusammen zurück.
+    const steps = await manager
+      .getRepository(Task)
+      .find({ where: { parentTaskId: successor.id, deletedAt: IsNull() }, select: { id: true } })
+    const stepIds = steps.map((step) => step.id)
+    if (stepIds.length > 0) await manager.getRepository(Task).softDelete(stepIds)
     // Die wieder geöffnete Aufgabe bekommt ihren Platz zurück, den
     // der Nachfolger beim Abhaken übernommen hatte (roh, ohne `updated_at`).
     if (task.parentTaskId === null) {
@@ -1085,6 +1214,7 @@ export class TasksService {
       workspaceId: successor.workspaceId,
     })
     await bridgeDeleted({ feed: this.changeFeed, ctx, wc }, successor.id)
+    await recomputeReadiness(wc, stepIds)
   }
 
   /**
@@ -1305,21 +1435,41 @@ export class TasksService {
 
   // ── Intern: Melden ─────────────────────────────────────────────────────────
 
-  /** Eine neue Aufgabe meldet sich — beim Anlegen und als Serien-Nachfolger. */
-  private async recordCreated(ctx: AuthContext, wc: WriteContext, task: Task): Promise<void> {
-    await this.changeFeed.record(ctx, wc, {
-      entityType: 'TASK',
-      entityId: task.id,
-      action: 'created',
-      workspaceId: task.workspaceId,
-      signals: buildSignals({
+  /**
+   * Eine neue Aufgabe meldet sich — beim Anlegen und als Serien-Nachfolger.
+   *
+   * Schritte aus einer Vorlage stehen im Verlauf, lösen aber keine Regeln aus:
+   * Angewandt wurde eine Vorlage, und bis zu 30 Auslöser auf einmal zehrten das
+   * Budget der Kaskade auf. Einzeln angelegte und diktierte melden sich wie
+   * jede Aufgabe (`stepSignals`).
+   */
+  private async recordCreated(
+    ctx: AuthContext,
+    wc: WriteContext,
+    task: Task,
+    steps: readonly Task[],
+    { stepSignals }: { stepSignals: boolean },
+  ): Promise<void> {
+    const record = (created: Task, withSignals: boolean) =>
+      this.changeFeed.record(ctx, wc, {
         entityType: 'TASK',
-        entityId: task.id,
-        op: 'CREATED',
-        changes: [],
-        triggerDate: taskTriggerDate(task.latestEndAt),
-      }),
-    })
+        entityId: created.id,
+        action: 'created',
+        workspaceId: created.workspaceId,
+        ...(withSignals
+          ? {
+              signals: buildSignals({
+                entityType: 'TASK',
+                entityId: created.id,
+                op: 'CREATED',
+                changes: [],
+                triggerDate: taskTriggerDate(created.latestEndAt),
+              }),
+            }
+          : {}),
+      })
+    await record(task, true)
+    for (const step of steps) await record(step, stepSignals)
   }
 
   /** Die Kategorie eines Status — für das Pseudo-Feld `statusCategory` der Signale. */
@@ -1513,9 +1663,7 @@ export class TasksService {
     }
 
     const parent = await this.loadWritable(scope, parentTaskId, db)
-    if (parent.parentTaskId !== null) {
-      throw new ConflictException('Schritte sind nur eine Ebene tief möglich.')
-    }
+    if (parent.parentTaskId !== null) throw onlyOneLevel()
     if (childId) {
       const hasChildren = await db
         .getRepository(Task)
@@ -1984,6 +2132,11 @@ function tripHasOnePlace(): BadRequestException {
   return new BadRequestException(
     'Ein Einkaufsgang hat genau einen Ort. «Kein Gang mehr» löst ihn, dann sind mehrere möglich.',
   )
+}
+
+/** 409: Ein Schritt hat selbst keine Schritte. */
+function onlyOneLevel(): ConflictException {
+  return new ConflictException('Schritte sind nur eine Ebene tief möglich.')
 }
 
 /** Dieselben Ids, Reihenfolge egal. */

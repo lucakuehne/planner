@@ -207,6 +207,8 @@ const VALID_TEXT = JSON.stringify({
       shiftMinutes: 0,
       removePlaces: [],
       steps: [],
+      stepsInOrder: false,
+      stepWaits: [],
     },
   ],
 })

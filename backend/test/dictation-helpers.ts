@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+  EMPTY_CHANGE_VALUES,
+  type DictationChangeDraft,
+  type DictationTargetCandidate,
   DICTATION_DATE_FIELDS,
   DICTATION_TIME_FIELDS,
   storedModelEntrySchema,
@@ -165,6 +168,8 @@ export function flatToWire(entry: DictationModelEntry): DictationWireEntry {
     shiftMinutes: entry.shiftMinutes,
     removePlaces: entry.removePlaces,
     steps: entry.steps,
+    stepsInOrder: entry.stepsInOrder,
+    stepWaits: entry.stepWaits,
   }
 }
 
@@ -238,6 +243,7 @@ export interface DuplicatesEntry {
   title: string
   days?: string[]
   tracking?: string | null
+  templateId?: string
 }
 
 export function duplicates(user: TestUser, entries: DuplicatesEntry[]) {
@@ -286,6 +292,9 @@ export function taskDraft(over: Partial<DictationTaskDraft> = {}): DictationTask
     estimatedMinutes: null,
     places: [],
     steps: [],
+    stepAfter: [],
+    template: null,
+    errands: [],
     tagIds: [],
     ...over,
   }
@@ -340,4 +349,46 @@ export function shipmentDraft(over: Partial<DictationShipmentDraft> = {}): Dicta
     planTask: false,
     ...over,
   }
+}
+
+/** «… erledigt» bzw. «… löschen» an einer bestehenden Aufgabe, bis und mit Übernehmen. */
+export async function dictateChange(
+  user: TestUser,
+  id: string,
+  title: string,
+  op: 'DONE' | 'DELETE',
+): Promise<any> {
+  const query = { title, day: null, dayFlexible: false, time: null, shop: null }
+  const targets = await user.client.post('/capture/dictation/targets', {
+    entries: [{ entryId: randomUUID(), op, targetKind: 'TASK', query, targetId: id, ready: false }],
+  })
+  expect(targets.status, JSON.stringify(targets.body)).toBeLessThan(300)
+  const chosen = targets.body.results[0].candidates.find(
+    (candidate: DictationTargetCandidate) => candidate.entityId === id,
+  )
+  const draft: DictationChangeDraft = {
+    kind: 'CHANGE',
+    title,
+    fragment: 'erfunden',
+    flags: [],
+    hints: [],
+    duplicate: null,
+    op,
+    targetKind: 'TASK',
+    query,
+    candidates: [chosen],
+    targetState: 'FOUND',
+    targetId: id,
+    changes: { ...EMPTY_CHANGE_VALUES },
+  }
+  const entryId = randomUUID()
+  const [result] = await commitOk(user, [{ entryId, draft }])
+  return { ...result, entryId }
+}
+
+/** «Rückgängig» am übernommenen Diktat. */
+export async function undoDictated(user: TestUser, entryId: string): Promise<any> {
+  const response = await user.client.post('/capture/dictation/undo', { entryIds: [entryId] })
+  expect(response.status, JSON.stringify(response.body)).toBeLessThan(300)
+  return response.body.results[0]
 }

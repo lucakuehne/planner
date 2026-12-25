@@ -134,6 +134,8 @@ export function wireEntry(partial: Partial<DictationWireEntry> = {}): DictationW
     shiftMinutes: 0,
     removePlaces: [],
     steps: [],
+    stepsInOrder: false,
+    stepWaits: [],
     ...partial,
   }
 }

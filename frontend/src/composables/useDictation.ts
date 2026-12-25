@@ -18,11 +18,13 @@ import {
   type DictationChangeOp,
   type DictationChangeValues,
   type DictationCommittableDraft,
+  type DictationDuplicatesRequest,
   type DictationDuplicatesResponse,
   type DictationEntityKind,
   type DictationRecheckContext,
   type DictationShipmentKind,
   type DictationTargetsResponse,
+  type DictationTaskDraft,
 } from '@planner/shared'
 import {
   computed,
@@ -99,6 +101,7 @@ import {
   applyCommitResults,
   applyDuplicatesResponse,
   applyTargetsResponse,
+  applyTemplateAnswer,
   clearPendingCommit,
   commitBatches,
   commitNotice,
@@ -108,6 +111,7 @@ import {
   draftPatch,
   duplicatesRequestOf,
   emptyTally,
+  errandsOf,
   firstAttentionCard,
   isCommittableKind,
   isSendableKind,
@@ -635,6 +639,10 @@ export function useDictation(options: { runner?: boolean } = {}) {
   const today = () => localDateOf(new Date())
   const shopList = () => shops.data.value ?? []
   const editContext = () => ({ today: today(), shops: shopList() })
+  /** Schritte, die beim Übernehmen ein Einkaufsgang werden, je Karte. */
+  const errands = computed(() =>
+    current.value ? errandsOf(current.value, shopList()) : new Map<string, never[]>(),
+  )
   const leftOutContext = () => ({ today: today(), tagsVisible: TAGS_ENABLED })
 
   /**
@@ -900,6 +908,7 @@ export function useDictation(options: { runner?: boolean } = {}) {
     entryId: string,
     patch: Partial<Omit<D, 'kind' | 'flags' | 'hints' | 'duplicate' | 'fragment'>>,
   ): void {
+    const title = templateTitle(entryId)
     updateCard(
       entryId,
       (card) => {
@@ -909,6 +918,40 @@ export function useDictation(options: { runner?: boolean } = {}) {
       },
       { reconcile: true },
     )
+    void checkTemplate(entryId, title)
+  }
+
+  /** Der Titel, zu dem eine Vorlage passen könnte: nur bei einer Aufgabe ohne eigene Schritte. */
+  function templateTitle(entryId: string): string | null {
+    const draft = visible()?.cards.find((card) => card.entryId === entryId)?.draft
+    return draft?.kind === 'TASK' && draft.steps.length === 0 ? draft.title : null
+  }
+
+  /**
+   * Nach einem neuen Titel (oder ohne den letzten Schritt) still nachsehen, ob eine Vorlage passt. Ohne Empfang
+   * geschieht nichts, und während des Übernehmens darf sich keine mehr einschalten.
+   */
+  async function checkTemplate(entryId: string, before: string | null): Promise<void> {
+    const title = templateTitle(entryId)
+    if (!title?.trim() || title === before || !online.value) return
+    const request = duplicatesRequestOf(cards.value.filter((card) => card.entryId === entryId))
+    if (!request) return
+    const response = await duplicatesMutation.mutateAsync(request).catch(() => null)
+    const latest = visible()
+    const [answer] = response?.results ?? []
+    if (!answer || !latest || committing.value) return
+    const next = applyTemplateAnswer(latest, request.entries[0]!, answer)
+    if (next !== latest) setRecord(next)
+  }
+
+  /** Der Schalter «Vorlage ‹…› verwenden». */
+  function useTemplate(entryId: string, use: boolean): void {
+    updateCard(entryId, (card) => {
+      if (card.draft.kind !== 'TASK' || !card.draft.template) return card
+      const template = { ...card.draft.template, use }
+      const draft = applyDraftEdit<DictationTaskDraft>(card.draft, { template }, editContext())
+      return { ...card, draft, lastError: null }
+    })
   }
 
   /** Titel einer Karte ohne Art (dort gibt es nichts anderes zu bearbeiten). */
@@ -934,6 +977,7 @@ export function useDictation(options: { runner?: boolean } = {}) {
     draft: DictationCommittableDraft,
     opened?: DictationCommittableDraft,
   ): void {
+    const title = templateTitle(entryId)
     updateCard(
       entryId,
       (card) => {
@@ -946,6 +990,7 @@ export function useDictation(options: { runner?: boolean } = {}) {
       },
       { reconcile: true },
     )
+    void checkTemplate(entryId, title)
   }
 
   // ── Änderungskarten (`docs/spec-diktat-aendern.md`, 10) ─────────────────
@@ -1065,7 +1110,8 @@ export function useDictation(options: { runner?: boolean } = {}) {
     commitError.value = null
     setRecord(reconciled(split.record))
     landingCardId.value = split.added[0] ?? null
-    void recheck(split.added, false)
+    // Auch die Hauptkarte: Ohne Schritte passt zu ihr vielleicht eine Vorlage.
+    void recheck([entryId, ...split.added], false)
     const count = split.added.length
     const notice = showNotice(
       'Diktat',
@@ -1219,9 +1265,11 @@ export function useDictation(options: { runner?: boolean } = {}) {
         (entryIds === null || entryIds.includes(card.entryId)),
     )
     const results: DictationDuplicatesResponse['results'] = []
+    const asked: DictationDuplicatesRequest['entries'] = []
     for (const batch of chunks(subject, DUPLICATES_BATCH)) {
       const request = duplicatesRequestOf(batch)
       if (!request) continue
+      asked.push(...request.entries)
       try {
         const response = await duplicatesMutation.mutateAsync(request)
         results.push(...response.results)
@@ -1236,7 +1284,10 @@ export function useDictation(options: { runner?: boolean } = {}) {
       }
     }
     const latest = visible()
-    if (latest) setRecord(applyDuplicatesResponse(latest, { results }, ctx))
+    if (latest) {
+      const newMatchOn = !strict && !committing.value
+      setRecord(applyDuplicatesResponse(latest, { results }, ctx, { newMatchOn, asked }))
+    }
     return recheckTargets(entryIds, strict)
   }
 
@@ -1313,7 +1364,9 @@ export function useDictation(options: { runner?: boolean } = {}) {
       const marked = markPendingCommit(latest, [...ids])
       setRecord(marked)
       try {
-        const response = await commitMutation.mutateAsync(commitRequestOf(marked, fresh))
+        const response = await commitMutation.mutateAsync(
+          commitRequestOf(marked, fresh, shopList()),
+        )
         // Inzwischen verworfen: nichts wiederherstellen. Ein «Rückgängig»
         // bringt die Karten samt `pendingCommit` zurück.
         const now = visible()
@@ -1352,6 +1405,8 @@ export function useDictation(options: { runner?: boolean } = {}) {
       if (pending.length !== start.pendingCommit.length) {
         setRecord({ ...start, pendingCommit: pending })
       }
+      // Ohne geladene Orte ginge ein Einkaufsgang verloren.
+      if (pending.length > 0) await recheckContext(false)
       let ok = pending.length === 0 || (await sendCommit(pending, tally))
 
       // 2. Neu prüfen, 3. senden.
@@ -1449,6 +1504,7 @@ export function useDictation(options: { runner?: boolean } = {}) {
     tags,
     record: current,
     cards,
+    errands,
     hasCards,
     hasText,
     draftSection,
@@ -1474,6 +1530,7 @@ export function useDictation(options: { runner?: boolean } = {}) {
     toggle,
     hide,
     edit,
+    useTemplate,
     editUntypedTitle,
     adopt,
     switchKind,

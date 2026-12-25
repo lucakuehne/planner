@@ -52,6 +52,10 @@ export interface ExpectedEntry {
   fields: Record<string, unknown>
   unsureAny?: string[]
   mustNotHave?: string[]
+  /** Orte, für die ein Schritt nach den Regeln der App (`errandSteps`) ein Einkaufsgang werden muss. */
+  errands?: string[]
+  /** Keiner dieser Texte darf in einem Schritt stehen (etwa die Wartezeit). */
+  stepsNone?: string[]
 }
 
 export interface EvalCase {
@@ -81,6 +85,29 @@ export interface EvalDataset {
 
 /** `dataset.json` und, falls vorhanden, die eigenen Fälle aus `dataset.local.json`. */
 export function loadDataset(localPath: string = LOCAL_DATASET_PATH): EvalDataset {
+  const dataset = withLocalCases(localPath)
+  for (const evalCase of dataset.cases) assertStepWaits(evalCase)
+  return dataset
+}
+
+/** Eine Wartezeit an einer Stelle, die es nicht gibt, fiele beim Bewerten sonst als Fehler der KI auf. */
+function assertStepWaits({ id, expected }: EvalCase): void {
+  for (const { fields } of expected.entries) {
+    const { steps, stepWaits: waits } = fields
+    if (waits === undefined) continue
+    const valid =
+      Array.isArray(waits) &&
+      waits.every((minutes) => Number.isInteger(minutes) && minutes >= 0) &&
+      waits.length <= (Array.isArray(steps) ? steps.length : 0)
+    if (!valid) {
+      throw new Error(
+        `Fall ${id}: stepWaits braucht ganze Minuten ab 0, höchstens eine je Schritt.`,
+      )
+    }
+  }
+}
+
+function withLocalCases(localPath: string): EvalDataset {
   const dataset = JSON.parse(readFileSync(DATASET_PATH, 'utf8')) as EvalDataset
   if (!existsSync(localPath)) return dataset
   const local = JSON.parse(readFileSync(localPath, 'utf8')) as { cases?: EvalCase[] }

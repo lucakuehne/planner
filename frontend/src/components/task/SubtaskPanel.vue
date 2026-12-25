@@ -14,6 +14,7 @@ import {
   useSubtasks,
   useUpdateTask,
 } from '@/api/queries'
+import StepFollows from '@/components/task/StepFollows.vue'
 import WaitPicker from '@/components/task/WaitPicker.vue'
 import Alert from '@/components/ui/Alert.vue'
 import Button from '@/components/ui/Button.vue'
@@ -343,21 +344,13 @@ async function remove(step: TaskDto): Promise<void> {
             v-if="index > 0 || waitingLine(step, index)"
             class="flex min-w-0 flex-wrap items-center gap-x-3 pl-6 text-xs text-muted-foreground"
           >
-            <label
+            <StepFollows
               v-if="index > 0"
-              class="flex shrink-0 cursor-pointer items-center gap-2 py-0.5 pointer-coarse:min-h-11"
-            >
-              <input
-                type="checkbox"
-                class="size-4 shrink-0"
-                :checked="followsPrevious(steps, index)"
-                :disabled="linking"
-                :aria-label="`${step.title}: nach vorherigem`"
-                data-testid="step-follows"
-                @change="toggleFollows($event, step)"
-              />
-              nach vorherigem
-            </label>
+              :title="step.title"
+              :checked="followsPrevious(steps, index)"
+              :disabled="linking"
+              @change="toggleFollows($event, step)"
+            />
             <WaitPicker
               v-if="previousBlocker(index)"
               :key="previousBlocker(index)!.id"

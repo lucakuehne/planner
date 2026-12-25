@@ -20,7 +20,16 @@ import { placeRefs, shopRefKey } from './collector.js'
 import { draftFromModelEntry, type DictationDraftContext } from './draft-from-model.js'
 import { addFlag, clipText, isStickyInvalid, joinLines, planTaskOf } from './flags.js'
 import type { DictationEntryKind, DictationModelEntry } from './model-entry.js'
-import { stepLines } from './steps.js'
+import {
+  carryOrder,
+  cleanStepLines,
+  hasStepLine,
+  orderFromModel,
+  stepFieldsOf,
+  stepLines,
+  stepLinesOf,
+} from './steps.js'
+import { keepTemplate } from './template-match.js'
 import { withLeftOut } from './supplement.js'
 import { validateDraft } from './recheck.js'
 
@@ -250,6 +259,9 @@ function toTask(draft: Committable, ctx: DraftContextLite): DictationTaskDraft {
     estimatedMinutes: null,
     places,
     steps: [],
+    stepAfter: [],
+    template: null,
+    errands: [],
     tagIds,
   }
 }
@@ -261,7 +273,7 @@ function shipmentPlaceLabel(type: DictationShipmentKind | null): string {
 function taskExtraLines(draft: DictationTaskDraft): Array<string | null> {
   return [
     draft.estimatedMinutes ? `Geschätzte Dauer: ${durationText(draft.estimatedMinutes)}` : null,
-    ...stepLines(draft.steps),
+    ...stepLines(stepLinesOf(draft)),
   ]
 }
 
@@ -511,20 +523,25 @@ export function convertDraft(
   if (draft.kind === 'CHANGE_NOTICE' || draft.kind === toKind) return draft
   if (draft.kind === 'CHANGE') {
     // Unteraufgaben wie in der Karte bearbeitet, nicht wie die KI sie nannte.
+    const said = orderFromModel(original.modelEntry)
+    const { lines, dropped } = cleanStepLines(said.lines)
     const steps = draft.changes.steps ?? (stepsAreNote(original.modelEntry) ? undefined : [])
+    const unedited = !steps || JSON.stringify(steps) === JSON.stringify(stepFieldsOf(lines).steps)
+    const order = unedited
+      ? { ...said, lines, dropped: said.dropped ?? dropped }
+      : { lines: carryOrder(lines, steps), capped: false, dropped: null }
     const places = editedPlaces(draft, original.modelEntry, ctx)
     const entry = {
       ...original.modelEntry,
-      ...(steps ? { steps } : {}),
       ...(places
         ? { places: places.map((ref) => shopName(ref, ctx)).filter((name) => name !== null) }
         : {}),
     }
-    const converted = draftFromModelEntry(asNewEntry(entry, toKind), {
-      ...ctx,
-      candidates: [],
-      acquiredItemNames: [],
-    })
+    const converted = draftFromModelEntry(
+      asNewEntry(entry, toKind),
+      { ...ctx, candidates: [], acquiredItemNames: [] },
+      { order },
+    )
     if (converted.kind === 'CHANGE_NOTICE' || converted.kind === 'CHANGE') return converted
     if (converted.kind === 'TASK' && places) {
       // Die gewählten Bezüge selbst: Über den Namen fände sich vielleicht ein anderer Ort.
@@ -594,7 +611,15 @@ function withTitleOf<D extends Convertible>(remembered: D, from: Convertible): D
     max,
     'title',
   )
-  return { ...remembered, title: fitted.text ?? '', flags: fitted.flags }
+  const title = fitted.text ?? ''
+  return {
+    ...remembered,
+    title,
+    flags: fitted.flags,
+    ...(remembered.kind === 'TASK'
+      ? { template: keepTemplate(remembered.template, remembered.title, title) }
+      : {}),
+  }
 }
 
 /**
@@ -638,7 +663,7 @@ function taskBehind(card: DictationKindHistory, ctx: DraftContextLite): Dictatio
     {
       ...task,
       duplicate: null,
-      steps: steps ?? [],
+      ...stepFieldsOf(carryOrder(stepLinesOf(task), steps ?? [])),
       places: [...places, ...(shops ?? []).filter((ref) => !known.has(shopRefKey(ref)))],
     },
     ctx.shops,
@@ -804,7 +829,7 @@ function changeWithTask(
   // Termin und zurück: Punkte und Orte stehen in der Beschreibung, weggelassen hat sie niemand.
   const steps = [
     ...task.steps,
-    ...wereSteps.filter((step) => !task.steps.includes(step) && lines.includes(`- ${step}`)),
+    ...wereSteps.filter((step) => !task.steps.includes(step) && hasStepLine(lines, step)),
   ]
   const placeLines = lines.filter((text) => PLACE_LINE.test(text))
   const inText = (ref: DictationShopRef) => {

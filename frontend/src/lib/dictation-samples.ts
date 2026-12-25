@@ -15,6 +15,7 @@ import {
   type DictationShipmentKind,
 } from '@planner/shared'
 import type { DictationRecord, DictationSection } from './dictation-drafts'
+import { stepOrderText } from './steps'
 
 /**
  * Aufbewahrte Diktate, die reine Seite im Gerät
@@ -162,6 +163,7 @@ const FIELD_LABELS: Record<string, string> = {
   shiftMinutes: 'Verschieben (Minuten)',
   places: 'Orte',
   steps: 'Schritte',
+  stepAfter: 'Reihenfolge',
   shops: 'Orte',
   removePlaces: 'Orte entfernen',
   allDay: 'Ganztägig',
@@ -219,6 +221,11 @@ export function formatSampleValue(
 ): string {
   if (value === undefined || value === null || value === '') return '–'
   if (typeof value === 'boolean') return value ? 'ja' : 'nein'
+  // Je Schritt ein Text (`sampleSideOf`); der erste hängt an nichts.
+  if (field === 'stepAfter' && Array.isArray(value)) {
+    const rest = value.slice(1)
+    return rest.map((after) => (after === '' ? 'lose' : stepOrderText(Number(after)))).join(', ')
+  }
   if (Array.isArray(value)) return value.length === 0 ? '–' : value.join(', ')
   if (typeof value === 'number') return String(value)
   if (field === 'kind') return SAMPLE_KIND_LABELS[value] ?? value

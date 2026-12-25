@@ -421,6 +421,7 @@ describe('parse liefert die Marken', () => {
       entryId: first.cards[0].entryId,
       duplicate: byTitle(first.cards, 'Zahnarzt').duplicate,
       relist: false,
+      template: null,
     })
     expect(checked[1].duplicate).toEqual(byTitle(first.cards, 'Milch').duplicate)
     expect(checked[2]).toMatchObject({ duplicate: null, relist: true })

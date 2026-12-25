@@ -116,6 +116,12 @@ export const dictationWireEntrySchema = z.strictObject({
    * (Grammatik-Limit; Zählfehler bei Verweisen).
    */
   steps: z.array(z.string()),
+  /*
+   * Reihenfolge und Wartezeiten (P4), `stepWaits` gleichlaufend zu `steps`:
+   * ein Schalter und eine Zahlenliste statt eines Objekts je Schritt.
+   */
+  stepsInOrder: z.boolean(),
+  stepWaits: z.array(z.number().int()),
 })
 export type DictationWireEntry = z.infer<typeof dictationWireEntrySchema>
 

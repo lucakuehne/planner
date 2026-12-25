@@ -62,6 +62,8 @@ function modelEntry(overrides: Partial<DictationModelEntry> = {}): DictationMode
     targetPlace: '',
     removePlaces: [],
     steps: [],
+    stepsInOrder: false,
+    stepWaits: [],
     shiftMinutes: 0,
     targetDate: date,
     targetTime: time,
@@ -83,6 +85,9 @@ function taskDraft(overrides: Partial<DictationTaskDraft> = {}): DictationTaskDr
     estimatedMinutes: null,
     places: [],
     steps: [],
+    stepAfter: [],
+    template: null,
+    errands: [],
     tagIds: [],
     ...overrides,
   }
@@ -187,6 +192,20 @@ describe('Gerätespeicher', () => {
 
     const reloaded = await createDictationStore(backend).load('w1')
     expect(reloaded?.cards).toEqual([edited])
+  })
+
+  it('eine Prüfliste von vor P4 (ohne Reihenfolge, Vorlage und Gang) bleibt ganz erhalten', () => {
+    const now = record({
+      cards: [card({ entryId: 'e1', draft: taskDraft({ steps: ['Füllen', 'Falten'] }) })],
+      committed: { e0: { kind: 'ITEM', id: 'i1' } },
+    })
+    const old = JSON.parse(JSON.stringify(now))
+    for (const field of ['stepAfter', 'template', 'errands']) delete old.cards[0].draft[field]
+    for (const field of ['stepsInOrder', 'stepWaits']) delete old.cards[0].modelEntry[field]
+    expect(parseRecord(old)).toEqual(now)
+    // Unlesbares zum Gang kostet nie die Prüfliste.
+    old.committed.e0.errand = 'kaputt'
+    expect(parseRecord(old)?.committed.e0).toMatchObject({ kind: 'ITEM', id: 'i1' })
   })
 
   it('ein Datensatz eines anderen Mandanten wird nicht gezeigt und nicht gelöscht', async () => {

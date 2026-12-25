@@ -2,14 +2,15 @@ import { z } from 'zod'
 import { EVENT_STATUSES, STATUS_CATEGORIES } from '../constants.js'
 import { plainDateOf } from '../procurement/plain-date.js'
 import { MAX_ESTIMATED_DURATION_MINUTES } from '../tasks/dates.js'
+import { MAX_WAIT_MINUTES } from '../tasks/readiness.js'
 import { storedModelEntrySchema } from '../dictation/model-entry.js'
 
 /**
  * Diktat-Erfassung, Stufe 1: alle Verträge (`docs/spec-diktat.md`, 3.3).
  *
  * Ringbezüge vermeiden: Diese Datei importiert nur `constants`,
- * `procurement/plain-date`, `tasks/dates` und `dictation/model-entry`. Die
- * reinen Funktionen unter `dictation/*` importieren Typen von hier, nie
+ * `procurement/plain-date`, `tasks/dates`, `tasks/readiness` und
+ * `dictation/model-entry`. Die reinen Funktionen unter `dictation/*` importieren Typen von hier, nie
  * umgekehrt.
  *
  * Ein Entwurf (`Dictation…Draft`) ist der Inhalt einer Karte der Prüfliste,
@@ -177,6 +178,7 @@ export const DICTATION_FLAG_CODES = [
   'STEPS_EXIST',
   /** «Erledigt» oder «löschen» mit genannten Unteraufgaben: gemeint waren wohl nur diese. */
   'STEPS_MEANT',
+  'WAIT_CAPPED',
 ] as const
 export type DictationFlagCode = (typeof DICTATION_FLAG_CODES)[number]
 
@@ -221,6 +223,7 @@ export const DICTATION_FLAG_TEXTS: Record<DictationFlagCode, string> = {
   STEPS_TOO_MANY: `Höchstens ${DICTATION_MAX_STEPS} Schritte auf einmal`,
   STEPS_EXIST: 'Diese Schritte gibt es schon',
   STEPS_MEANT: 'Betrifft die ganze Aufgabe, genannt war nur ein Schritt',
+  WAIT_CAPPED: 'Wartezeit über 7 Tage, gekürzt',
 }
 
 /** Graue Hinweise ohne Wertung. */
@@ -233,6 +236,8 @@ export const DICTATION_HINT_CODES = [
   'STEPS_TO_PARENT',
   'TASK_EXISTS',
   'LEFT_OUT',
+  'WAITS_DROPPED',
+  'TEMPLATE_GONE',
 ] as const
 export type DictationHintCode = (typeof DICTATION_HINT_CODES)[number]
 export const DICTATION_HINT_TEXTS: Record<DictationHintCode, string> = {
@@ -244,6 +249,8 @@ export const DICTATION_HINT_TEXTS: Record<DictationHintCode, string> = {
   STEPS_TO_PARENT: 'Ist selbst ein Schritt; Neues kommt zur Aufgabe darüber',
   TASK_EXISTS: 'Diese Aufgabe gibt es schon: wird ergänzt statt neu angelegt',
   LEFT_OUT: 'Kommt nicht mit',
+  WAITS_DROPPED: 'Wartezeit passt zu keinem Schritt, entfällt',
+  TEMPLATE_GONE: 'Vorlage gibt es nicht mehr, Aufgabe kommt ohne Schritte',
 }
 
 export const DICTATION_COMMIT_STATUSES = [
@@ -362,6 +369,42 @@ export const dictationTaskDraftSchema = z.object({
   places: z.array(dictationShopRefSchema).max(20).default([]),
   /** Unteraufgaben, die mit der Aufgabe entstehen, in Reihenfolge. Fehlt bei älteren Karten: leer. */
   steps: steps.default([]),
+  /**
+   * Je Schritt, wie er am **vorherigen** hängt: `null` = lose, 0 = «nach
+   * vorherigem», sonst so viele Minuten Wartezeit danach. Kürzer als `steps`:
+   * der Rest ist lose; der erste ist es immer. Lesen und schreiben nur über
+   * `stepLinesOf` und `stepFieldsOf`.
+   */
+  stepAfter: z
+    .array(z.number().int().min(0).max(MAX_WAIT_MINUTES).nullable())
+    .max(DICTATION_STEPS_WIRE_MAX)
+    .default([]),
+  /** Vorschlag des Servers, nur bei einer Aufgabe ohne Schritte gezeigt; `use` ist der Schalter. */
+  template: z
+    .object({
+      id: z.string(),
+      name: z.string().max(200),
+      stepCount: z.number().int().positive(),
+      use: z.boolean(),
+    })
+    .nullable()
+    .default(null),
+  /**
+   * Nur beim Senden gefüllt (`errandSteps` über alle Karten): Schritte, die
+   * ein Einkaufsgang werden, über ihren Titel zugeordnet.
+   */
+  errands: z
+    .array(
+      z.object({
+        title: z.string().max(DICTATION_STEP_TITLE_MAX),
+        shop: z.discriminatedUnion('kind', [
+          dictationShopRefSchema.options[0],
+          dictationShopRefSchema.options[1],
+        ]),
+      }),
+    )
+    .max(DICTATION_MAX_STEPS)
+    .default([]),
   tagIds,
 })
 
@@ -621,6 +664,10 @@ export const dictationCommitDraftSchema = z.discriminatedUnion('kind', [
   dictationChangeDraftSchema,
 ])
 export type DictationTaskDraft = z.infer<typeof dictationTaskDraftSchema>
+/** Der Vorlagenvorschlag einer Aufgabenkarte. */
+export type DictationTemplateChoice = NonNullable<DictationTaskDraft['template']>
+/** Ein Schritt, der ein Einkaufsgang wird. */
+export type DictationErrand = DictationTaskDraft['errands'][number]
 export type DictationEventDraft = z.infer<typeof dictationEventDraftSchema>
 export type DictationItemDraft = z.infer<typeof dictationItemDraftSchema>
 export type DictationShipmentDraft = z.infer<typeof dictationShipmentDraftSchema>
@@ -749,6 +796,8 @@ export const dictationDuplicatesRequestSchema = z.object({
         days: z.array(plainDate).max(62).optional(),
         /** Nur Sendungen. */
         tracking: z.string().max(2000).nullable().optional(),
+        /** Nur Aufgaben: die Vorlage auf der Karte. Gibt es sie noch (`chosen`)? */
+        templateId: z.string().max(100).optional(),
       }),
     )
     .min(1)
@@ -762,6 +811,24 @@ export const dictationDuplicatesResponseSchema = z.object({
       entryId: z.string(),
       duplicate: dictationExistingDuplicateSchema.nullable(),
       relist: z.boolean(),
+      /** Nur Aufgaben: eine Vorlage mit Schritten, deren Name zum Titel passt. */
+      template: z
+        .object({
+          id: z.string(),
+          name: z.string(),
+          stepCount: z.number().int(),
+          exact: z.boolean(),
+        })
+        .nullable()
+        .default(null),
+      /**
+       * Die Vorlage aus `templateId` im heutigen Stand, auch wenn eine andere besser
+       * passt; `null` = gibt es nicht mehr oder ohne Schritte. Fehlt ohne `templateId`.
+       */
+      chosen: z
+        .object({ id: z.string(), name: z.string(), stepCount: z.number().int() })
+        .nullable()
+        .optional(),
     }),
   ),
 })

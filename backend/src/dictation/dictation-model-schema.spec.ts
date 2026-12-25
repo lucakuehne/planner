@@ -56,6 +56,15 @@ const SCHEMA_ORTE_LENGTH = 2570
 const SCHEMA_STEPS_SHA256 = '046139e0b9774bbbb8e59c7e610f18d16ab65b145c4b53ffefb790adaa42c007'
 const SCHEMA_STEPS_LENGTH = 2629
 
+/**
+ * Reihenfolge und Wartezeiten (P4): der Schalter `stepsInOrder` und die
+ * Zahlenliste `stepWaits` am Ende. 29 Eigenschaften je Eintrag, weiter
+ * 5 Objekte und 52 Enum-Werte, 117 Zeichen mehr. Die Grammatik dieses Schemas
+ * hat das Tor vom 25.12.2026 bestanden; die Messreihe (Version 7) steht aus.
+ */
+const SCHEMA_ABLAUF_SHA256 = 'd1c388bc2c555de785535d576d16581f70a4d944392bff5c756f8ca04a2281ac'
+const SCHEMA_ABLAUF_LENGTH = 2746
+
 type Node = Record<string, unknown>
 
 /** Alle Teilschemas mit ihrem Pfad. */
@@ -108,6 +117,8 @@ const sampleEntry: DictationModelEntry = {
   shiftMinutes: 0,
   removePlaces: [],
   steps: [],
+  stepsInOrder: false,
+  stepWaits: [],
   targetDate: NONE_DATE,
   targetTime: NONE_TIME,
 }
@@ -141,6 +152,8 @@ const sampleWire: DictationWireEntry = {
   shiftMinutes: 0,
   removePlaces: [],
   steps: [],
+  stepsInOrder: false,
+  stepWaits: [],
 }
 
 describe('dictationJsonSchema', () => {
@@ -189,14 +202,14 @@ describe('dictationJsonSchema', () => {
   it('beschreibt die Wire-Form (Daten und Uhrzeiten als Listen)', () => {
     const entry = (schema.properties as Record<string, Node>).entries!.items as Node
     expect(Object.keys(entry.properties as Node).sort()).toEqual(Object.keys(sampleWire).sort())
-    expect(Object.keys(entry.properties as Node)).toHaveLength(27)
+    expect(Object.keys(entry.properties as Node)).toHaveLength(29)
     expect(entry.properties).not.toHaveProperty('priority')
   })
 
-  it('Änderungen: Skalare und zwei Textlisten am Ende, bisheriges Datum und Uhrzeit in den Listen', () => {
+  it('Änderungen und Schritte: Skalare und einfache Listen am Ende, bisheriges Datum und Uhrzeit in den Listen', () => {
     const entry = (schema.properties as Record<string, Node>).entries!.items as Node
     const keys = Object.keys(entry.properties as Node)
-    expect(keys.slice(-7)).toEqual([
+    expect(keys.slice(-9)).toEqual([
       'changeOp',
       'targetKind',
       'targetTitle',
@@ -204,12 +217,16 @@ describe('dictationJsonSchema', () => {
       'shiftMinutes',
       'removePlaces',
       'steps',
+      'stepsInOrder',
+      'stepWaits',
     ])
     const props = entry.properties as Record<string, Node>
     // Orte als Liste von Texten (wie tags und unsure), kein neues Objekt.
     for (const key of ['places', 'removePlaces', 'steps', 'tags', 'unsure']) {
       expect(props[key], key).toEqual({ type: 'array', items: { type: 'string' } })
     }
+    expect(props.stepsInOrder).toEqual({ type: 'boolean' })
+    expect(props.stepWaits).toEqual({ type: 'array', items: { type: 'integer' } })
     expect(props).not.toHaveProperty('shop')
     expect(props).not.toHaveProperty('targetShop')
     const text = JSON.stringify(schema)
@@ -228,26 +245,37 @@ describe('dictationJsonSchema', () => {
    * (14.12.2026) ändert, was die KI bekommt: +343 Zeichen, keine neuen
    * Objekte. Der Wegfall der Priorität (R1a) nimmt wieder 87 Zeichen und
    * 5 Enum-Werte weg; die Orte (D1) bringen 104 Zeichen und eine Textliste
-   * dazu, die Unteraufgaben 59 Zeichen und eine weitere. Alles noch nicht gegen die API gemessen; vor dem
-   * Produktivbetrieb Messreihe nach Ja des Nutzers. Ändert sich das Schema
+   * dazu, die Unteraufgaben 59 Zeichen und eine weitere, Reihenfolge und
+   * Wartezeiten 117 Zeichen, einen Schalter und eine Zahlenliste. Ändert sich das Schema
    * erneut, gehört wieder eine Messung dazu, und erst danach eine neue
    * Prüfsumme.
    */
-  it('Schema an die KI ist bytegleich zum Stand mit Unteraufgaben', () => {
+  it('Schema an die KI ist bytegleich zum Stand mit Reihenfolge und Wartezeiten', () => {
     const text = JSON.stringify(dictationJsonSchema())
-    expect(text).toHaveLength(SCHEMA_STEPS_LENGTH)
-    expect(createHash('sha256').update(text).digest('hex')).toBe(SCHEMA_STEPS_SHA256)
-    expect(text.length - SCHEMA_ORTE_LENGTH).toBe(59)
+    expect(text).toHaveLength(SCHEMA_ABLAUF_LENGTH)
+    expect(createHash('sha256').update(text).digest('hex')).toBe(SCHEMA_ABLAUF_SHA256)
+    expect(text.length - SCHEMA_STEPS_LENGTH).toBe(117)
+    expect(SCHEMA_ABLAUF_SHA256).not.toBe(SCHEMA_STEPS_SHA256)
+    expect(SCHEMA_STEPS_LENGTH - SCHEMA_ORTE_LENGTH).toBe(59)
     expect(SCHEMA_STEPS_SHA256).not.toBe(SCHEMA_ORTE_SHA256)
     expect(SCHEMA_ORTE_LENGTH - SCHEMA_OHNE_PRIORITAET_LENGTH).toBe(104)
     expect(SCHEMA_2026_12_14_LENGTH - SCHEMA_OHNE_PRIORITAET_LENGTH).toBe(87)
-    expect(text.length - MESSREIHE_2026_12_02_LENGTH).toBe(419)
+    expect(SCHEMA_STEPS_LENGTH - MESSREIHE_2026_12_02_LENGTH).toBe(419)
     expect(SCHEMA_OHNE_PRIORITAET_SHA256).not.toBe(SCHEMA_ORTE_SHA256)
     expect(MESSREIHE_2026_12_02_SHA256).not.toBe(SCHEMA_ORTE_SHA256)
   })
 })
 
 describe('toFlatEntry', () => {
+  it('reicht Reihenfolge und Wartezeiten durch', () => {
+    const wire = { ...sampleWire, stepsInOrder: true, stepWaits: [60, 0], unsure: ['stepWaits'] }
+    expect(toFlatEntry(wire)).toMatchObject({
+      stepsInOrder: true,
+      stepWaits: [60, 0],
+      unsure: ['stepWaits'],
+    })
+  })
+
   it('ergibt die flache Form mit Platzhaltern', () => {
     expect(toFlatEntry(sampleWire)).toEqual(sampleEntry)
     expect(dictationWireSchema.safeParse({ entries: [sampleWire] }).success).toBe(true)
@@ -334,6 +362,8 @@ describe('dictationModelSchema', () => {
       targetTime: _g,
       removePlaces: _h,
       steps: _i,
+      stepsInOrder: _j,
+      stepWaits: _k,
       ...old
     } = sampleEntry
     const parsed = dictationModelSchema.parse({ entries: [old] })

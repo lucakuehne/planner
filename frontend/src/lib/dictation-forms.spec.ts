@@ -79,6 +79,9 @@ const task: DictationTaskDraft = {
   estimatedMinutes: 45,
   places: [],
   steps: [],
+  stepAfter: [],
+  template: null,
+  errands: [],
   tagIds: ['tag-arbeit'],
 }
 
@@ -205,6 +208,17 @@ describe('Aufgabe', () => {
     ]
     const withPlaces = { ...task, places }
     expect(unwrap(taskFormToDraft(taskDraftToForm(withPlaces), withPlaces)).places).toEqual(places)
+  })
+
+  it('Schritte, Reihenfolge und Vorlage überstehen den Dialog, auch mit neuem Titel', () => {
+    const ordered: DictationTaskDraft = {
+      ...task,
+      steps: ['Füllen', 'In den Trockner'],
+      stepAfter: [null, 90],
+      template: { id: 'v1', name: 'Wäsche', stepCount: 3, use: false },
+    }
+    const form = { ...taskDraftToForm(ordered), title: 'Wäsche' }
+    expect(unwrap(taskFormToDraft(form, ordered))).toEqual({ ...ordered, title: 'Wäsche' })
   })
 
   // «Details …» zeigt die bekannten Orte als Auswahl; neue und mehrdeutige bleiben (Karte).

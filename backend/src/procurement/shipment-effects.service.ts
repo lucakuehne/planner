@@ -47,16 +47,27 @@ import { loadItemLinks } from './shipment-mapper'
 type Db = Pick<EntityManager, 'query'>
 
 /**
- * Selbstabschluss der Elternaufgabe (`TasksService.settleParentWithin`): Ist ein
- * Gang der Schritt eines Ablaufs, schliesst oder öffnet er seine Elternaufgabe
- * auch dann, wenn ihn seine Sendung erledigt oder wieder öffnet.
+ * Was zum Erledigen einer Aufgabe gehört und nur `TasksService` kann. Schliesst
+ * oder öffnet eine Sendung ihren Gang, gilt dafür dasselbe wie beim Häkchen.
  */
-export type SettleParent = (
-  ctx: AuthContext,
-  wc: WriteContext,
-  parentId: string | null,
-  options: { stepBecameDone: boolean },
-) => Promise<void>
+export interface TaskHooks {
+  /** Selbstabschluss: Ist der Gang ein Schritt, zieht seine Elternaufgabe nach. */
+  settleParent(
+    ctx: AuthContext,
+    wc: WriteContext,
+    parentId: string | null,
+    options: { stepBecameDone: boolean },
+  ): Promise<void>
+  /** Nach dem Abschluss: Wiederholt sich der Gang, entsteht die Folgeaufgabe. */
+  spawnSuccessor(
+    ctx: AuthContext,
+    wc: WriteContext,
+    taskId: string,
+    completedAt: Date,
+  ): Promise<void>
+  /** Vor dem Öffnen: die Folgeaufgabe weglegen, oder 409 `SUCCESSOR_IN_USE`. */
+  takeBackSuccessor(ctx: AuthContext, wc: WriteContext, taskId: string): Promise<void>
+}
 
 /** Eine Sendungszeile, wie `SELECT *` sie liefert. */
 export interface ShipmentRow {
@@ -217,11 +228,11 @@ const FINAL_EVENT_STATUSES: ReadonlySet<EventStatus> = new Set(['COMPLETED', 'NO
 export class ShipmentEffectsService {
   constructor(private readonly changeFeed: ChangeFeedService) {}
 
-  private settleParent: SettleParent | null = null
+  private taskHooks: TaskHooks | null = null
 
   /** Meldet `TasksService` beim Start an: Dieser Kern darf ihn nicht importieren. */
-  registerSettleParent(settle: SettleParent): void {
-    this.settleParent = settle
+  registerTaskHooks(hooks: TaskHooks): void {
+    this.taskHooks = hooks
   }
 
   /** Nach allem Übrigen: Der Gang ist erledigt bzw. wieder offen, seine Elternaufgabe zieht nach. */
@@ -236,7 +247,7 @@ export class ShipmentEffectsService {
       [taskId],
     )
     if (row?.parent_task_id) {
-      await this.settleParent?.(ctx, wc, row.parent_task_id, { stepBecameDone })
+      await this.taskHooks?.settleParent(ctx, wc, row.parent_task_id, { stepBecameDone })
     }
   }
 
@@ -738,6 +749,7 @@ export class ShipmentEffectsService {
     }
     if (effects.completedTaskId) {
       await recomputeReadiness(sys, [effects.completedTaskId])
+      await this.taskHooks?.spawnSuccessor(ctx, sys, effects.completedTaskId, doneAt)
       await this.settleParentOf(ctx, sys, effects.completedTaskId, true)
     }
     return effects
@@ -825,6 +837,13 @@ export class ShipmentEffectsService {
     let reopenedTaskId: string | null = null
     if (effects.completedTaskId) {
       const openStatusId = await firstStatusIdOf(db, shipment.workspace_id, 'OPEN')
+      // Zuerst: Eine Serie hat höchstens eine offene Instanz.
+      const [stillDone] = await db.query<Array<{ id: string }>>(
+        `SELECT t.id FROM tasks t JOIN statuses st ON st.id = t.status_id
+          WHERE t.id = $1 AND st.category = 'DONE' AND t.deleted_at IS NULL`,
+        [effects.completedTaskId],
+      )
+      if (stillDone) await this.taskHooks?.takeBackSuccessor(ctx, sys, stillDone.id)
       const reopened = await db.query<[Array<{ id: string }>, number]>(
         `UPDATE tasks t
             SET status_id = $2, completed_at = NULL, completed_by_steps = false, updated_at = now(),

@@ -311,6 +311,28 @@ const scopeAsk = ref<'update' | 'delete' | null>(null)
 
 const isSeries = computed(() => Boolean(props.event?.seriesId))
 
+/** Was «Als Vorlage speichern» vom Termin übernimmt; von Beginn und Ende nur die Länge. */
+function templateValues(): string {
+  const now = form.value
+  const start = Date.parse(`1970-01-01T${now.startTime}:00Z`)
+  const end = Date.parse(`1970-01-01T${now.endTime}:00Z`)
+  return JSON.stringify([
+    now.title,
+    now.descriptionMd,
+    now.location,
+    now.placeId,
+    now.isAllDay || end - start,
+    now.travelBeforeMinutes,
+    now.travelAfterMinutes,
+    now.status,
+    now.blocksCapacity,
+    now.tagIds,
+    notNeeded.value,
+  ])
+}
+const openedTemplateValues = ref('')
+const unsavedForTemplate = computed(() => templateValues() !== openedTemplateValues.value)
+
 // Nur `open`, die **Id** und die Vorbelegung — nicht das Terminobjekt. Sonst
 // setzte jede Hintergrund-Aktualisierung der Liste das offene Formular
 // zurueck, mitten in der Eingabe.
@@ -382,6 +404,7 @@ watch(
         }
       : null
     scopeAsk.value = null
+    openedTemplateValues.value = templateValues()
   },
   { immediate: true },
 )
@@ -589,6 +612,7 @@ async function save(scope: SeriesEditScope): Promise<void> {
           entity-type="EVENT"
           :entity-id="event.id"
           :suggested-name="event.title"
+          :unsaved="unsavedForTemplate"
         />
         <TemplatePicker v-else-if="!draftMode" entity-type="EVENT" @apply="applyTemplate" />
         <p

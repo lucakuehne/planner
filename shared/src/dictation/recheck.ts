@@ -6,7 +6,9 @@ import type {
   DictationFlag,
   DictationFlagCode,
   DictationFlagField,
+  DictationHint,
   DictationShopRef,
+  DictationTaskDraft,
 } from '../contracts/dictation.js'
 import { DICTATION_MAX_STEPS } from '../contracts/dictation.js'
 import { MAX_TASK_PLACES } from '../contracts/tasks.js'
@@ -16,9 +18,11 @@ import type { PlainDate } from '../time/timezone.js'
 import { resolveWallClock } from '../time/wall-clock.js'
 import { clockMinutesOf } from './dates.js'
 import { markRepeats } from './duplicates.js'
-import { addFlag, draftDates, isStickyInvalid } from './flags.js'
+import { addFlag, clipText, draftDates, isStickyInvalid } from './flags.js'
 import { validateChangeDraft } from './change.js'
 import { exactPlace } from './collector.js'
+import { carryOrder, stepFieldsOf, stepLinesOf } from './steps.js'
+import { keepTemplate, type TemplateMatch } from './template-match.js'
 
 /**
  * Neuprüfung beim Wiederöffnen und vor dem Übernehmen, Bearbeiten einer
@@ -305,8 +309,85 @@ function eventPlace(
 function flagFieldOf(key: string): DictationFlagField | null {
   if (key === 'tagIds') return 'tags'
   if (key === 'placeId') return 'location'
-  if (key === 'relist' || key === 'planTask') return null
+  if (key === 'stepAfter') return 'steps'
+  if (['relist', 'planTask', 'template', 'errands'].includes(key)) return null
   return key as DictationFlagField
+}
+
+/** Beschreibt der Hinweis das Gesagte, das gerade überschrieben wurde? */
+function outdatedHint(code: string, changed: readonly string[]): boolean {
+  const steps = changed.includes('steps') || changed.includes('stepAfter')
+  if (code === 'STEPS_REPEATED' || code === 'WAITS_DROPPED') return steps
+  return code === 'TEMPLATE_GONE' && (steps || changed.includes('title'))
+}
+
+function taskEdit(
+  before: DictationTaskDraft,
+  after: DictationTaskDraft,
+  changed: readonly string[],
+  /** Was der Aufrufer selbst setzt, auch unverändert, wird nicht abgeleitet. */
+  given: Partial<Record<string, unknown>>,
+): DictationTaskDraft {
+  const next = { ...after }
+  if (changed.includes('steps') && given.stepAfter === undefined) {
+    Object.assign(next, stepFieldsOf(carryOrder(stepLinesOf(before), after.steps)))
+  }
+  if (changed.includes('title') && given.template === undefined) {
+    next.template = keepTemplate(before.template, before.title, after.title)
+  }
+  if (next.steps.length > 0 && next.template?.use) {
+    next.template = { ...next.template, use: false }
+  }
+  return next
+}
+
+/**
+ * Den Vorlagenvorschlag einer Aufgabe gegen den heutigen Stand prüfen.
+ *
+ * Nur mit `newMatchOn` schaltet sich ein neuer genauer Treffer selbst ein: Bei
+ * der strengen Prüfung vor dem Senden bliebe das ungesehen.
+ *
+ * Eine eingeschaltete Vorlage bleibt, auch wenn inzwischen eine andere besser
+ * passt: Die Person hat sie bestätigt. Nur wenn es sie nicht mehr gibt (`chosen`
+ * ist `null`), sagt es ein Hinweis, und `lostCheck` heisst den Aufrufer, den
+ * Haken wegzunehmen.
+ */
+export function applyTemplateCheck(
+  draft: DictationTaskDraft,
+  match: TemplateMatch | null,
+  {
+    newMatchOn,
+    chosen,
+  }: {
+    newMatchOn: boolean
+    /** Die Vorlage der Karte im heutigen Stand; `undefined` = nicht gefragt. */
+    chosen?: Omit<TemplateMatch, 'exact'> | null
+  },
+): { draft: DictationTaskDraft; lostCheck: boolean } {
+  const current = draft.template
+  const choice = (use: boolean) =>
+    match && { id: match.id, name: match.name, stepCount: match.stepCount, use }
+  const same = current !== null && match?.id === current.id
+  if (draft.steps.length > 0) {
+    return { draft: { ...draft, template: same ? choice(false) : null }, lostCheck: false }
+  }
+  if (current?.use && !same && chosen !== null) {
+    const now = chosen?.id === current.id ? chosen : current
+    const template = { id: current.id, name: now.name, stepCount: now.stepCount, use: true }
+    return { draft: { ...draft, template }, lostCheck: false }
+  }
+  const lost = !same && current?.use === true
+  // Ein Ersatz für eine weggefallene bleibt aus: Der Hinweis sagt «ohne Schritte».
+  const use = same ? current.use : !lost && newMatchOn && match?.exact === true
+  const rest = draft.hints.filter(
+    ({ code }) => code !== 'TEMPLATE_GONE' || (match === null && !lost),
+  )
+  const gone = (name: string): DictationHint => ({
+    code: 'TEMPLATE_GONE',
+    detail: clipText(name, 100).text,
+  })
+  const hints = lost ? [gone(current.name), ...rest].slice(0, 4) : rest
+  return { draft: { ...draft, hints, template: choice(use) }, lostCheck: lost }
 }
 
 const EVENT_TIMING = new Set(['allDay', 'date', 'endDate', 'startTime', 'endTime'])
@@ -321,6 +402,9 @@ const EVENT_TIMING = new Set(['allDay', 'date', 'endDate', 'startTime', 'endTime
  * Neuprüfung setzt sie, falls sie noch zutrifft. Bei Terminen fallen «endet
  * am Folgetag» und «Ende liegt vor dem Beginn» mit jeder Zeitänderung, bei
  * Sendungen «passt nicht zur Sendungsart» mit jedem Wechsel der Art.
+ *
+ * Aufgaben: Neue Titel der Schritte ohne `stepAfter` behalten die Reihenfolge,
+ * soweit sie noch gilt; eigene Schritte schalten den Vorlagenvorschlag aus.
  */
 export function applyDraftEdit<D extends DictationCommittableDraft>(
   draft: D,
@@ -390,10 +474,9 @@ export function applyDraftEdit<D extends DictationCommittableDraft>(
     (draft.kind === 'EVENT' &&
       (changed.includes('date') || changed.includes('endDate') || endDateDerived)) ||
     (draft.kind === 'SHIPMENT' && changed.includes('tracking'))
-  // «Zweimal genannt …» beschreibt die gesagten Unteraufgaben, nicht die bearbeiteten.
-  const hints = changed.includes('steps')
-    ? next.hints.filter((h) => h.code !== 'STEPS_REPEATED')
-    : next.hints
+  if (draft.kind === 'TASK' && next.kind === 'TASK')
+    next = taskEdit(draft, next, changed, patch) as D
+  const hints = next.hints.filter((hint) => !outdatedHint(hint.code, changed))
   let result: DictationCommittableDraft = { ...next, flags, hints }
   if (keyChanged) {
     result = { ...result, duplicate: null }

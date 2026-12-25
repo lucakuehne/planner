@@ -108,7 +108,12 @@ describe('Neue Aufgabe mit Unteraufgaben', () => {
     const draft = taskOf(draftFromModelEntry(ferien, context()))
     expect(draft).toMatchObject({ kind: 'TASK', title: 'Ferien vorbereiten', steps: PUNKTE })
     const request = draftToCreateRequest(draft, { dictatedAt: new Date() })
-    expect(request).toMatchObject({ ok: true, value: { kind: 'TASK', request: { steps: PUNKTE } } })
+    const steps = PUNKTE.map((title) => ({
+      title,
+      afterPrevious: false,
+      waitMinutesAfterPrevious: null,
+    }))
+    expect(request).toMatchObject({ ok: true, value: { kind: 'TASK', request: { steps } } })
   })
   it('ohne Punkte trägt der Request das Feld nicht', () => {
     const draft = taskOf(draftFromModelEntry({ ...ferien, steps: [] }, context()))

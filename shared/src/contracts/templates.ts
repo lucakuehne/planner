@@ -2,20 +2,19 @@ import { z } from 'zod'
 import { AUTOMATION_ENTITY_TYPES } from '../automation/fields.js'
 import { eventWritableFields } from './events.js'
 import { nameSchema } from './catalog.js'
-import { MAX_TASK_PLACES, taskWritableFields } from './tasks.js'
+import { MAX_TASK_PLACES, taskWritableFields, waitMinutesSchema } from './tasks.js'
 import { placeNotNeededSchema, taskNotNeededSchema } from './completeness.js'
 
 /**
- * Vorlagen: Feld-Vorbefüllung **eines** Objekts.
+ * Vorlagen: Feld-Vorbefüllung eines Objekts, bei Aufgaben samt Schritten.
  *
- * Mehr nicht — keine Abläufe, keine relativen Ankerdaten, keine Platzhalter.
- * So steht es im Plan, und so bleibt eine Vorlage verständlich: sie ist ein
- * halb ausgefülltes Formular, kein Programm.
+ * Keine relativen Ankerdaten, keine Platzhalter, keine Zweige: eine Vorlage ist
+ * ein halb ausgefülltes Formular, kein Programm.
  *
- * Die Tabelle `template_items` gibt es trotzdem schon, und die Werte liegen
- * dort als Nutzlast und nicht als Spaltensatz. Damit wäre eine Ablaufvorlage
- * später eine Vertragsänderung und keine Datenwanderung — das meint der Plan
- * mit „das Datenmodell soll es nicht verbauen".
+ * Die Werte liegen in `template_items` als Nutzlast. Element 0 ist die Wurzel,
+ * das Objekt selbst; danach kommen die Schritte in ihrer Reihenfolge
+ * (`docs/entwurf-mehrteilige-aufgaben.md`, 6.5). Schritte entstehen nur aus
+ * einer Aufgabe (`templateFromEntitySchema`), nicht über Anlegen oder Ändern.
  */
 
 export const templateEntityTypeSchema = z.enum(AUTOMATION_ENTITY_TYPES as ['TASK', 'EVENT'])
@@ -49,6 +48,31 @@ export const taskTemplatePayloadSchema = z
     /** «Nicht nötig» (Vervollständigen): «Coiffeur anrufen» braucht keinen Ort (Entwurf Orte, 8). */
     notNeeded: taskNotNeededSchema.optional(),
   })
+
+/** So viele Schritte fasst eine Vorlage. */
+export const TEMPLATE_MAX_STEPS = 30
+
+/**
+ * Ein Schritt einer Vorlage. Ohne Daten, Status, Zuständigkeit und Tags; von
+ * den Abhängigkeiten nur «nach vorherigem», keine Zweige. Beim ersten Schritt
+ * gibt es keinen vorherigen (`templateSteps`).
+ */
+export const stepTemplatePayloadSchema = z
+  .object({
+    title: taskWritableFields.title,
+    descriptionMd: taskWritableFields.descriptionMd,
+    estimatedDurationMinutes: taskWritableFields.estimatedDurationMinutes,
+    placeIds: z.array(z.string()).max(MAX_TASK_PLACES).optional(),
+    /** Beginnt erst, wenn der Schritt davor erledigt ist. */
+    afterPrevious: z.boolean().default(false),
+    /** So lange nach dessen Abschluss; nur mit `afterPrevious`. */
+    waitMinutesAfterPrevious: waitMinutesSchema.default(null),
+  })
+  .refine((step) => step.afterPrevious || step.waitMinutesAfterPrevious === null, {
+    path: ['waitMinutesAfterPrevious'],
+    message: 'Eine Wartezeit gibt es nur nach dem vorherigen Schritt.',
+  })
+export type StepTemplatePayload = z.infer<typeof stepTemplatePayloadSchema>
 
 /** Was eine Termin-Vorlage vorbefüllen darf. Ohne feste Zeiten: die setzt, wer den Termin anlegt. */
 export const eventTemplatePayloadSchema = z
@@ -96,7 +120,10 @@ export function templatePayloadSchemaFor(
 
 export const templateItemSchema = z.object({
   id: z.string(),
+  /** 0 ist die Wurzel, 1 bis n sind die Schritte. */
   position: z.number(),
+  /** `null` bei der Wurzel, bei einem Schritt deren Id. */
+  parentItemId: z.string().nullable(),
   entityType: templateEntityTypeSchema,
   payload: z.record(z.string(), z.unknown()),
 })
@@ -107,6 +134,7 @@ export const templateSchema = z.object({
   entityType: templateEntityTypeSchema,
   name: z.string(),
   description: z.string().nullable(),
+  /** Zuerst die Wurzel, danach die Schritte (`templateSteps`). */
   items: z.array(templateItemSchema),
   /** Wie viele nicht gelöschte Regeln diese Vorlage benutzen. */
   usedByRuleCount: z.number(),
@@ -115,13 +143,48 @@ export const templateSchema = z.object({
 })
 export type TemplateDto = z.infer<typeof templateSchema>
 
+/** Die Schritte einer Vorlage in ihrer Reihenfolge; leer ohne Schritte. */
+export function templateSteps(template: Pick<TemplateDto, 'items'>): StepTemplatePayload[] {
+  return template.items
+    .filter((item) => item.parentItemId !== null)
+    .sort((a, b) => a.position - b.position)
+    .map((item, index) => readTemplateStep(item.payload, index === 0))
+}
+
 /**
- * Anlegen und Ändern tragen die Nutzlast eines einzigen Objekts.
- *
- * „Genau ein Element" steht **nicht** als Bedingung in der Datenbank: eine
- * Grenze, die fachlich ist, gehört mit einer lesbaren Meldung abgewiesen und
- * nicht als Verstoss gegen einen CHECK. Und sie soll später fallen können,
- * ohne dass dafür eine Migration nötig wird.
+ * Liest einen gespeicherten Schritt nachsichtig: Fehlt ein Feld oder passt es
+ * nicht, gilt seine Vorgabe, und der Rest der Vorlage bleibt brauchbar.
+ */
+export function readTemplateStep(
+  payload: Record<string, unknown>,
+  isFirst: boolean,
+): StepTemplatePayload {
+  const fields = stepTemplatePayloadSchema.shape
+  const read = <T>(schema: z.ZodType<T>, value: unknown, fallback: T): T => {
+    const result = schema.safeParse(value)
+    return value !== undefined && result.success ? result.data : fallback
+  }
+  const afterPrevious = !isFirst && read(fields.afterPrevious, payload.afterPrevious, false)
+  return {
+    title: read(fields.title, payload.title, 'Schritt'),
+    descriptionMd: read(fields.descriptionMd, payload.descriptionMd, null),
+    estimatedDurationMinutes: read(
+      fields.estimatedDurationMinutes,
+      payload.estimatedDurationMinutes,
+      null,
+    ),
+    placeIds: read(fields.placeIds, payload.placeIds, []),
+    afterPrevious,
+    waitMinutesAfterPrevious: afterPrevious
+      ? read(fields.waitMinutesAfterPrevious, payload.waitMinutesAfterPrevious, null)
+      : null,
+  }
+}
+
+/**
+ * Anlegen und Ändern tragen nur die Nutzlast der Wurzel. Beim Ändern bleiben
+ * die Schritte stehen; neu gesetzt werden sie, indem man eine Aufgabe unter
+ * derselben Vorlage speichert (`replaceTemplateId`).
  */
 const templateHead = {
   name: nameSchema.max(200, 'Der Name darf höchstens 200 Zeichen haben.'),
@@ -151,10 +214,16 @@ export const templateFilterSchema = z.object({
 })
 export type TemplateFilter = z.infer<typeof templateFilterSchema>
 
-/** Aus einem bestehenden Objekt eine Vorlage machen. */
+/** Aus einem bestehenden Objekt eine Vorlage machen, bei Aufgaben samt Schritten. */
 export const templateFromEntitySchema = z.object({
   entityType: templateEntityTypeSchema,
   entityId: z.string(),
   name: nameSchema.max(200, 'Der Name darf höchstens 200 Zeichen haben.'),
+  /**
+   * Diese Vorlage überschreiben statt eine neue anzulegen. Ihre Id bleibt, damit
+   * Regeln und Aufgaben weiter auf sie zeigen. Die Oberfläche fragt vorher; den
+   * Anlass gibt ihr das 409 `TEMPLATE_NAME_TAKEN` mit `templateId` und `stepCount`.
+   */
+  replaceTemplateId: z.string().optional(),
 })
 export type TemplateFromEntityRequest = z.infer<typeof templateFromEntitySchema>

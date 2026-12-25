@@ -1,5 +1,10 @@
 # Spezifikation: Diktat-Erfassung, Stufe 1
 
+> **Hinweis (25.12.2026, Abläufe):** Das Schema an die KI hat neu 29 Eigenschaften und 2746 Zeichen
+> (`stepsInOrder`, `stepWaits`). Schritte können aufeinander folgen und Wartezeiten tragen, eine Aufgabe
+> ohne Schritte bekommt eine passende Vorlage vorgeschlagen, und «Einkauf ‹Ort›» wird ein Gang, wenn das
+> Diktat Besorgungen dort nennt. Einzelheiten: `docs/entwurf-mehrteilige-aufgaben.md`, Abschnitt 20.
+
 > **Hinweis (24.12.2026, Schritte):** Das Schema an die KI trägt neu die Textliste `steps`
 > (in der Oberfläche «Schritte», in der Anleitung an die KI weiterhin «Unteraufgaben»; 27 Eigenschaften, 2629 Zeichen, vorher 26 und 2570). «Ferien vorbereiten: Pass prüfen, Koffer
 > packen» ergibt **eine** Aufgabenkarte mit Schritten; das Übernehmen legt Aufgabe und

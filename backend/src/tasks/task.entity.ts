@@ -62,6 +62,7 @@ import { Workspace } from '../workspaces/workspace.entity'
 @Index('ux_tasks_open_series_instance', { synchronize: false })
 @Index('ix_tasks_shop', { synchronize: false })
 @Index('ix_tasks_ready_notice', { synchronize: false })
+@Index('ix_tasks_template', { synchronize: false })
 export class Task extends SoftDeletableEntity {
   @Column({ type: 'uuid' })
   workspaceId: string
@@ -153,6 +154,17 @@ export class Task extends SoftDeletableEntity {
    */
   @Column({ type: 'uuid', nullable: true })
   shopId: string | null
+
+  /**
+   * Die Vorlage, aus der die Folgeaufgabe einer Wiederholung ihre Schritte
+   * nimmt. Nur auf oberster Ebene; das Löschen der Vorlage leert die Spalte.
+   *
+   * Schlichte Spalte wie `shopId`: der Fremdschlüssel mit
+   * `ON DELETE SET NULL (template_id)` steht nur in der Migration
+   * `1788730000000-TaskTemplate.ts`.
+   */
+  @Column({ type: 'uuid', nullable: true })
+  templateId: string | null
 
   /**
    * «Ignorieren» (Vervollständigen, Entwurf Orte 5.4): Angaben, die diese

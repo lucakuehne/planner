@@ -16,6 +16,8 @@ export class ApiError extends Error {
     readonly code?: string,
     /** Bei `WAITING_UNTIL`: das Ende der Wartezeit (ISO). */
     readonly readyAt?: string,
+    /** Bei `TEMPLATE_NAME_TAKEN`: die Vorlage, die schon so heisst. */
+    readonly takenTemplate?: { id: string; stepCount: number },
   ) {
     super(message)
     this.name = 'ApiError'
@@ -26,6 +28,8 @@ interface ErrorBody {
   message?: string | string[]
   code?: unknown
   readyAt?: unknown
+  templateId?: unknown
+  stepCount?: unknown
   errors?: Array<{ path: string; message: string }>
 }
 
@@ -48,7 +52,11 @@ export function toApiError(status: number, body: unknown): ApiError {
   }
   const code = typeof parsed.code === 'string' ? parsed.code : undefined
   const readyAt = typeof parsed.readyAt === 'string' ? parsed.readyAt : undefined
-  return new ApiError(status, message, fieldErrors, code, readyAt)
+  const takenTemplate =
+    typeof parsed.templateId === 'string'
+      ? { id: parsed.templateId, stepCount: Number(parsed.stepCount ?? 0) }
+      : undefined
+  return new ApiError(status, message, fieldErrors, code, readyAt, takenTemplate)
 }
 
 /**

@@ -1,6 +1,7 @@
 import type {
   AutomationEntityType,
   EventTemplatePayload,
+  StepTemplatePayload,
   TaskTemplatePayload,
 } from '@planner/shared'
 import { AUTOMATION_ENTITY_TYPES } from '@planner/shared'
@@ -10,7 +11,8 @@ import { Workspace } from '../workspaces/workspace.entity'
 import { Template } from './template.entity'
 
 /**
- * Die Werte einer Vorlage.
+ * Die Werte einer Vorlage: Position 0 ist die Wurzel (das Objekt selbst), 1 bis
+ * n sind ihre Schritte.
  *
  * `jsonb`, damit ein neues Feld an Aufgaben oder Terminen keine Migration
  * braucht. Die Form prüft der Vertrag beim Schreiben — die Datenbank hält
@@ -37,9 +39,9 @@ export class TemplateItem extends BaseEntity {
   entityType: AutomationEntityType
 
   @Column({ type: 'jsonb' })
-  payload: TaskTemplatePayload | EventTemplatePayload
+  payload: TaskTemplatePayload | EventTemplatePayload | StepTemplatePayload
 
-  /** Heute immer `null`; der Platz für Ablaufvorlagen. */
+  /** `null` bei der Wurzel, bei einem Schritt die Wurzel. */
   @Column({ type: 'uuid', nullable: true })
   parentItemId: string | null
 

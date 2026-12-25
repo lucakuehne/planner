@@ -1,5 +1,6 @@
 import {
   describeReadyAt,
+  describeWait,
   isOpen,
   isWaiting,
   openBlockersOf,
@@ -23,8 +24,19 @@ import { formatDuration } from '@/composables/useFormat'
  * Stand der letzten Antwort: So springt die Anzeige um, wenn die Zeit um ist.
  */
 
-function stepCount(count: number): string {
+/** «1 Schritt», «3 Schritte». */
+export function stepCount(count: number): string {
   return count === 1 ? '1 Schritt' : `${count} Schritte`
+}
+
+/**
+ * Wie ein Schritt am vorherigen hängt, wo es nur zu lesen ist (Vorlage, Karte
+ * des Diktats): leer = lose, «nach vorherigem» oder «nach vorherigem ·
+ * Wartezeit 1 h 30 min».
+ */
+export function stepOrderText(after: number | null): string {
+  if (after === null) return ''
+  return after > 0 ? `nach vorherigem · Wartezeit ${describeWait(after)}` : 'nach vorherigem'
 }
 
 /** «ab 11:10», an einem anderen Tag «ab Fr. 25.12., 08:10». */

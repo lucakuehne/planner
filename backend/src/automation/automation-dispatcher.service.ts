@@ -46,6 +46,7 @@ import {
 import { RealtimeService } from '../realtime/realtime.service'
 import { lockTaskGraph } from '../tasks/task-lock'
 import { TasksService } from '../tasks/tasks.service'
+import { livingPlaceIds, templateRootPayload } from '../tasks/template-steps'
 import { AutomationAction } from './automation-action.entity'
 import { AutomationRule } from './automation-rule.entity'
 import { readFieldValues, sameValue } from './field-values'
@@ -688,9 +689,7 @@ export class AutomationDispatcher {
     position: number,
     config: Extract<ActionConfig, { type: 'CREATE_TASK' }>,
   ): Promise<void> {
-    const template = config.templateId
-      ? await this.templatePayload(run.manager, config.templateId)
-      : null
+    const template = config.templateId ? await this.templatePayload(run, config.templateId) : null
     const resolved = resolveActionFields(config.fields, {
       now: run.now,
       triggerDate: run.signal.triggerDate ? new Date(run.signal.triggerDate) : null,
@@ -704,18 +703,17 @@ export class AutomationDispatcher {
     const parsed = createTaskSchema.safeParse({
       ...resolved.fields,
       ...(config.asSubtaskOfTrigger ? { parentTaskId: run.row.entityId } : {}),
+      // Ihre Schritte legt `createWithin` an, wie beim Anlegen von Hand.
+      templateId: config.templateId,
     })
     if (!parsed.success) throw invalidRequest('Die neue Aufgabe', parsed.error.issues)
 
-    // Mögliche Orte aus der Vorlage: ein Ort im Papierkorb oder ein endgültig
-    // gelöschter fällt weg, statt die ganze Regel scheitern zu lassen.
     if (parsed.data.placeIds?.length) {
-      const alive = await run.manager.query<Array<{ id: string }>>(
-        `SELECT id FROM shops
-          WHERE id::text = ANY($1::text[]) AND workspace_id = $2 AND deleted_at IS NULL`,
-        [parsed.data.placeIds, run.row.workspaceId],
+      parsed.data.placeIds = await livingPlaceIds(
+        run.manager,
+        run.row.workspaceId,
+        parsed.data.placeIds,
       )
-      parsed.data.placeIds = alive.map((row) => row.id)
     }
 
     const task = await this.tasks.createWithin(run.runCtx, wc, parsed.data)
@@ -744,9 +742,7 @@ export class AutomationDispatcher {
     position: number,
     config: Extract<ActionConfig, { type: 'CREATE_EVENT' }>,
   ): Promise<void> {
-    const template = config.templateId
-      ? await this.templatePayload(run.manager, config.templateId)
-      : null
+    const template = config.templateId ? await this.templatePayload(run, config.templateId) : null
     const resolved = resolveActionFields(config.fields, {
       now: run.now,
       triggerDate: run.signal.triggerDate ? new Date(run.signal.triggerDate) : null,
@@ -965,17 +961,12 @@ export class AutomationDispatcher {
   }
 
   private async templatePayload(
-    manager: EntityManager,
+    run: ActionRun,
     templateId: string,
   ): Promise<Record<string, unknown>> {
-    const [row] = await manager.query<Array<{ payload: Record<string, unknown> }>>(
-      `SELECT i.payload FROM templates t
-         JOIN template_items i ON i.template_id = t.id AND i.position = 0
-        WHERE t.id = $1 AND t.deleted_at IS NULL`,
-      [templateId],
-    )
-    if (!row) throw new ActionFailure('Die Vorlage dieser Aktion gibt es nicht mehr.')
-    return row.payload
+    const payload = await templateRootPayload(run.manager, run.row.workspaceId, templateId)
+    if (!payload) throw new ActionFailure('Die Vorlage dieser Aktion gibt es nicht mehr.')
+    return payload
   }
 
   /**

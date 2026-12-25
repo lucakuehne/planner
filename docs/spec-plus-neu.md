@@ -5,6 +5,10 @@
 > «zuletzt genutzt» mehr. Sendungen haben einen eigenen Bereich `/sendungen`
 > (`docs/spec-besorgen-sendungen.md`, Hinweis oben).
 
+> **Hinweis (25.12.2026, `docs/entwurf-mehrteilige-aufgaben.md`, 19):** Vorlagen für Aufgaben können
+> Schritte mitbringen; das Formular zeigt sie und bietet «Vorlage entfernen» (siehe
+> `docs/spec-erfassen.md`).
+
 > **Hinweis (15.12.2026, `docs/entwurf-orte-reihenfolge-nachfragen.md`, V1):** «+ Neu» zeigt nichts
 > zu fehlenden Angaben; die Anzeige «Vervollständigen» steht in der Seitenleiste bzw. im «Mehr»
 > (siehe `docs/spec-erfassen.md`).

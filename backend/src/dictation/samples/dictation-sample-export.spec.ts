@@ -22,6 +22,7 @@ const task: DictationSampleDraft = {
   estimatedMinutes: null,
   places: [],
   steps: [],
+  stepAfter: [],
 }
 const item: DictationSampleDraft = {
   kind: 'ITEM',
@@ -88,6 +89,65 @@ describe('evalCaseOf', () => {
       { kind: 'TASK', titleAny: ['Keller'], fields: {}, mustNotHave: ['steps'] },
       { kind: 'TASK', titleAny: ['Regal bauen'], fields: {} },
     ])
+  })
+
+  describe('Reihenfolge und Wartezeiten', () => {
+    const steps = ['Füllen', 'Trocknen', 'Falten']
+    const model = {
+      ...EMPTY_MODEL_ENTRY,
+      kind: 'TASK' as const,
+      title: 'Wäsche',
+      steps,
+      stepsInOrder: true,
+      stepWaits: [90, 120, 0],
+    }
+    const said: DictationSampleDraft = {
+      ...task,
+      title: 'Wäsche',
+      dueDate: null,
+      steps,
+      stepAfter: [null, 90, 120],
+    }
+    const loose: DictationSampleDraft = { ...said, stepAfter: [] }
+    const adopt = (
+      proposed: DictationSampleDraft,
+      adopted: DictationSampleDraft,
+      entry = model,
+    ) => {
+      const result = build([{ model: entry, proposed, adopted }])
+      return { ...result.expected.entries[0], checkByHand: result.checkByHand }
+    }
+    it('unverändert: die Angaben der KI, soweit sie etwas sagen', () => {
+      expect(adopt(said, said)).toMatchObject({
+        fields: { steps, stepsInOrder: true, stepWaits: [90, 120, 0] },
+        checkByHand: undefined,
+      })
+      const plain = { ...model, stepsInOrder: false, stepWaits: [] }
+      expect(adopt(loose, loose, plain).fields).toEqual({ steps })
+    })
+    it('korrigiert: eine Kette, lauter lose, Wartezeiten ohne Reihenfolge', () => {
+      expect(adopt(said, { ...said, stepAfter: [null, 60, 0] })).toMatchObject({
+        fields: { stepsInOrder: true, stepWaits: [60, 0, 0] },
+      })
+      expect(adopt(said, loose)).toMatchObject({
+        fields: { steps },
+        mustNotHave: ['stepsInOrder', 'stepWaits'],
+      })
+      expect(adopt(said, { ...said, stepAfter: [null, null, 45] })).toMatchObject({
+        fields: { stepsInOrder: false, stepWaits: [0, 45, 0] },
+        checkByHand: undefined,
+      })
+    })
+    it('eine andere Mischung und ganz Ergänztes prüft man von Hand', () => {
+      const mixed = adopt(said, { ...said, stepAfter: [null, null, 0] })
+      expect(mixed).toMatchObject({ fields: { steps }, checkByHand: ['Wäsche: stepsInOrder'] })
+      expect(mixed.fields).not.toHaveProperty('stepsInOrder')
+      const plain = { ...model, stepsInOrder: false, stepWaits: [] }
+      expect(adopt(loose, said, plain)).toMatchObject({
+        fields: { stepsInOrder: true },
+        checkByHand: ['Wäsche: stepsInOrder'],
+      })
+    })
   })
 
   it('Von der KI neu genannt, daraus wurde eine Änderung: Erwartet wird die Änderung', () => {

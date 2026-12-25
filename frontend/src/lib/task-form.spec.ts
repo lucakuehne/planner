@@ -1,6 +1,12 @@
 import type { TaskDto } from '@planner/shared'
 import { describe, expect, it } from 'vitest'
-import { followServer, sameValue, taskFormState, unchangedBodyKeys } from './task-form'
+import {
+  followServer,
+  hasUnsavedTemplateFields,
+  sameValue,
+  taskFormState,
+  unchangedBodyKeys,
+} from './task-form'
 
 const task = (over: Partial<TaskDto> = {}): TaskDto =>
   ({
@@ -52,6 +58,20 @@ describe('followServer', () => {
     )
     const next = followServer({ ...before, title: 'Mein Umzug' }, before, fresh)
     expect(next).toEqual({ ...fresh, title: 'Mein Umzug' })
+  })
+})
+
+describe('hasUnsavedTemplateFields', () => {
+  it('zählt nur, was eine Vorlage trägt', () => {
+    const before = taskFormState(task())
+    expect(hasUnsavedTemplateFields({ ...before }, before)).toBe(false)
+    expect(hasUnsavedTemplateFields({ ...before, latestEndAt: '', statusId: 'x' }, before)).toBe(
+      false,
+    )
+    expect(hasUnsavedTemplateFields({ ...before, estimatedDurationMinutes: '90' }, before)).toBe(
+      true,
+    )
+    expect(hasUnsavedTemplateFields({ ...before, placeIds: ['a'] }, before)).toBe(true)
   })
 })
 

@@ -24,6 +24,7 @@ import { ApiError } from '@/api/client'
 import ChainingPanel from '@/components/automation/ChainingPanel.vue'
 import CommentsPanel from '@/components/CommentsPanel.vue'
 import CompletenessLine from '@/components/completeness/CompletenessLine.vue'
+import DictationStepLines from '@/components/dictation/DictationStepLines.vue'
 import FormField from '@/components/FormField.vue'
 import PlacePicker from '@/components/place/PlacePicker.vue'
 import TagPicker from '@/components/TagPicker.vue'
@@ -34,6 +35,7 @@ import DependencyPanel from '@/components/task/DependencyPanel.vue'
 import SubtaskPanel from '@/components/task/SubtaskPanel.vue'
 import SaveAsTemplate from '@/components/template/SaveAsTemplate.vue'
 import TemplatePicker from '@/components/template/TemplatePicker.vue'
+import TemplateStepList from '@/components/template/TemplateStepList.vue'
 import Alert from '@/components/ui/Alert.vue'
 import Button from '@/components/ui/Button.vue'
 import Input from '@/components/ui/Input.vue'
@@ -49,8 +51,10 @@ import { openShipment } from '@/composables/useProcurementDialogs'
 import { draftOtherPlaces, taskDraftToForm, taskFormToDraft } from '@/lib/dictation-forms'
 import { rememberPlaces } from '@/lib/places'
 import { overrideQuestion, startedEarlyText, type OverrideQuestion } from '@/lib/steps'
+import { repeatNote, templateStepCount } from '@/lib/template-steps'
 import {
   followServer,
+  hasUnsavedTemplateFields,
   sameValue,
   taskFormState,
   unchangedBodyKeys,
@@ -274,6 +278,24 @@ function showShipment(id: string): void {
  * Sie gehen beim Anlegen mit — was die Vorlage sagt, soll das Objekt tragen.
  */
 const templateExtras = ref<Record<string, unknown>>({})
+/** Die gewählte Vorlage. Ihre Schritte legt der Server beim Anlegen mit an. */
+const chosenTemplate = ref<TemplateDto | null>(null)
+
+/** Hebt die Wahl auf. Was schon im Formular steht, bleibt: Es sind jetzt Eingaben. */
+function clearTemplate(): void {
+  chosenTemplate.value = null
+  templateExtras.value = {}
+}
+
+/** «Vorlage entfernen»: Der Knopf verschwindet mit der Liste, der Fokus geht zur Auswahl. */
+async function removeTemplate(): Promise<void> {
+  clearTemplate()
+  await nextTick()
+  if (document.activeElement === document.body) {
+    templatePicker.value?.focus()
+  }
+}
+const templatePicker = ref<InstanceType<typeof TemplatePicker> | null>(null)
 
 const shops = useShops()
 
@@ -293,6 +315,15 @@ function applyTemplate(template: TemplateDto): void {
     )
   }
 }
+
+/** Woher die Schritte bei der Wiederholung kommen, oder dass sie fehlen werden. */
+const repeatHint = computed(() =>
+  repeatNote(
+    live.value,
+    props.task?.planSlot ? !rhythmEnded.value : afterCompletion.value !== null,
+  ),
+)
+const saveAsTemplate = ref<InstanceType<typeof SaveAsTemplate> | null>(null)
 
 const statusSet = useStatusSet()
 /** Entwurfsmodus: nie zugleich mit einer bestehenden Aufgabe. */
@@ -349,7 +380,7 @@ watch(
     formError.value = ''
     fieldErrors.value = {}
     confirmDelete.value = false
-    templateExtras.value = {}
+    clearTemplate()
     const draft = props.dictationDraft
     if (draftMode.value && draft) {
       // Nur die Felder, die der Entwurf trägt; der Rest bleibt leer und
@@ -393,6 +424,11 @@ function fillForm(state: TaskFormState): void {
 function currentState(): TaskFormState {
   return { ...form.value, notNeeded: notNeeded.value, afterCompletion: afterCompletion.value }
 }
+
+/** Für «Als Vorlage speichern»: Der Server nimmt den gespeicherten Stand. */
+const unsavedForTemplate = computed(
+  () => base.value !== null && hasUnsavedTemplateFields(currentState(), base.value.state),
+)
 
 /*
  * Der frische Stand ist da: Unberührte Felder ziehen nach, Getipptes bleibt.
@@ -471,6 +507,11 @@ async function submit(override = false): Promise<void> {
   const duration = form.value.estimatedDurationMinutes.trim()
   const body: Record<string, unknown> = {
     ...(props.task ? {} : templateExtras.value),
+    // Nur mit Schritten: Alles andere steht schon im Formular, und das Anlegen
+    // soll nicht an einer inzwischen gelöschten Vorlage scheitern.
+    ...(!props.task && chosenTemplate.value && templateStepCount(chosenTemplate.value) > 0
+      ? { templateId: chosenTemplate.value.id }
+      : {}),
     title: form.value.title.trim(),
     descriptionMd: form.value.descriptionMd.trim() || null,
     earliestStartAt: deadlineToIso(form.value.earliestStartAt),
@@ -623,19 +664,30 @@ async function submit(override = false): Promise<void> {
         >
           ‹{{ dictationDraft.fragment }}›
         </p>
-        <p
+        <div
           v-if="draftMode && dictationDraft && dictationDraft.steps.length > 0"
-          class="w-full text-sm text-muted-foreground"
+          class="w-full space-y-1 text-sm text-muted-foreground"
         >
-          Schritte (in der Karte bearbeiten): {{ dictationDraft.steps.join(', ') }}
-        </p>
+          <p>Schritte (in der Karte bearbeiten):</p>
+          <DictationStepLines :draft="dictationDraft" />
+        </div>
         <SaveAsTemplate
           v-if="task"
+          ref="saveAsTemplate"
           entity-type="TASK"
           :entity-id="task.id"
-          :suggested-name="task.title"
+          :suggested-name="live?.template?.name ?? task.title"
+          :task="live"
+          :unsaved="unsavedForTemplate"
         />
-        <TemplatePicker v-else-if="!draftMode" entity-type="TASK" @apply="applyTemplate" />
+        <TemplatePicker
+          v-else-if="!draftMode"
+          ref="templatePicker"
+          v-model:template="chosenTemplate"
+          entity-type="TASK"
+          @apply="applyTemplate"
+          @clear="clearTemplate"
+        />
       </div>
 
       <form class="space-y-5" novalidate @submit.prevent="submit()">
@@ -756,6 +808,25 @@ async function submit(override = false): Promise<void> {
             }}
           </p>
         </FormField>
+
+        <TemplateStepList
+          v-if="!task && chosenTemplate && templateStepCount(chosenTemplate) > 0"
+          :template="chosenTemplate"
+          :heading="`Schritte aus «${chosenTemplate.name}»`"
+        >
+          <p class="text-xs text-muted-foreground">
+            Ändern kannst du sie nach dem Speichern an der Aufgabe.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            class="pointer-coarse:h-11"
+            @click="removeTemplate"
+          >
+            Vorlage entfernen
+          </Button>
+        </TemplateStepList>
 
         <!--
           Die vier Datumsfelder. ClickUp kennt nur zwei davon — hier steht die
@@ -886,6 +957,21 @@ async function submit(override = false): Promise<void> {
             </template>
           </div>
           <AfterCompletionEditor v-else-if="!draftMode" v-model="afterCompletion" />
+          <p
+            v-if="repeatHint"
+            class="flex flex-wrap items-center gap-x-1 break-words text-xs text-muted-foreground"
+            data-testid="repeat-steps"
+          >
+            {{ repeatHint.text }}
+            <button
+              v-if="repeatHint.save"
+              type="button"
+              class="text-foreground underline underline-offset-2 max-md:min-h-11 pointer-coarse:min-h-11"
+              @click="saveAsTemplate?.openForm()"
+            >
+              Als Vorlage speichern?
+            </button>
+          </p>
         </fieldset>
 
         <!-- Pakete, die mit diesem Gang abgeholt oder abgegeben werden. -->

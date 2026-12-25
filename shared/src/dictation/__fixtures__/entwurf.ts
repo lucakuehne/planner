@@ -53,6 +53,8 @@ export function modelEntry(partial: Partial<DictationModelEntry>): DictationMode
     targetPlace: '',
     removePlaces: [],
     steps: [],
+    stepsInOrder: false,
+    stepWaits: [],
     shiftMinutes: 0,
     targetDate: NO_DATE,
     targetTime: NO_TIME,

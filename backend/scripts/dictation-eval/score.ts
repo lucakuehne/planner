@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
-import { resolveShopQuery } from '@planner/shared'
+import { errandSteps, placeRefs, resolveShopQuery, shopRefKey } from '@planner/shared'
 import {
   average,
   type CaseResult,
@@ -75,11 +75,12 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** Platzhalter laut Modellschema: "", 0, NONE, false, [], Datum/Uhrzeit mit basis NONE. */
+/** Platzhalter laut Modellschema: "", 0, NONE, false, [], [0, 0], Datum/Uhrzeit mit basis NONE. */
 function isPlaceholder(value: unknown): boolean {
   if (value === undefined || value === null) return true
   if (value === '' || value === 0 || value === 'NONE' || value === false) return true
-  if (Array.isArray(value)) return value.length === 0
+  // Auch `stepWaits` aus lauter Nullen sagt nichts.
+  if (Array.isArray(value)) return value.every((part) => part === 0)
   if (isObject(value) && 'basis' in value) {
     return value.basis === 'NONE' && (value.value === '' || value.value === undefined)
   }
@@ -168,6 +169,8 @@ const SHOP_FIELDS = new Set(['shop', 'merchant', 'pickupPlace', 'targetShop', 't
 const PLACE_LIST_FIELDS = new Set(['places', 'removePlaces'])
 /** Unteraufgaben: kurze Texte, deren genauen Wortlaut die KI wählen darf. */
 const STEP_LIST_FIELD = 'steps'
+/** Wartezeiten, gleichlaufend zu `steps`. */
+const STEP_WAIT_FIELD = 'stepWaits'
 const ONLINE_MARK = /\s*\(\s*online\s*\)\s*$/i
 const TIME_FIELDS = new Set(['startTime', 'endTime', 'targetTime'])
 
@@ -229,6 +232,13 @@ function stepListEquals(got: unknown, expected: readonly unknown[]): boolean {
   })
 }
 
+/** Stelle für Stelle gleich, nie als Menge; fehlende am Schluss sind 0. */
+function stepWaitsEqual(got: unknown, expected: readonly unknown[]): boolean {
+  if (!Array.isArray(got)) return false
+  const length = Math.max(got.length, expected.length)
+  return Array.from({ length }, (_, i) => (got[i] ?? 0) === (expected[i] ?? 0)).every(Boolean)
+}
+
 function scalarEquals(field: string, got: unknown, expected: unknown, shopEq: ShopMatcher) {
   if (SHOP_FIELDS.has(field) && typeof expected === 'string') return shopEq(got, expected)
   if (field === 'tracking' && typeof expected === 'string') {
@@ -251,6 +261,7 @@ function matchValue(field: string, got: unknown, expected: unknown, shopEq: Shop
     return one(expected)
   }
   if (field === STEP_LIST_FIELD && Array.isArray(expected)) return stepListEquals(got, expected)
+  if (field === STEP_WAIT_FIELD && Array.isArray(expected)) return stepWaitsEqual(got, expected)
   if (Array.isArray(expected)) {
     if (!Array.isArray(got)) return false
     const a = new Set(got.map((v) => norm(String(v))))
@@ -403,6 +414,7 @@ function isDateExpectation(value: unknown): value is DateExpectation {
 // ── Bewertung eines Falls ───────────────────────────────────────────────────
 
 interface ScoreEnv {
+  shops: Array<{ id: string; name: string; kind: 'STORE' | 'ONLINE' }>
   today: string
   dateFields: ReadonlySet<string>
   endFields: ReadonlySet<string>
@@ -551,6 +563,16 @@ function timeChecks(
       got: show(basis),
     },
   ]
+}
+
+/** Die Orte, für die Schritte dieser Aufgabe in der App ein Einkaufsgang würden. */
+function errandPlaces(actual: Entry[], task: Entry, env: ScoreEnv): string[] {
+  const texts = (value: unknown) => (Array.isArray(value) ? value.map(String) : [])
+  const items = actual
+    .filter((entry) => entry.kind === 'PURCHASE')
+    .map((entry) => ({ sectionId: 's', shops: placeRefs(texts(entry.places), env.shops) }))
+  const tasks = [{ entryId: 't', sectionId: 's', steps: texts(task.steps) }]
+  return (errandSteps(tasks, items, env.shops).get('t') ?? []).map(({ shop }) => shopRefKey(shop))
 }
 
 function containsEszett(value: unknown): boolean {
@@ -705,6 +727,32 @@ function scoreCase(evalCase: EvalCase, result: CaseResult | undefined, env: Scor
       })
     }
 
+    if (expEntry.stepsNone?.length) {
+      const steps = Array.isArray(entry.steps) ? entry.steps.map(String) : []
+      const bad = steps.filter((step) =>
+        expEntry.stepsNone!.some((w) => norm(step).includes(norm(w))),
+      )
+      checks.push({
+        type: 'steps',
+        label: `${name}: steps ohne ${expEntry.stepsNone.join(', ')}`,
+        ok: bad.length === 0,
+        expected: 'keines',
+        got: bad.length ? show(bad) : 'keines',
+      })
+    }
+
+    if (expEntry.errands) {
+      const got = errandPlaces(actual, entry, env)
+      const want = placeRefs(expEntry.errands, env.shops).map(shopRefKey)
+      checks.push({
+        type: 'errands',
+        label: `${name}: Einkaufsgang`,
+        ok: got.length === want.length && want.every((key) => got.includes(key)),
+        expected: expEntry.errands.join(', '),
+        got: got.length ? `${got.length} Gang` : 'kein Gang',
+      })
+    }
+
     if (expEntry.unsureAny?.length) {
       const unsure = Array.isArray(entry.unsure) ? entry.unsure.map(String) : []
       checks.push({
@@ -809,6 +857,11 @@ function main(): void {
   const envOf = (evalCase: EvalCase): ScoreEnv => {
     const context = contextOf(dataset, evalCase)
     return {
+      shops: context.shops.map((name) => ({
+        id: name,
+        name,
+        kind: context.onlineShops?.includes(name) ? 'ONLINE' : 'STORE',
+      })),
       today: context.today,
       dateFields,
       endFields,
@@ -843,6 +896,7 @@ function main(): void {
     // Änderungen an Bestehendem (d31 bis d44), zusätzlich als eigene Zeile.
     { name: 'Änderungen', pick: isChangeCase },
     { name: 'Unteraufgaben', pick: (s: CaseScore) => s.focus.includes('punkte') },
+    { name: 'Abläufe', pick: (s: CaseScore) => s.focus.includes('ablauf') },
   ].map(({ name, pick }) => {
     const group = scored.filter(pick)
     const checks = group.flatMap((s) => s.checks).filter((c) => !c.gap)

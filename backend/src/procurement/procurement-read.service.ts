@@ -89,6 +89,8 @@ interface TripRow {
   earliest_start_at: Date | null
   latest_end_at: Date | null
   first_block_starts_at: Date | null
+  /** Frist der Aufgabe darüber, wenn der Gang ein Schritt ist. */
+  parent_latest_end_at: Date | null
 }
 
 /**
@@ -184,17 +186,25 @@ export class ProcurementReadService {
     ])
 
     const hintShipments = shipments.map((s) => s.hint)
-    const datedTrips = trips.flatMap((trip) => {
-      const tripDate = tripDateOf({
+    const dayOf = (trip: TripRow, latestEndAt: Date | null) =>
+      tripDateOf({
         firstBlockStartsAt: trip.first_block_starts_at,
         earliestStartAt: trip.earliest_start_at,
-        latestEndAt: trip.latest_end_at,
+        latestEndAt,
       })
+    const datedTrips = trips.flatMap((trip) => {
+      const tripDate = dayOf(trip, trip.latest_end_at)
       return tripDate === null ? [] : [{ trip, tripDate }]
     })
-    const hintTrips: HintTrip[] = datedTrips
-      .filter(({ tripDate }) => tripDate >= today)
-      .map(({ trip, tripDate }) => ({ shopId: trip.shop_id, tripDate }))
+    /*
+     * Ein Gang als Schritt («Einkauf Baumarkt» in «Kabel verlegen bis Freitag»)
+     * hat oft kein eigenes Datum: Für den Hinweis gilt die Frist der Aufgabe
+     * darüber, sonst riete er zu einem zweiten Gang.
+     */
+    const hintTrips = trips.flatMap((trip): HintTrip[] => {
+      const tripDate = dayOf(trip, trip.latest_end_at ?? trip.parent_latest_end_at)
+      return tripDate === null || tripDate < today ? [] : [{ shopId: trip.shop_id, tripDate }]
+    })
 
     /*
      * Online gibt es keinen Einkauf zu planen: ein bald gebrauchter Artikel
@@ -369,9 +379,11 @@ export class ProcurementReadService {
     return db.query<TripRow[]>(
       `SELECT t.id, t.title, t.shop_id, t.earliest_start_at, t.latest_end_at,
               (SELECT min(tb.starts_at) FROM time_blocks tb WHERE tb.task_id = t.id)
-                AS first_block_starts_at
+                AS first_block_starts_at,
+              p.latest_end_at AS parent_latest_end_at
          FROM tasks t
          JOIN shops sh ON sh.id = t.shop_id AND sh.deleted_at IS NULL
+         LEFT JOIN tasks p ON p.id = t.parent_task_id AND p.deleted_at IS NULL
         WHERE t.workspace_id = $1 AND t.shop_id IS NOT NULL AND ${OPEN_TASK}`,
       [workspaceId],
     )

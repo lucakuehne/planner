@@ -93,6 +93,22 @@ const BODY_SOURCES: Record<string, ReadonlyArray<keyof TaskFormState>> = {
   afterCompletion: ['afterCompletion'],
 }
 
+/** Was «Als Vorlage speichern» von der Aufgabe selbst übernimmt. */
+const TEMPLATE_FIELDS: ReadonlyArray<keyof TaskFormState> = [
+  'title',
+  'descriptionMd',
+  'estimatedDurationMinutes',
+  'reminderOffsets',
+  'tagIds',
+  'placeIds',
+  'notNeeded',
+]
+
+/** Steht im Formular etwas Ungespeichertes, das der Vorlage fehlen würde? */
+export function hasUnsavedTemplateFields(current: TaskFormState, before: TaskFormState): boolean {
+  return TEMPLATE_FIELDS.some((field) => !sameValue(current[field], before[field]))
+}
+
 /** Die Felder der Anfrage, an denen im Formular nichts geändert wurde. */
 export function unchangedBodyKeys(current: TaskFormState, before: TaskFormState): string[] {
   return Object.entries(BODY_SOURCES)

@@ -323,6 +323,9 @@ const taskDraft: DictationCommittableDraft = {
   estimatedMinutes: null,
   places: [],
   steps: [],
+  stepAfter: [],
+  template: null,
+  errands: [],
   tagIds: [],
 }
 const itemDraft: DictationCommittableDraft = {

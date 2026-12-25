@@ -179,6 +179,43 @@ function expectedFields(
   }
 }
 
+/**
+ * Reihenfolge und Wartezeiten einer Aufgabe (`stepAfter`): in der Karte *vor*
+ * dem Schritt, bei der KI *nach* ihm. Unverändert zählt, was die KI sagte.
+ * Korrigiert lässt sich nur erwarten, was sich mit ihren zwei Feldern sagen
+ * lässt; eine andere Mischung prüft man von Hand.
+ */
+function addStepOrder(
+  { changes, adopted }: DictationSampleCard,
+  model: DictationModelEntry | undefined,
+  compared: boolean,
+  out: { fields: Record<string, unknown>; mustNotHave: string[]; checkByHand: string[] },
+): void {
+  const after = adopted?.values.stepAfter
+  const next = Array.isArray(after) ? after.slice(1) : []
+  const waits = [...next.map((text) => Number(text)), 0]
+  const waiting = waits.some((minutes) => minutes > 0)
+  const change = changes.find(({ field }) => field === 'stepAfter')
+  if (compared && !change) {
+    if (model?.stepsInOrder && next.some((text) => text !== '')) out.fields.stepsInOrder = true
+    if (waiting) out.fields.stepWaits = waits
+    return
+  }
+  const set = next.filter((text) => text !== '')
+  const mixed = set.length < next.length
+  if (set.length === 0) {
+    if (compared) out.mustNotHave.push('stepsInOrder', 'stepWaits')
+    return
+  }
+  if (!mixed || set.every((text) => text !== '0')) {
+    out.fields.stepsInOrder = !mixed
+    out.fields.stepWaits = waits
+  }
+  if (mixed ? !out.fields.stepWaits : isBlank(change?.before)) {
+    out.checkByHand.push(`${String(adopted!.values.title ?? '').trim()}: stepsInOrder`)
+  }
+}
+
 /** «Morgen um 9 Zahnarzt»: Das Ende ergänzt die Person, weil die App es verlangt. */
 function endOnlyFromPerson(
   field: string,
@@ -241,6 +278,10 @@ function expectedEntry(
     }
   }
 
+  if (adopted.kind === 'TASK') {
+    addStepOrder(card, model, sameKind, { fields, mustNotHave, checkByHand })
+  }
+
   for (const { field, before, after } of card.changes) {
     const target = sameKind ? FIELDS[adopted.kind]![field] : undefined
     if (target && isBlank(before) && !isBlank(after) && !endOnlyFromPerson(field, card, model)) {
@@ -288,7 +329,7 @@ function withKnownPlaces(side: DictationSampleSide, shops: readonly string[]): D
   }
   const values = Object.fromEntries(
     Object.entries(side.values).map(([field, value]): [string, DictationSampleValue] => {
-      if (field === 'steps') return [field, value]
+      if (field === 'steps' || field === 'stepAfter') return [field, value]
       if (Array.isArray(value)) return [field, value.map(plain)]
       const isPlace = field === 'merchant' || field === 'pickupPlace'
       return [field, isPlace && typeof value === 'string' ? plain(value) : value]

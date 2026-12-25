@@ -129,6 +129,8 @@ export function systemWriteContext(parent: WriteContext): WriteContext {
     outboxIds: parent.outboxIds,
     realtime: parent.realtime,
     readyJobs: parent.readyJobs,
+    // Auch die Folgen eines stillen Vorgangs bleiben still.
+    ...(parent.quiet ? { quiet: true } : {}),
   }
 }
 

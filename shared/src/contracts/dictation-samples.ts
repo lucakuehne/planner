@@ -53,7 +53,8 @@ export type DictationSampleResult = (typeof DICTATION_SAMPLE_RESULTS)[number]
 const derived = { fragment: true, flags: true, hints: true, duplicate: true } as const
 
 export const dictationSampleDraftSchema = z.discriminatedUnion('kind', [
-  dictationTaskDraftSchema.omit({ ...derived, tagIds: true }),
+  // Vorlage und Gang rechnet die App; über die Erkennung sagen sie nichts.
+  dictationTaskDraftSchema.omit({ ...derived, tagIds: true, template: true, errands: true }),
   dictationEventDraftSchema.omit({ ...derived, tagIds: true, placeId: true }),
   dictationItemDraftSchema.omit({ ...derived, relist: true }),
   dictationShipmentDraftSchema.omit(derived),

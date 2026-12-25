@@ -1,6 +1,8 @@
 import { COMPLETENESS_FIELDS, type CompletenessField, type TemplateDto } from '@planner/shared'
 import { formatDuration } from '@/composables/useFormat'
 import { TAGS_ENABLED } from '@/lib/features'
+import { stepCount } from '@/lib/steps'
+import { templateStepCount } from '@/lib/template-steps'
 
 /**
  * Vorlagen im Frontend: reine Umrechnungen, ohne Vue.
@@ -211,6 +213,8 @@ export function describeTemplate(template: Pick<TemplateDto, 'entityType' | 'ite
     if (typeof payload.estimatedDurationMinutes === 'number') {
       parts.push(formatDuration(payload.estimatedDurationMinutes))
     }
+    const steps = templateStepCount(template)
+    if (steps > 0) parts.push(stepCount(steps))
   } else {
     if (payload.isAllDay === true) parts.push('ganztägig')
     if (typeof payload.durationMinutes === 'number')

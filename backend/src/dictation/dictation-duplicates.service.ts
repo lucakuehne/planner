@@ -8,6 +8,7 @@ import {
   findDuplicate,
   isRelist,
   localDateOf,
+  matchTemplate,
   startOfLocalDay,
   trackingKey,
   wallClockOf,
@@ -25,6 +26,7 @@ import { type AuthContext } from '../auth/auth-context'
 import { CalendarService } from '../calendar/calendar.service'
 import { AccessScopeService, type Scope } from '../common/access-scope.service'
 import { DICTATION_CLOCK, type DictationClock } from './dictation-clock'
+import { DictationTemplatesService } from './dictation-templates.service'
 
 /**
  * Duplikat-Kandidaten und `POST /capture/dictation/duplicates`
@@ -88,6 +90,7 @@ export class DictationDuplicatesService {
     private readonly dataSource: DataSource,
     private readonly scopes: AccessScopeService,
     private readonly calendar: CalendarService,
+    private readonly templates: DictationTemplatesService,
   ) {}
 
   /**
@@ -135,6 +138,9 @@ export class DictationDuplicatesService {
       days: entry.kind === 'EVENT' ? (entry.days ?? []) : [],
     }))
     const { candidates, acquiredItemNames } = await this.candidates(scope, probes, today)
+    const templates = request.entries.some((entry) => entry.kind === 'TASK')
+      ? await this.templates.candidates(scope)
+      : []
 
     return {
       results: request.entries.map((entry, index) => {
@@ -144,7 +150,12 @@ export class DictationDuplicatesService {
           : null
         const relist =
           entry.kind === 'ITEM' && duplicate === null && isRelist(entry.title, acquiredItemNames)
-        return { entryId: entry.entryId, duplicate, relist }
+        const template = entry.kind === 'TASK' ? matchTemplate(entry.title, templates) : null
+        const result = { entryId: entry.entryId, duplicate, relist, template }
+        if (entry.kind !== 'TASK' || entry.templateId === undefined) return result
+        const kept = templates.find(({ id }) => id === entry.templateId)
+        const chosen = kept ? { id: kept.id, name: kept.name, stepCount: kept.stepCount } : null
+        return { ...result, chosen }
       }),
     }
   }

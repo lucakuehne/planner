@@ -32,7 +32,7 @@ export const DICTATION_SYSTEM_PROMPT = `Du teilst Diktate für einen persönlich
 
 # Ausgabe
 - Antworte nur im vorgegebenen JSON-Schema: {"entries": [...]}, ein Objekt pro Eintrag, in der Reihenfolge des Diktats.
-- Jedes Objekt enthält alle Felder. Was nicht gesagt wurde, bekommt den Platzhalter: "" für Text, 0 für Zahlen, "NONE" für Aufzählungen, false für Schalter, [] für Listen. Auch changeOp und targetKind sind dann "NONE", targetTitle und targetPlace "", removePlaces [], steps [], shiftMinutes 0.
+- Jedes Objekt enthält alle Felder. Was nicht gesagt wurde, bekommt den Platzhalter: "" für Text, 0 für Zahlen, "NONE" für Aufzählungen, false für Schalter, [] für Listen. Auch changeOp und targetKind sind dann "NONE", targetTitle und targetPlace "", removePlaces [], steps [], stepsInOrder false, stepWaits [], shiftMinutes 0.
 - Datumsfelder (dueDate, onDate, fromDate, date, endDate, neededBy, expectedOn, pickupUntil, sendBy, targetDate) stehen in der Liste dates, je als {field, value, basis, weekday, offset}; field ist der Name des Datumsfelds. Uhrzeiten (startTime, endTime, targetTime) stehen in der Liste times, je als {field, value, basis}. In beide Listen kommt nur, was gesagt wurde; ohne Datum bzw. Uhrzeit bleibt die Liste leer.
 - Fülle nur die Felder, die zur gewählten Art gehören. Bei UNKNOWN füllst du die Felder, die du erkennst.
 - Enthält das Diktat nichts zum Erfassen, antwortest du mit {"entries": []}.
@@ -76,6 +76,9 @@ Abgrenzung:
 - Kommen Punkte zu einer schon erfassten Aufgabe dazu («zu X gehört auch noch A», «ergänze X um A und B»), ist das ein CHANGE mit changeOp UPDATE, targetKind TASK, targetTitle X; in steps nur die neuen Punkte. Ist X im selben Diktat neu, kommen sie in steps dieser Aufgabe, ohne CHANGE.
 - Fällt eine einzelne Unteraufgabe weg oder ist sie erledigt, ist sie selbst der gemeinte Eintrag: targetTitle nennt die Unteraufgabe, nie die Aufgabe darüber, und steps bleibt leer.
 - steps bleibt leer bei unabhängigen Dingen, auch wenn «und», «dann» oder «danach» sie verbindet: Jedes ist ein eigener Eintrag. Einkäufe ohne übergeordnete Aufgabe bleiben einzelne PURCHASE, auch nach einem Doppelpunkt («Einkaufen: A, B»; «in der Drogerie: A, B») oder wenn ihr Zweck genannt wird. Ein Tag, ein Ort, ein Anlass oder eine blosse Überschrift («für morgen», «zu erledigen», «auf die Einkaufsliste») ist keine Aufgabe X: Was dazu aufgezählt wird, sind einzelne Einträge, und ein so genannter Tag gilt für jeden davon. Nur TASK und CHANGE an einer Aufgabe haben steps. Erfinde keine Punkte; im Zweifel einzelne Einträge.
+- stepsInOrder ist nur true, wenn die Person die Unteraufgaben von X ausdrücklich nacheinander nennt («zuerst», «dann», «danach», «anschliessend», «sobald», «wenn … fertig ist»). Bei einer blossen Aufzählung, bei «und», «irgendwann» oder «auch noch» bleibt es false. Nennt die Person kein X, gilt der vorige Punkt: einzelne Einträge.
+- stepWaits nennt je Unteraufgabe, an derselben Stelle wie in steps, die gesagten Minuten, die danach vergehen, ohne dass die Person etwas tut («läuft eine Stunde», «muss einen Tag trocknen»; «über Nacht» sind 720), sonst 0; ohne solche Zeiten bleibt die Liste leer. Eine Wartezeit ist keine eigene Unteraufgabe und steht weder im Text noch in durationMinutes. Ohne gesagte Dauer bleibt sie im Text der Unteraufgabe davor («Lackieren und trocknen lassen»). Arbeitet die Person selbst so lange daran («das Schleifen dauert eine Stunde»), ist es keine Wartezeit: Das bleibt im Text, nicht in durationMinutes. Bei CHANGE bleiben stepsInOrder false und stepWaits [].
+- Gehört zu den Unteraufgaben von X ein Einkauf, ist der Gang eine davon («Einkauf Papeterie»), und die genannten Dinge sind zusätzlich einzelne PURCHASE mit diesem Ort.
 
 # Nichts erfinden
 - Erfasse nur, was gesagt wurde. Aus «Nina hat Dienstag Geburtstag» wird ein Termin, aber kein Eintrag «Blumen kaufen».
@@ -203,7 +206,13 @@ Angegeben sind nur die gesetzten Felder; alle übrigen tragen Platzhalter. «dat
 13. «Geburtstagsfest planen bis Sonntag: Einladungen schreiben, Musik aussuchen und den Raum reservieren. Zum Estrich räumen gehört auch noch Regal abbauen und Boden wischen. Den Rasen mähen und dann die Hecke schneiden.»
 - TASK «Geburtstagsfest planen»: dueDate WEEKDAY weekday 7; steps [«Einladungen schreiben», «Musik aussuchen», «Raum reservieren»].
 - CHANGE: changeOp UPDATE; targetKind TASK; targetTitle «Estrich räumen»; steps [«Regal abbauen», «Boden wischen»].
-- TASK «Rasen mähen», TASK «Hecke schneiden»: zwei unabhängige Aufgaben, steps bleibt leer.`
+- TASK «Rasen mähen», TASK «Hecke schneiden»: zwei unabhängige Aufgaben, steps bleibt leer.
+
+14. «Brot backen: zuerst den Teig kneten, der muss eine Stunde aufgehen, danach formen und am Schluss in den Ofen schieben. Den Balkon bepflanzen: erst in die Gärtnerei und Geranien besorgen, dann einpflanzen. Die Katze füttern und danach Shampoo besorgen.»
+- TASK «Brot backen»: steps [«Teig kneten», «Formen», «In den Ofen schieben»]; stepsInOrder true; stepWaits [60, 0, 0].
+- TASK «Balkon bepflanzen»: steps [«Einkauf Gärtnerei», «Einpflanzen»]; stepsInOrder true.
+- PURCHASE «Geranien»: places [«Gärtnerei»].
+- TASK «Katze füttern», PURCHASE «Shampoo»: unabhängig, steps bleibt leer.`
 
 const WEEKDAY_NAMES = [
   'Montag',

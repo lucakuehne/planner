@@ -23,6 +23,8 @@ import { addableTarget } from '@/lib/dictation-steps'
 import { TAGS_ENABLED } from '@/lib/features'
 import DictationCardEditor from './DictationCardEditor.vue'
 import DictationChangeCard from './DictationChangeCard.vue'
+import DictationStepLines from './DictationStepLines.vue'
+import DictationTemplateChoice from './DictationTemplateChoice.vue'
 import DictationKindPicker, { KIND_ICONS } from './DictationKindPicker.vue'
 
 /**
@@ -32,6 +34,7 @@ import DictationKindPicker, { KIND_ICONS } from './DictationKindPicker.vue'
  * der Titel, rechts der Haken mit grosser Trefferfläche. Zeile 2: die
  * erkannten Felder als Marken; unsichere gelb mit
  * «?», ungültige rot mit «!» (nie nur Farbe), ein Tipp zeigt den Grund.
+ * Dann die Schritte, oder bei einer Aufgabe ohne Schritte die passende Vorlage.
  * Darunter grau: mögliches Duplikat, Hinweise, «kommt wieder auf die Liste»,
  * die geplante Abhol- bzw. Abgabe-Aufgabe; eingeklappt Satzteil und Gründe.
  *
@@ -66,8 +69,18 @@ const rejoinTitle = computed(() =>
   props.card.splitFrom ? dictation.rejoinOffer(props.card.entryId) : null,
 )
 
+/**
+ * Die vorgeschlagene Vorlage. Hat die Karte ein Duplikat und keinen Haken, geht
+ * es zuerst um dieses; mit Haken ist entschieden, dass eine neue Aufgabe entsteht.
+ */
+const template = computed(() => {
+  const { draft, checked } = props.card
+  if (draft.kind !== 'TASK' || !draft.template || draft.steps.length > 0) return null
+  if (draft.duplicate !== null && !checked) return null
+  return { draft, choice: draft.template }
+})
 /** Die Aufgabe gibt es schon: Punkte und Orte lassen sich dort anhängen. */
-const addable = computed(() => addableTarget(props.card) !== null)
+const addable = computed(() => addableTarget(props.card) !== null && template.value === null)
 const adding = computed(() => dictation.adding.value.has(props.card.entryId))
 /** «Zurück zur Änderung» nur, solange dort noch etwas zu ändern bliebe. */
 const restorable = computed(() =>
@@ -371,6 +384,14 @@ const hints = computed(() => {
   return lines
 })
 
+const templateGone = computed(
+  () =>
+    draft.value.kind === 'TASK' && draft.value.hints.some((hint) => hint.code === 'TEMPLATE_GONE'),
+)
+const errands = computed(() =>
+  dictation.errands.value.get(props.card.entryId)?.map((errand) => errand.title),
+)
+
 const duplicate = computed(() =>
   draft.value.kind === 'CHANGE_NOTICE' ? null : draft.value.duplicate,
 )
@@ -539,15 +560,22 @@ function chipClass(chip: Chip): string {
       Schritte; aufgeklappt zeigt sie der Editor. Ein Tipp öffnet die Karte wie
       der Titel; für Tastatur und Vorlesen bleibt der Titel der Knopf dazu.
     -->
-    <ul
+    <DictationStepLines
       v-if="draft.kind === 'TASK' && draft.steps.length > 0 && !open"
-      class="cursor-pointer space-y-0.5 border-l-2 pl-3 text-sm"
-      aria-label="Schritte"
+      class="cursor-pointer"
+      :draft="draft"
+      :errands="errands"
       data-testid="dictation-card-steps"
       @click="emit('toggleOpen')"
-    >
-      <li v-for="(step, index) in draft.steps" :key="index" class="break-words">{{ step }}</li>
-    </ul>
+    />
+
+    <DictationTemplateChoice
+      v-if="template"
+      :choice="template.choice"
+      :draft="template.draft"
+      :shops="shops"
+      @use="dictation.useTemplate(card.entryId, $event)"
+    />
 
     <Button
       v-if="addable"
@@ -583,7 +611,8 @@ function chipClass(chip: Chip): string {
         <span>zweimal genannt</span>
       </button>
       <p v-for="line in hints" :key="line">{{ line }}</p>
-      <p v-if="card.lostCheck" class="text-foreground">
+      <!-- Fiel die Vorlage weg, steht der Grund schon bei den Hinweisen. -->
+      <p v-if="card.lostCheck && !templateGone" class="text-foreground">
         Haken entfernt: inzwischen gibt es einen gleichen Eintrag.
       </p>
       <button
