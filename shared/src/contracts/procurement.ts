@@ -153,6 +153,11 @@ export const planShopTripSchema = z.object({
   durationMinutes: minutesSchema.optional(),
   /** Vorgabe: `shopTripTitle` («Einkauf Coop»). */
   title: titleSchema(500).optional(),
+  /**
+   * Diesen Einkaufsschritt ohne Datum datieren, statt einen eigenen Gang
+   * anzulegen. Nicht zusammen mit `repeat`.
+   */
+  stepId: z.uuid().optional(),
   /** Wiederholen; `date` muss auf einem der Wochentage liegen. */
   repeat: z
     .object({

@@ -1386,7 +1386,9 @@ websearch_to_tsquery('german_unaccent', q) OR lower(name) LIKE lower(q) || '%'`.
 - **suggest:** Präfix- und Enthält-Treffer auf `lower(name)`, besorgte zuerst nach jüngstem
   `acquired_at` (für «Grundbedarf»), max. 10.
 - **Ladenmodus** (`/shops/:id/mode`): siehe `shopModeSchema`; Sendungen über `loadShipmentDtos`.
-- **Einkauf einplanen** (`ShopPlanService.plan`), eine Transaktion:
+- **Einkauf einplanen** (`ShopPlanService.plan`), eine Transaktion. Seit 25.12.2026 datiert `stepId`
+  stattdessen einen bestehenden Einkaufsschritt ohne Datum
+  (`docs/entwurf-mehrteilige-aufgaben.md`, Abschnitt 20, «Einkauf als Schritt»):
   1. Laden laden (schreibbar). `repeat` gesetzt und ISO-Wochentag von `date` nicht in
      `repeat.weekdays` → 400 `WEEKDAY_MISMATCH` («Das Datum liegt nicht auf einem der Wochentage.»).
   2. `tasksService.createWithin(ctx, wc, { title, shopId, earliestStartAt: tag, latestEndAt: tag,

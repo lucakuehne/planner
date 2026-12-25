@@ -91,7 +91,8 @@ export class ShopsController {
    * Einkauf einplanen — einmalig oder wiederkehrend.
    *
    * 400 `WEEKDAY_MISMATCH`, wenn das Datum auf keinem der gewählten Wochentage
-   * liegt.
+   * liegt; 409 `STEP_NOT_PLANNABLE`, wenn der Schritt aus `stepId` nicht mehr
+   * offen und undatiert ist.
    */
   @Post(':id/plan')
   @HttpCode(201)

@@ -982,8 +982,12 @@ Ohne Migration. Reine Logik in `shared/src/dictation/` (`steps.ts`, neu `templat
 - Ein Zusatz nach dem Ort stört nicht («Einkauf Baumarkt: Kabelkanäle», «… (Kabelkanäle)»).
 - **«Kein Einkauf geplant»:** Der Gang hat kein eigenes Datum. Für diesen Hinweis gilt deshalb die Frist
   der Aufgabe darüber; reicht sie für den Tag, an dem man die Besorgung braucht, fällt er weg.
-  **Grenze:** Ohne Frist oder mit späterer bleibt er stehen, und «Einkauf einplanen» legt wie bisher einen
-  eigenen Gang an, ohne den undatierten Schritt zu suchen.
+  Ohne Frist oder mit späterer bleibt er stehen.
+- **«Einkauf einplanen» datiert den Schritt** (Entscheid 25.12.2026): Gibt es für den Ort offene Schritte
+  ohne jedes Datum, steht im Dialog «Wofür», vorgewählt der Schritt der dringendsten Aufgabe, dazu
+  «Eigener Einkauf». Der Schritt bekommt Tag, Uhrzeit und Dauer (`stepId`), behält aber Titel und Platz.
+  Ist er inzwischen anderswo geplant oder erledigt, kommt 409 `STEP_NOT_PLANNABLE`. Ein wiederholter
+  Einkauf ist immer ein eigener Gang.
 
 **Prüfliste**
 

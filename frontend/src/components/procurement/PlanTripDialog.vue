@@ -8,13 +8,16 @@ import {
   type IsoWeekday,
   type PlanShopTripRequest,
   type ShopDto,
+  type TaskDto,
 } from '@planner/shared'
 import { computed, ref, watch } from 'vue'
-import { usePlanShopTrip } from '@/api/queries'
+import { ApiError } from '@/api/client'
+import { usePlanShopTrip, useTasks } from '@/api/queries'
 import FormField from '@/components/FormField.vue'
 import Button from '@/components/ui/Button.vue'
 import Input from '@/components/ui/Input.vue'
 import { showNotice } from '@/composables/useNotices'
+import { undatedErrandSteps } from '@/lib/errand-step'
 import ProcurementDialogFrame from './ProcurementDialogFrame.vue'
 import {
   formatPlainDate,
@@ -30,6 +33,10 @@ import {
  * Der Tag von «Wann» ist bei «Wiederholen» immer angewählt; der Server
  * verlangt, dass das Datum auf einem der Wochentage liegt. Wählt man die
  * Tage zuerst, rückt «Wann» auf den nächsten gewählten Tag ab heute.
+ *
+ * Steht der Gang schon als Schritt ohne Datum in einer Aufgabe, ist unter
+ * «Wofür» dieser Schritt vorgewählt: Er bekommt den Tag, statt dass ein zweiter
+ * Gang entsteht. Ein wiederholter Einkauf ist immer ein eigener.
  */
 const props = defineProps<{ shop: ShopDto }>()
 const emit = defineEmits<{ close: [] }>()
@@ -39,11 +46,38 @@ const plan = usePlanShopTrip()
 const today = todayPlain()
 const date = ref(today)
 const time = ref('')
-const minutes = ref(String(props.shop.defaultMinutes ?? DEFAULT_SHOP_TRIP_MINUTES))
 type RepeatMode = 'off' | 'weekly' | 'every'
 const repeat = ref<RepeatMode>('off')
 const intervalWeeks = ref('2')
 const weekdays = ref<IsoWeekday[]>([weekdayOfPlain(today)])
+
+const atPlace = useTasks(() => ({
+  placeId: props.shop.id,
+  includeCompleted: false,
+  limit: 200,
+}))
+const steps = computed(() => undatedErrandSteps(atPlace.data.value?.items ?? [], props.shop.id))
+const OWN_TRIP = 'eigener'
+/** `null` = noch nichts gewählt: Dann gilt der erste Schritt. */
+const purpose = ref<string | null>(null)
+const step = computed<TaskDto | null>(() => {
+  if (repeat.value !== 'off' || purpose.value === OWN_TRIP) return null
+  return steps.value.find((entry) => entry.id === purpose.value) ?? steps.value[0] ?? null
+})
+
+/** Die Dauer folgt dem Schritt, bis man sie selbst setzt. */
+const ownMinutes = ref<string | null>(null)
+const minutes = computed({
+  get: () =>
+    ownMinutes.value ??
+    String(
+      step.value?.estimatedDurationMinutes ??
+        props.shop.defaultMinutes ??
+        DEFAULT_SHOP_TRIP_MINUTES,
+    ),
+  set: (value: string) => (ownMinutes.value = value),
+})
+
 const error = ref('')
 const fieldErrors = ref<Record<string, string>>({})
 
@@ -130,15 +164,20 @@ async function submit(): Promise<void> {
       repeat.value === 'off'
         ? null
         : { weekdays: [...weekdays.value], intervalWeeks: interval.value },
+    ...(step.value ? { stepId: step.value.id } : {}),
   }
+  // Vor dem Senden: Danach hat der Schritt ein Datum und fällt aus der Auswahl.
+  const title = step.value?.title ?? shopTripTitle(props.shop.name)
+  const text = `${title} · ${summary.value}`
   try {
     await plan.mutateAsync({ shopId: props.shop.id, body })
-    showNotice('Einkauf eingeplant', `${shopTripTitle(props.shop.name)} · ${summary.value}`)
+    showNotice('Einkauf eingeplant', text)
     emit('close')
   } catch (cause) {
     const apiError = cause as { message?: string; fieldErrors?: Record<string, string> }
     fieldErrors.value = apiError.fieldErrors ?? {}
     error.value = apiError.message ?? 'Das Einplanen hat nicht geklappt.'
+    if (cause instanceof ApiError && cause.code === 'STEP_NOT_PLANNABLE') void atPlace.refetch()
   }
 }
 
@@ -155,6 +194,19 @@ const SELECT =
     @close="emit('close')"
   >
     <form id="plan-trip-form" class="space-y-4" @submit.prevent="submit">
+      <FormField v-if="steps.length > 0 && repeat === 'off'" id="trip-purpose" label="Wofür">
+        <select
+          id="trip-purpose"
+          :value="step?.id ?? OWN_TRIP"
+          :class="SELECT"
+          @change="purpose = ($event.target as HTMLSelectElement).value"
+        >
+          <option v-for="entry in steps" :key="entry.id" :value="entry.id">
+            {{ entry.parent?.title }}: {{ entry.title }}
+          </option>
+          <option :value="OWN_TRIP">Eigener Einkauf</option>
+        </select>
+      </FormField>
       <div class="grid grid-cols-2 gap-3">
         <FormField id="trip-date" label="Wann" :error="fieldErrors.date">
           <Input
@@ -234,7 +286,14 @@ const SELECT =
 
     <template #footer>
       <Button variant="ghost" @click="emit('close')">Abbrechen</Button>
-      <Button type="submit" form="plan-trip-form" :loading="plan.isPending.value">Einplanen</Button>
+      <Button
+        type="submit"
+        form="plan-trip-form"
+        :loading="plan.isPending.value"
+        :disabled="atPlace.isLoading.value"
+      >
+        Einplanen
+      </Button>
     </template>
   </ProcurementDialogFrame>
 </template>

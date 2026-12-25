@@ -466,6 +466,98 @@ describe('Einkauf einplanen', () => {
     expect(mode.body.task).toMatchObject({ id: response.body.id, statusCategory: 'OPEN' })
   })
 
+  describe('ein Einkaufsschritt ohne Datum', () => {
+    async function flow(shopId: string): Promise<{ parent: string; step: string }> {
+      const parent = await luca.client.post('/tasks', { title: 'Kabel verlegen' })
+      const step = await luca.client.post('/tasks', {
+        title: 'Einkauf Baumarkt',
+        parentTaskId: parent.body.id,
+        shopId,
+      })
+      expect(step.status, JSON.stringify(step.body)).toBe(201)
+      return { parent: parent.body.id, step: step.body.id }
+    }
+    const openTrips = (shopId: string) =>
+      harness.dataSource.query<Array<{ id: string }>>(
+        `SELECT id FROM tasks WHERE shop_id = $1 AND deleted_at IS NULL AND completed_at IS NULL`,
+        [shopId],
+      )
+
+    it('bekommt mit stepId Tag, Uhrzeit und Dauer, ohne zweiten Gang', async () => {
+      const shop = await createShop(luca, 'Baumarkt')
+      const { parent, step } = await flow(shop)
+      const day = nextThursday()
+      const response = await luca.client.post(`/procurement/shops/${shop}/plan`, {
+        date: day,
+        startTime: '17:30',
+        durationMinutes: 40,
+        stepId: step,
+      })
+      expect(response.status, JSON.stringify(response.body)).toBe(201)
+      expect(response.body).toMatchObject({
+        id: step,
+        parentTaskId: parent,
+        title: 'Einkauf Baumarkt',
+        shopId: shop,
+        earliestStartAt: startOfLocalDay(day).toISOString(),
+        latestEndAt: endOfLocalDayExclusive(day).toISOString(),
+        estimatedDurationMinutes: 40,
+        plannedMinutes: 40,
+      })
+      expect(await openTrips(shop)).toEqual([{ id: step }])
+      expect(await activity(step)).toEqual(['created', 'updated'])
+    })
+
+    it('ohne stepId entsteht wie bisher ein eigener Gang', async () => {
+      const shop = await createShop(luca, 'Baumarkt')
+      const { step } = await flow(shop)
+      const response = await luca.client.post(`/procurement/shops/${shop}/plan`, {
+        date: nextThursday(),
+      })
+      expect(response.body).toMatchObject({ parentTaskId: null, title: 'Einkauf Baumarkt' })
+      expect(await openTrips(shop)).toHaveLength(2)
+      const untouched = await luca.client.get(`/tasks/${step}`)
+      expect(untouched.body).toMatchObject({ earliestStartAt: null, latestEndAt: null })
+    })
+
+    it('409, wenn er schon geplant, erledigt oder an einem anderen Ort ist', async () => {
+      const shop = await createShop(luca, 'Baumarkt')
+      const other = await createShop(luca, 'Coop')
+      const body = { date: nextThursday() }
+      const plan = (shopId: string, stepId: string) =>
+        luca.client.post(`/procurement/shops/${shopId}/plan`, { ...body, stepId })
+
+      const { parent, step } = await flow(shop)
+      const wrongShop = await plan(other, step)
+      expect(wrongShop.status).toBe(409)
+      expect(wrongShop.body.code).toBe('STEP_NOT_PLANNABLE')
+      // Die Aufgabe selbst ist kein Schritt.
+      expect((await plan(shop, parent)).status).toBe(409)
+
+      expect((await plan(shop, step)).status).toBe(201)
+      const twice = await plan(shop, step)
+      expect(twice.status).toBe(409)
+      expect(twice.body.code).toBe('STEP_NOT_PLANNABLE')
+
+      const done = await flow(shop)
+      await luca.client.post(`/tasks/${done.step}/complete`, {})
+      expect((await plan(shop, done.step)).status).toBe(409)
+      expect(await openTrips(shop)).toEqual([{ id: step }])
+    })
+
+    it('ein Schritt lässt sich nicht wiederholen: 400', async () => {
+      const shop = await createShop(luca, 'Baumarkt')
+      const { step } = await flow(shop)
+      const response = await luca.client.post(`/procurement/shops/${shop}/plan`, {
+        date: nextThursday(),
+        stepId: step,
+        repeat: { weekdays: [4], intervalWeeks: 1 },
+      })
+      expect(response.status).toBe(400)
+      expect(response.body.code).toBe('STEP_CANNOT_REPEAT')
+    })
+  })
+
   it('wiederholt: falscher Wochentag → 400', async () => {
     const coop = await createShop(luca, 'Coop')
     const response = await luca.client.post(`/procurement/shops/${coop}/plan`, {
