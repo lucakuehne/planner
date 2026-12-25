@@ -12,10 +12,20 @@ import ItemDialog from '@/components/procurement/ItemDialog.vue'
 import ShipmentDialog from '@/components/procurement/ShipmentDialog.vue'
 import TaskDialog from '@/components/task/TaskDialog.vue'
 import Button from '@/components/ui/Button.vue'
+import { OPEN_ASK_SELECTOR } from '@/composables/useCardAsks'
 import { injectDictation } from '@/composables/useDictation'
 import { keyboardLikelyUp, useKeyboardInset } from '@/composables/useKeyboardInset'
 import { finePointer } from '@/composables/useModalFocus'
-import { checkedCount, sectionHeading } from '@/lib/dictation-review'
+import { useNow } from '@/composables/useNow'
+import {
+  asksOf,
+  checkedCount,
+  commitCount,
+  hasOpenQuestion,
+  openNote,
+  openNoteText,
+  sectionHeading,
+} from '@/lib/dictation-review'
 import { FOCUSABLE_SELECTOR, topOpenDialog } from '@/lib/focus-trap'
 import DictationCapture from './DictationCapture.vue'
 import DictationDraftCard from './DictationDraftCard.vue'
@@ -31,6 +41,10 @@ import DictationFlagButton from './DictationFlagButton.vue'
  * rot mit dem Grund; die Liste springt zur ersten Karte, die Aufmerksamkeit
  * braucht. «Verwerfen» steht oben, weit weg von «Übernehmen», und lässt
  * sich 10 Sekunden lang rückgängig machen.
+ *
+ * Neben «n übernehmen» steht, was noch offen ist («2 Fragen offen»); ein Tipp
+ * springt zur ersten betroffenen Karte. Karten mit offener Frage halten die
+ * anderen nicht auf.
  *
  * Die Details-Dialoge laufen als lokale Instanzen im Entwurfsmodus (nicht
  * über `ProcurementDialogHost`) und hängen am Ende von `body`, damit sie
@@ -63,14 +77,28 @@ function showPreview(duplicate: DictationExistingDuplicate, heading?: string): v
 }
 /** Die Prüfliste selbst: Sprungziele nur hier suchen, nie in einer zweiten Instanz. */
 const root = ref<HTMLElement | null>(null)
-/** Das Feld «+ Noch etwas diktieren» (nach «Neu aufteilen» steht der Text dort). */
+/** Das Feld «+ Noch etwas erfassen» (nach «Neu aufteilen» steht der Text dort). */
 const captureBox = ref<HTMLElement | null>(null)
 
 const today = computed(() => localDateOf(new Date()))
 const cards = computed(() => dictation.cards.value)
 const shops = computed(() => dictation.shops.data.value ?? [])
 const tags = computed(() => dictation.tags.data.value ?? [])
-const count = computed(() => checkedCount(cards.value))
+/** Was «Übernehmen» wirklich sendet; Rotes und Unbeantwortetes bleibt liegen. */
+const count = computed(() => {
+  const record = dictation.record.value
+  return record ? commitCount(record) : 0
+})
+const commitLabel = computed(() => {
+  if (count.value > 0) return `${count.value} übernehmen`
+  return checkedCount(cards.value) > 0 ? 'Noch nichts bereit' : 'Nichts ausgewählt'
+})
+const now = useNow()
+const askContext = computed(() => ({ now: now.value, shops: shops.value }))
+const note = computed(() => {
+  const record = dictation.record.value
+  return record ? openNote(record, askContext.value) : null
+})
 const committing = computed(() => dictation.committing.value)
 
 const groups = computed(() => {
@@ -96,12 +124,37 @@ async function reveal(entryId: string): Promise<void> {
     ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
+/** Zu einer Karte mit offener Frage: zugeklappt, denn nur dort steht die Zeile. */
+async function showQuestion(entryId: string, focus: boolean): Promise<void> {
+  if (openCardId.value === entryId) openCardId.value = null
+  await nextTick()
+  const card = root.value?.querySelector<HTMLElement>(`[id="dictation-card-${entryId}"]`)
+  if (focus) card?.querySelector<HTMLElement>(OPEN_ASK_SELECTOR)?.focus({ preventScroll: true })
+  card?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+function showNote(): void {
+  if (note.value?.kind === 'QUESTION') void showQuestion(note.value.entryId, true)
+  else if (note.value) void reveal(note.value.entryId)
+}
+
+// Nach dem Übernehmen: Eine Frage beantwortet man auf der zugeklappten Karte.
 watch(
   () => dictation.focusCardId.value,
   (entryId) => {
-    if (entryId) void reveal(entryId)
+    if (!entryId) return
+    const card = cards.value.find((candidate) => candidate.entryId === entryId)
+    const pending = dictation.record.value?.pendingCommit ?? []
+    if (card && hasOpenQuestion(asksOf(card, pending, askContext.value))) {
+      void showQuestion(entryId, false)
+    } else {
+      void reveal(entryId)
+    }
   },
 )
+
+/** «Zahnarzt: Wie lange? 1 h.» für Vorleser, nur nach einer Antwort. */
+const announcement = ref('')
 
 /** Auf den Titel: Er sagt, welche Karte es ist. Der erste Knopf wechselte bloss die Art. */
 function focusCard(entryId: string): void {
@@ -147,7 +200,7 @@ watch(
 
 function resplit(sectionId: string): void {
   if (dictation.resplitBlocked.value) return
-  if (!window.confirm('Deine geprüften Karten aus diesem Diktat gehen verloren.')) return
+  if (!window.confirm('Deine geprüften Karten aus diesem Text gehen verloren.')) return
   if (!dictation.resplit(sectionId)) return
   // Der Text steht jetzt unten im Feld; dorthin scrollen, damit er nicht übersehen wird.
   void nextTick(() => captureBox.value?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
@@ -348,7 +401,7 @@ function finishClose(): void {
         v-for="group in groups"
         :key="group.section.sectionId"
         class="space-y-2"
-        :aria-label="group.heading ?? 'Diktat'"
+        :aria-label="group.heading ?? 'Karten'"
       >
         <p v-if="group.heading" class="text-xs font-medium text-muted-foreground">
           {{ group.heading }}
@@ -365,6 +418,7 @@ function finishClose(): void {
           @details="openDetails(card.entryId)"
           @show-duplicate="showPreview"
           @jump-to="reveal"
+          @answered="announcement = $event"
         />
         <div class="flex flex-wrap items-start justify-end gap-x-2 gap-y-1">
           <DictationFlagButton
@@ -396,7 +450,7 @@ function finishClose(): void {
       />
 
       <!--
-        «+ Noch etwas diktieren» ist das Feld selbst, damit die Tastatur beim
+        «+ Noch etwas erfassen» ist das Feld selbst, damit die Tastatur beim
         Tipp aufgeht. Es trägt auch einen Text, der neu aufgeteilt wird; eine
         einzige Instanz, damit der Fokus beim ersten Zeichen nicht verloren
         geht. Ausgeblendet, solange die Oberfläche sichtbar wartet.
@@ -413,7 +467,7 @@ function finishClose(): void {
 
     <!--
       Auf der Seite klebt die Leiste unten und rückt mit offener Tastatur nach
-      oben («+ Noch etwas diktieren»); ohne Tastatur mit Abstand zum Home-Balken.
+      oben («+ Noch etwas erfassen»); ohne Tastatur mit Abstand zum Home-Balken.
     -->
     <div
       class="space-y-2 border-t pt-3"
@@ -429,15 +483,28 @@ function finishClose(): void {
       <p v-if="dictation.commitError.value" class="text-sm text-destructive" role="alert">
         {{ dictation.commitError.value }}
       </p>
-      <Button
-        class="w-full"
-        size="lg"
-        :disabled="count === 0"
-        :loading="committing"
-        @click="commit"
-      >
-        {{ count > 0 ? `${count} übernehmen` : 'Nichts ausgewählt' }}
-      </Button>
+      <div class="flex flex-wrap items-center gap-2">
+        <Button
+          class="flex-1"
+          size="lg"
+          :disabled="count === 0"
+          :loading="committing"
+          @click="commit"
+        >
+          {{ commitLabel }}
+        </Button>
+        <Button
+          v-if="note"
+          variant="ghost"
+          class="min-h-11"
+          data-testid="dictation-open-note"
+          @click="showNote"
+        >
+          {{ openNoteText(note) }}
+        </Button>
+      </div>
+      <!-- Immer im DOM: Vorleser sagen eine Live-Region nur an, wenn sie schon da war. -->
+      <p class="sr-only" role="status">{{ announcement }}</p>
     </div>
   </div>
 

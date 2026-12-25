@@ -1,13 +1,22 @@
 import {
   EMPTY_MODEL_ENTRY,
+  answerCard,
+  dictationSampleWireCardSchema,
   sampleCardOf,
+  type DictationEventDraft,
   type DictationItemDraft,
   type DictationParseResponse,
 } from '@planner/shared'
 import { describe, expect, it } from 'vitest'
 import { emptyRecord, parseRecord, type DictationRecord } from './dictation-drafts'
 import { applyCommitResults, applyParseResponse, pruneSections } from './dictation-review'
-import { answerSample, finishedSamples, sampleRows, sampleSummary } from './dictation-samples'
+import {
+  answerSample,
+  finishedSamples,
+  resultLabel,
+  sampleRows,
+  sampleSummary,
+} from './dictation-samples'
 
 /** Aufbewahrte Diktate: vom Aufteilen bis zur Meldung am Ende des Durchgangs. */
 
@@ -176,6 +185,85 @@ describe('Meldung am Ende des Durchgangs', () => {
   })
 })
 
+describe('Rückfragen', () => {
+  /** «Morgen um halb drei Zahnarzt», ohne Ende; beantwortet mit «1 h». */
+  const dentist: DictationEventDraft = {
+    kind: 'EVENT',
+    title: 'Zahnarzt',
+    fragment: '',
+    flags: [{ field: 'endTime', level: 'INVALID', code: 'END_MISSING', detail: null }],
+    hints: [],
+    duplicate: null,
+    description: null,
+    allDay: false,
+    date: '2026-12-03',
+    endDate: null,
+    startTime: '14:30',
+    endTime: null,
+    location: null,
+    placeId: null,
+    busy: true,
+    tagIds: [],
+  }
+  const ctx = {
+    now: new Date('2026-12-02T10:00:00.000Z'),
+    shops: [],
+    tags: [],
+    kindDay: '2026-12-02',
+  }
+  function asked(): DictationRecord {
+    const start = reviewed()
+    const parsed = { entryId: A, draft: dentist, modelEntry: response.cards[0]!.modelEntry }
+    return applyParseResponse(
+      { ...start, cards: [], sections: start.sections.map((s) => ({ ...s, state: 'PARSING' })) },
+      's1',
+      { ...response, cards: [parsed] },
+    )
+  }
+  const adopt = (record: DictationRecord) =>
+    finishedSamples(applyCommitResults(record, [saved(A)]).record, null, ALL)[0]!.cards[0]!
+  const answeredRecord = (): DictationRecord => {
+    const record = asked()
+    return { ...record, cards: record.cards.map((card) => answerCard(card, 'END', '60', ctx)) }
+  }
+
+  it('beantwortet ist nicht bearbeitet', () => {
+    const wire = adopt(answeredRecord())
+    expect(wire.answered).toContain('endTime')
+    const card = sampleCardOf(wire, new Map())
+    expect(card.result).toBe('KEPT')
+    expect(resultLabel(card)).toBe('übernommen, Rückfrage beantwortet')
+    expect(sampleRows(card, '2026-12-02').find((row) => row.field === 'endTime')).toMatchObject({
+      proposed: '–',
+      adopted: '15:30',
+      answered: true,
+    })
+  })
+
+  it('danach von Hand geändert ist bearbeitet', () => {
+    const record = answeredRecord()
+    const wire = adopt({
+      ...record,
+      cards: record.cards.map((card) => ({
+        ...card,
+        draft: { ...(card.draft as DictationEventDraft), endTime: '16:00' },
+      })),
+    })
+    expect(wire.answered).not.toContain('endTime')
+    const card = sampleCardOf(wire, new Map())
+    expect(card.result).toBe('EDITED')
+    expect(resultLabel(card)).toBe('bearbeitet übernommen')
+  })
+
+  it('ein Vermerk von vorher kennt keine Antworten', () => {
+    const { answered: _none, ...old } = adopt(asked())
+    void _none
+    expect(dictationSampleWireCardSchema.parse(old).answered).toEqual([])
+    const plain = { result: 'KEPT' as const, changes: [] }
+    expect(resultLabel(plain)).toBe('unverändert übernommen')
+  })
+})
+
 describe('Antwort sagen', () => {
   it('übernommen heisst unverändert, verworfen heisst nichts übernommen', () => {
     const base = { dictationId: A, text: 'x', response }
@@ -230,14 +318,29 @@ describe('Anzeige', () => {
       '2026-12-02',
     )
     expect(rows).toEqual([
-      { field: 'kind', label: 'Art', proposed: 'Besorgung', adopted: 'Besorgung', changed: false },
-      { field: 'title', label: 'Titel', proposed: 'Milch', adopted: 'Milch', changed: false },
+      {
+        field: 'kind',
+        label: 'Art',
+        proposed: 'Besorgung',
+        adopted: 'Besorgung',
+        changed: false,
+        answered: false,
+      },
+      {
+        field: 'title',
+        label: 'Titel',
+        proposed: 'Milch',
+        adopted: 'Milch',
+        changed: false,
+        answered: false,
+      },
       {
         field: 'neededBy',
         label: 'Benötigt bis',
         proposed: '–',
         adopted: 'Fr 04.12.',
         changed: true,
+        answered: false,
       },
     ])
   })

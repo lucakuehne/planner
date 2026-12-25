@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
   DICTATION_FLAG_TEXTS,
-  DICTATION_HINT_TEXTS,
   ENTITY_KIND_LABELS,
   applyChange,
   changeOpLabel,
@@ -32,12 +31,14 @@ import {
 import { computed, ref, useId, watch } from 'vue'
 import PlaceCombo from '@/components/place/PlaceCombo.vue'
 import Button from '@/components/ui/Button.vue'
+import { useCardAsks } from '@/composables/useCardAsks'
 import { injectDictation } from '@/composables/useDictation'
 import type { DictationCard } from '@/lib/dictation-drafts'
-import { isRed } from '@/lib/dictation-review'
+import { changeHintTexts, isRed } from '@/lib/dictation-review'
 import { stepsOf } from '@/lib/dictation-steps'
 import DictationKindPicker from './DictationKindPicker.vue'
 import DictationPlacesField from './DictationPlacesField.vue'
+import DictationQuestionRow from './DictationQuestionRow.vue'
 import DictationStepsField from './DictationStepsField.vue'
 import DictationTargetPicker from './DictationTargetPicker.vue'
 
@@ -62,6 +63,8 @@ const emit = defineEmits<{
   toggleOpen: []
   /** Zweites Argument: die Überschrift der Vorschau («Gewählter Eintrag»). */
   showDuplicate: [DictationExistingDuplicate, string]
+  /** Eine Rückfrage wurde beantwortet: der Satz für Vorleser. */
+  answered: [string]
 }>()
 
 const dictation = injectDictation()
@@ -92,6 +95,20 @@ const summary = computed(() =>
     : [],
 )
 const isDelete = computed(() => draft.value.op === 'DELETE')
+
+const root = ref<HTMLElement | null>(null)
+const cardTitle = computed(() => selected.value?.before.title || draft.value.query.title || '')
+const asks = useCardAsks({
+  card: () => props.card,
+  title: () => cardTitle.value,
+  shops: () => props.shops,
+  open: () => props.open,
+  root,
+  toggleOpen: () => emit('toggleOpen'),
+  answered: (text) => emit('answered', text),
+})
+const rows = asks.rows
+
 const noTarget = computed(() => draft.value.candidates.length === 0)
 const red = computed(() => isRed(draft.value))
 /** Schritte, die dazukommen sollen (ohne gewählte Aufgabe steht kein «nachher» da). */
@@ -119,6 +136,8 @@ function reasonOf(flag: DictationFlag): string {
     : DICTATION_FLAG_TEXTS[flag.code]
 }
 const redFlags = computed(() => draft.value.flags.filter((f) => f.level !== 'UNSURE'))
+/** Alles Rote steht schon als Rückfrage da: kein roter Rahmen, kein «Wird nicht übernommen». */
+const onlyAsked = computed(() => redFlags.value.length > 0 && redFlags.value.every(asks.covered))
 // Bei `lostCheck` sagt die Zeile «Haken entfernt …» dasselbe wie TARGET_CHANGED.
 const yellowFlags = computed(() =>
   draft.value.flags.filter(
@@ -128,13 +147,9 @@ const yellowFlags = computed(() =>
       !(props.card.lostCheck && f.code === 'TARGET_CHANGED'),
   ),
 )
-const hints = computed(() =>
-  draft.value.hints.map((hint) =>
-    hint.detail
-      ? `${DICTATION_HINT_TEXTS[hint.code]} (${hint.detail})`
-      : DICTATION_HINT_TEXTS[hint.code],
-  ),
-)
+/** Ohne die Marken, die schon als Rückfrage dastehen. */
+const shownYellow = computed(() => yellowFlags.value.filter((flag) => !asks.covered(flag)))
+const hints = computed(() => changeHintTexts(draft.value, kind.value))
 /** Die Auswahl ist offen sichtbar (rot «Eintrag wählen» steht schon darüber). */
 const choosing = computed(() => !noTarget.value && draft.value.targetId === null)
 /** Ohne Kandidat: «nicht mehr vorhanden» statt «nichts gefunden», wenn er verschwand. */
@@ -146,6 +161,7 @@ const noTargetText = computed(() =>
 const firstRedReason = computed(() => {
   const flag = redFlags.value.find(
     (f) =>
+      !asks.covered(f) &&
       f.code !== 'TARGET_NOT_FOUND' &&
       !(noTarget.value && f.code === 'TARGET_GONE') &&
       !(choosing.value && f.code === 'TARGET_CHOOSE'),
@@ -208,6 +224,42 @@ function shopSelectValue(): string {
 function editShop(event: Event): void {
   const value = valueOf(event)
   if (value.startsWith('id:')) edit({ shops: [{ kind: 'MATCH', shopId: value.slice(3) }] })
+}
+
+/** Händler und Abhol- bzw. Abgabeort einer Sendung, soweit die Änderung sie nennt. */
+const shipmentPlaces = computed(() => {
+  const target = after.value
+  if (target?.kind !== 'SHIPMENT') return []
+  const { shipmentType } = target
+  return (['merchant', 'pickupPlace'] as const).flatMap((field) => {
+    const place = draft.value.changes[field]
+    if (!place) return []
+    const current = place.kind === 'MATCH' ? place.shopId : ''
+    const name = place.kind === 'MATCH' ? 'Ort gelöscht' : null
+    return {
+      field,
+      label: field === 'merchant' ? 'Händler' : shipmentType === 'READY' ? 'Abholort' : 'Abgabeort',
+      value: props.shops.some((shop) => shop.id === current) ? current : '',
+      /** Was gerade gilt, aber in der Liste fehlt. */
+      unlisted: props.shops.some((shop) => shop.id === current)
+        ? null
+        : (name ??
+          (place.kind === 'NEW'
+            ? `${place.newShop} · ${place.online ? 'neuer Online-Ort' : 'neuer Ort'}`
+            : place.kind === 'AMBIGUOUS'
+              ? `«${place.query}»: Ort wählen`
+              : '')),
+      // Abgeholt und abgegeben wird nur vor Ort; ein schon gewählter Online-Ort bleibt sichtbar.
+      shops: props.shops.filter(
+        (shop) => field === 'merchant' || shop.kind !== 'ONLINE' || shop.id === current,
+      ),
+    }
+  })
+})
+
+function editShipmentPlace(field: 'merchant' | 'pickupPlace', event: Event): void {
+  const shopId = valueOf(event)
+  if (shopId) edit({ [field]: { kind: 'MATCH', shopId } })
 }
 
 // ── Orte (Paket D1) ──────────────────────────────────────────────────────────
@@ -338,10 +390,13 @@ function createInstead(toKind: DictationEntityKind): void {
 <template>
   <article
     :id="`dictation-card-${card.entryId}`"
+    ref="root"
     class="scroll-mt-4 space-y-2 rounded-lg border bg-card p-3"
     :class="[
       isDelete ? 'border-l-4 border-l-destructive' : '',
-      (card.checked && red && !noTarget) || card.lastError ? 'border-destructive/60' : '',
+      (card.checked && red && !noTarget && !onlyAsked) || card.lastError
+        ? 'border-destructive/60'
+        : '',
       card.lostCheck ? 'border-warning' : '',
       noTarget ? 'border-dashed bg-muted/40' : '',
     ]"
@@ -481,9 +536,19 @@ function createInstead(toKind: DictationEntityKind): void {
       </span>
     </Button>
 
+    <DictationQuestionRow
+      v-for="ask in rows"
+      :key="ask.id"
+      :ask="ask"
+      :card-title="cardTitle"
+      :disabled="asks.disabled.value"
+      @answer="asks.answer(ask, $event)"
+      @other="asks.other(ask)"
+    />
+
     <!-- Marken und Hinweise -->
-    <ul v-if="yellowFlags.length > 0" class="space-y-0.5 text-xs">
-      <li v-for="flag in yellowFlags" :key="`${flag.field}-${flag.code}-${flag.detail}`">
+    <ul v-if="shownYellow.length > 0" class="space-y-0.5 text-xs">
+      <li v-for="flag in shownYellow" :key="`${flag.field}-${flag.code}-${flag.detail}`">
         <span class="font-bold" aria-hidden="true">?</span>
         <span class="sr-only">unsicher:</span> {{ reasonOf(flag) }}
       </li>
@@ -577,6 +642,7 @@ function createInstead(toKind: DictationEntityKind): void {
                 <label :for="fieldId('end')" class="text-xs text-muted-foreground">Bis</label>
                 <input
                   :id="fieldId('end')"
+                  data-ask-field="endTime"
                   type="time"
                   :value="after.endTime ?? ''"
                   :class="INPUT"
@@ -586,7 +652,7 @@ function createInstead(toKind: DictationEntityKind): void {
             </template>
           </div>
           <!-- Ort aus der Liste oder freier Text (Paket D1); leer = bleibt. -->
-          <div class="min-w-0 space-y-1" @focusout="commitPlace">
+          <div class="min-w-0 space-y-1" data-ask-field="location" @focusout="commitPlace">
             <label :for="fieldId('location')" class="text-xs text-muted-foreground">Ort</label>
             <PlaceCombo
               :id="fieldId('location')"
@@ -625,6 +691,7 @@ function createInstead(toKind: DictationEntityKind): void {
             <span :id="fieldId('places-label')" class="text-xs text-muted-foreground">Orte</span>
             <DictationPlacesField
               :id="fieldId('places')"
+              data-ask-field="shops removePlaces"
               :aria-labelledby="fieldId('places-label')"
               :model-value="taskPlaceRefs"
               :shops="shops"
@@ -668,6 +735,7 @@ function createInstead(toKind: DictationEntityKind): void {
             <label :for="fieldId('shop')" class="text-xs text-muted-foreground">Ort</label>
             <select
               :id="fieldId('shop')"
+              data-ask-field="shops removePlaces"
               :value="shopSelectValue()"
               :class="INPUT"
               @change="editShop"
@@ -727,6 +795,28 @@ function createInstead(toKind: DictationEntityKind): void {
               :class="INPUT"
               @change="edit({ sendBy: dateOrNull($event) })"
             />
+          </div>
+          <!-- Händler und Ort nur, wenn sie sich ändern sollen: Ziel von «andere» bei Mehrdeutigem. -->
+          <div
+            v-for="place in shipmentPlaces"
+            :key="place.field"
+            class="col-span-2 min-w-0 space-y-1"
+          >
+            <label :for="fieldId(place.field)" class="text-xs text-muted-foreground">
+              {{ place.label }}
+            </label>
+            <select
+              :id="fieldId(place.field)"
+              :data-ask-field="place.field"
+              :value="place.value"
+              :class="INPUT"
+              @change="editShipmentPlace(place.field, $event)"
+            >
+              <option v-if="place.unlisted" value="" disabled>{{ place.unlisted }}</option>
+              <option v-for="shop in place.shops" :key="shop.id" :value="shop.id">
+                {{ shop.name }}
+              </option>
+            </select>
           </div>
           <div class="col-span-2 min-w-0 space-y-1">
             <label :for="fieldId('tracking')" class="text-xs text-muted-foreground">

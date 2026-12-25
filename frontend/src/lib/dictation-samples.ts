@@ -1,5 +1,6 @@
 import {
   DICTATION_SHIPMENT_KINDS,
+  answeredFields,
   compactModelEntry,
   formatDictationDay,
   localDateOf,
@@ -39,6 +40,7 @@ export function traceOf(cards: DictationParseResponse['cards']): DictationSample
             adopted: null,
             duplicate: false,
             separate: [],
+            answered: [],
           },
         ]
       : []
@@ -49,8 +51,10 @@ export function traceOf(cards: DictationParseResponse['cards']): DictationSample
 export function traceAdopted(
   record: DictationRecord,
   saved: ReadonlySet<string>,
+  /** Die heutigen Orte: Ein inzwischen angelegter ist keine Handänderung. */
+  shops: ReadonlyArray<{ id: string; name: string }> = [],
 ): DictationSection[] {
-  const drafts = new Map(record.cards.map((card) => [card.entryId, card.draft]))
+  const cards = new Map(record.cards.map((card) => [card.entryId, card]))
   // «Als eigene Aufgaben» übernommene Unteraufgaben zählen zu ihrer Karte.
   const separate = new Map<string, DictationSampleWireCard['separate']>()
   for (const card of record.cards) {
@@ -65,11 +69,16 @@ export function traceAdopted(
     return {
       ...section,
       trace: section.trace.map((card) => {
-        const draft = saved.has(card.entryId) ? drafts.get(card.entryId) : undefined
+        const done = saved.has(card.entryId) ? cards.get(card.entryId) : undefined
         const own = separate.get(card.entryId)
         return {
           ...card,
-          ...(draft ? { adopted: toAdoptedSampleDraft(draft, card.proposed) } : {}),
+          ...(done
+            ? {
+                adopted: toAdoptedSampleDraft(done.draft, card.proposed),
+                answered: answeredFields(done, shops),
+              }
+            : {}),
           ...(own ? { separate: [...(card.separate ?? []), ...own] } : {}),
         }
       }),
@@ -208,10 +217,17 @@ const SHIPMENT_LABELS: Record<DictationShipmentKind, string> = {
 /** Nur Kennungen; angezeigt wird `target`. */
 const HIDDEN_FIELDS = new Set(['targetId', 'targetKind'])
 
-export const RESULT_LABELS: Record<DictationSampleCard['result'], string> = {
+const RESULT_LABELS: Record<DictationSampleCard['result'], string> = {
   KEPT: 'unverändert übernommen',
   EDITED: 'bearbeitet übernommen',
   DISCARDED: 'nicht übernommen',
+}
+
+/** Überschrift einer Karte; eine beantwortete Rückfrage ist keine Bearbeitung. */
+export function resultLabel(card: Pick<DictationSampleCard, 'result' | 'changes'>): string {
+  return card.result === 'KEPT' && card.changes.some((change) => change.answered)
+    ? 'übernommen, Rückfrage beantwortet'
+    : RESULT_LABELS[card.result]
 }
 
 export function formatSampleValue(
@@ -245,11 +261,13 @@ export interface SampleRow {
   /** `null`: nicht übernommen. */
   adopted: string | null
   changed: boolean
+  /** Aus einer Rückfrage der Karte, keine Korrektur. */
+  answered: boolean
 }
 
 /** Eine Karte als Zeilen «Vorschlag / Übernommen»; leere Felder auf beiden Seiten fehlen. */
 export function sampleRows(card: DictationSampleCard, today?: string): SampleRow[] {
-  const changed = new Set(card.changes.map((change) => change.field))
+  const changes = new Map(card.changes.map((change) => [change.field, change]))
   const { proposed, adopted } = card
   const fields = [
     ...new Set([...Object.keys(proposed.values), ...Object.keys(adopted?.values ?? {})]),
@@ -270,7 +288,8 @@ export function sampleRows(card: DictationSampleCard, today?: string): SampleRow
       label: FIELD_LABELS[field] ?? field,
       proposed: formatSampleValue(field, before, today),
       adopted: adopted ? formatSampleValue(field, after, today) : null,
-      changed: changed.has(field),
+      changed: changes.has(field),
+      answered: changes.get(field)?.answered === true,
     }))
     .filter((row) => row.proposed !== '–' || (row.adopted !== null && row.adopted !== '–'))
 }

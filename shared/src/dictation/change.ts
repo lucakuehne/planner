@@ -129,6 +129,7 @@ export const ENTITY_KIND_LABELS: Record<DictationEntityKind, string> = {
 /** Zusätze der Marken, die `applyChange` selbst setzt (sie werden bei jeder Prüfung neu gerechnet). */
 const DETAIL_OTHER_FIELD = 'aus einem anderen Feld übernommen'
 const DETAIL_SHIFT_IGNORED = 'Verschiebung übergangen, das gesagte Datum gilt'
+/** Nur noch in älteren Entwürfen: Heute fehlt das Ende (`END_MISSING`), und die Karte fragt. */
 const DETAIL_HOUR_ASSUMED = 'eine Stunde angenommen'
 const DERIVED_DETAILS = new Set([DETAIL_OTHER_FIELD, DETAIL_SHIFT_IGNORED, DETAIL_HOUR_ASSUMED])
 
@@ -140,6 +141,7 @@ const DERIVED_CODES: ReadonlySet<DictationFlagCode> = new Set<DictationFlagCode>
   'CHANGE_EMPTY',
   'NOT_FOR_KIND',
   'DELIVERY_WINDOW',
+  'END_MISSING',
   'END_BEFORE_START',
   'NEXT_DAY',
   'FROM_AFTER_DUE',
@@ -629,7 +631,7 @@ function applyEvent(
             (clockMinutesOf(b.endTime) ?? 0) -
             (clockMinutesOf(b.startTime) ?? 0)
           : null
-      let endTotal: number
+      let endTotal: number | null
       if (ch.endTime !== null) {
         const endDay = ch.endDate ?? day
         endTotal = plainDaysBetween(day, endDay) * 1440 + (clockMinutesOf(ch.endTime) ?? 0)
@@ -642,14 +644,15 @@ function applyEvent(
       } else if (before !== null) {
         endTotal = startMin + before
       } else {
-        endTotal = startMin + 60
-        m.add('endTime', 'UNSURE', 'RECALCULATED', DETAIL_HOUR_ASSUMED)
+        // Ein ganztägiger Termin bekommt eine Uhrzeit: Das Ende wird gefragt, nie angenommen.
+        endTotal = null
+        m.add('endTime', 'INVALID', 'END_MISSING')
       }
       a.allDay = false
       a.date = day
       a.startTime = start
-      a.endTime = clockTimeOf(endTotal)
-      const endDay = addPlainDays(day, Math.floor(endTotal / 1440))
+      a.endTime = endTotal === null ? null : clockTimeOf(endTotal)
+      const endDay = endTotal === null ? day : addPlainDays(day, Math.floor(endTotal / 1440))
       a.endDate = endDay !== day ? endDay : null
     }
   }
@@ -1369,6 +1372,7 @@ function eventTiming(e: EventSnapshot, today: PlainDate): string {
       ? `${start} – ${formatDictationDay(e.endDate, today)}`
       : start
   }
+  if (e.endTime === null) return `${start}, ab ${e.startTime}`
   if (e.endDate && e.endDate !== e.date) {
     return `${start}, ${e.startTime} – ${formatDictationDay(e.endDate, today)}, ${e.endTime}`
   }
@@ -1440,7 +1444,12 @@ export function changeSummary(
   if (before.kind === 'EVENT' && a.kind === 'EVENT') {
     if (has('timing')) {
       const sameDay =
-        !before.allDay && !a.allDay && before.date === a.date && !before.endDate && !a.endDate
+        !before.allDay &&
+        !a.allDay &&
+        a.endTime !== null &&
+        before.date === a.date &&
+        !before.endDate &&
+        !a.endDate
       lines.push(
         sameDay
           ? { label: null, from: eventTiming(before, today), to: `${a.startTime}–${a.endTime}` }

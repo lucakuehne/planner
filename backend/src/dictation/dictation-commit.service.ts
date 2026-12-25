@@ -92,7 +92,7 @@ const ENTRY_TAKEN_MESSAGE = 'Diese Karte lässt sich nicht speichern.'
 const TEMPLATE_GONE_MESSAGE = 'Diese Vorlage gibt es nicht mehr. Bitte nochmals «Übernehmen».'
 /** Alte Hinweiskarte (Entscheid 23, abgelöst): ändert nichts. */
 const CHANGE_NOTICE_MESSAGE =
-  'Diese alte Hinweiskarte ändert nichts. Bitte das Diktat neu aufteilen oder im Planer ändern.'
+  'Diese alte Hinweiskarte ändert nichts. Bitte den Text neu aufteilen oder im Planer ändern.'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 

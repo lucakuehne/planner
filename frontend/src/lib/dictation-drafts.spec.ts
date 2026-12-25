@@ -540,3 +540,45 @@ describe('Gerätespeicher: Karten von vor dem Wegfall der Priorität', () => {
     expect('flags' in previous && previous.flags).toEqual([])
   })
 })
+
+describe('Gerätespeicher: Antworten auf Rückfragen', () => {
+  const reload = (cards: unknown[]) =>
+    parseRecord(JSON.parse(JSON.stringify(record({ cards: cards as never }))))?.cards ?? []
+  const answers = [
+    {
+      id: 'DAY',
+      field: 'dueDate',
+      value: '2026-12-04',
+      options: ['2026-12-04', '2026-12-11'],
+      set: { dueDate: '2026-12-04', fromDate: null },
+    },
+  ]
+
+  it('überstehen ein Neuladen, auch solche einer neueren Fassung', () => {
+    const newer = [...answers, { ...answers[0]!, id: 'ETWAS_NEUES' }]
+    expect(reload([card({ answers: newer })])[0]?.answers).toEqual(newer)
+  })
+
+  it('ein Entwurf von vorher hat keine', () => {
+    const [old] = reload([card()])
+    expect(old?.draft).toEqual(taskDraft())
+    expect(old?.answers).toBeUndefined()
+  })
+
+  it('Unlesbares kostet nur die Antworten, nie die Karte', () => {
+    for (const broken of ['x', [{ id: 'DAY' }], [null], 3]) {
+      const cards = reload([{ ...card(), answers: broken }])
+      expect(cards).toHaveLength(1)
+      expect(cards[0]?.answers).toBeUndefined()
+      expect(cards[0]?.draft).toEqual(taskDraft())
+    }
+  })
+
+  it('eine Fassung ohne das Feld behält die Karte samt Werten', () => {
+    // Wie eine ältere App liest: dasselbe Schema, unbekannte Felder fallen weg.
+    const cards = reload([{ ...card({ answers }), etwasNeues: { a: 1 } }])
+    expect(cards).toHaveLength(1)
+    expect(cards[0]).not.toHaveProperty('etwasNeues')
+    expect(cards[0]?.draft).toMatchObject({ dueDate: '2026-12-04' })
+  })
+})

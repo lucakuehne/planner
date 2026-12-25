@@ -1,10 +1,13 @@
 import {
   DICTATION_ENTITY_KINDS,
+  DICTATION_HINT_TEXTS,
+  ENTITY_KIND_LABELS,
   ackOf,
   addLocalDays,
   changeOpLabel,
   applyChange,
   applyTemplateCheck,
+  dictationAsks,
   draftDays,
   errandSteps,
   formatDictationDay,
@@ -18,6 +21,8 @@ import {
   selectedCandidate,
   startOfLocalDay,
   targetQueryOf,
+  type AskContext,
+  type DictationAsk,
   type DictationChangeDraft,
   type DictationCommitDraft,
   type DictationCommitRequest,
@@ -28,6 +33,7 @@ import {
   type DictationDuplicatesResponse,
   type DictationEntityKind,
   type DictationErrand,
+  type DictationHint,
   type DictationParseResponse,
   type DictationRecheckContext,
   type DictationStatusDto,
@@ -60,12 +66,7 @@ const SECTION_HEADING_AFTER_MS = 24 * 60 * 60 * 1000
 const USAGE_SHARE = 0.75
 
 /** Die Arten im Klartext, in der Reihenfolge der Auswahl. */
-export const DICTATION_KIND_LABELS: Record<DictationEntityKind, string> = {
-  TASK: 'Aufgabe',
-  EVENT: 'Termin',
-  ITEM: 'Besorgen',
-  SHIPMENT: 'Sendung',
-}
+export const DICTATION_KIND_LABELS: Record<DictationEntityKind, string> = ENTITY_KIND_LABELS
 
 /** Clientseitiger Code: die KI fand nichts zum Erfassen. */
 export const DICTATION_EMPTY = 'EMPTY'
@@ -237,6 +238,116 @@ export function isRed(draft: DictationDraft): boolean {
 export function sendableCards(cards: readonly DictationCard[]): DictationCard[] {
   return cards.filter(
     (card) => card.checked && isSendableKind(card.draft.kind) && !isRed(card.draft),
+  )
+}
+
+/**
+ * So viele Karten sendet «Übernehmen» wirklich. Karten, deren Antwort verloren
+ * ging, gehen auch rot zuerst nochmals hinaus (`pendingCommitCards`).
+ */
+export function commitCount(record: DictationRecord): number {
+  const cards = [...sendableCards(record.cards), ...pendingCommitCards(record)]
+  return new Set(cards.map((card) => card.entryId)).size
+}
+
+// ── Rückfragen (`docs/entwurf-rueckfragen.md`, Stufe 1) ──────────────────────
+
+/** Fragen und Wechsel einer Karte. Vielleicht schon Gespeichertes fragt nichts mehr. */
+export function asksOf(
+  card: DictationCard,
+  pendingCommit: readonly string[],
+  ctx: AskContext,
+): DictationAsk[] {
+  return pendingCommit.includes(card.entryId) ? [] : dictationAsks(card, ctx)
+}
+
+/** Wartet auf dieser Karte eine Frage auf Antwort? Wechsel zählen nicht. */
+export function hasOpenQuestion(asks: readonly DictationAsk[]): boolean {
+  return asks.some((ask) => ask.type === 'QUESTION' && !ask.answered)
+}
+
+/** Was neben «n übernehmen» steht; `entryId`: die erste betroffene Karte. */
+export type OpenNote = { kind: 'QUESTION' | 'RED'; count: number; entryId: string } | null
+
+export function openNote(record: DictationRecord, ctx: AskContext): OpenNote {
+  const cards = orderBySection(record.sections, record.cards)
+  const asked = cards.filter((card) => hasOpenQuestion(asksOf(card, record.pendingCommit, ctx)))
+  if (asked[0]) return { kind: 'QUESTION', count: asked.length, entryId: asked[0].entryId }
+  const red = cards.filter(
+    (card) =>
+      card.checked &&
+      !uncheckable(card.draft) &&
+      isRed(card.draft) &&
+      !record.pendingCommit.includes(card.entryId),
+  )
+  return red[0] ? { kind: 'RED', count: red.length, entryId: red[0].entryId } : null
+}
+
+export function openNoteText({ kind, count }: NonNullable<OpenNote>): string {
+  if (kind === 'QUESTION') return count === 1 ? '1 Frage offen' : `${count} Fragen offen`
+  return count === 1 ? '1 Karte unvollständig' : `${count} Karten unvollständig`
+}
+
+/** «Zahnarzt: Wie lange?» bzw. «Znacht: Zeit» für Vorleser. */
+export function askName(cardTitle: string, ask: Pick<DictationAsk, 'text'>): string {
+  return `${cardTitle || 'Karte'}: ${ask.text}`
+}
+
+/** Der Satz nach einer Antwort: «Zahnarzt: Wie lange? 1 h.» */
+export function answerNotice(cardTitle: string, ask: DictationAsk, value: string): string {
+  const label = ask.options.find((option) => option.value === value)?.label ?? value
+  return `${askName(cardTitle, ask)} ${label.replace(/\.$/, '')}.`
+}
+
+/** Ausgeschrieben, wo der Knopf abkürzt («1½ h»); sonst `undefined`. */
+export function askOptionName(ask: Pick<DictationAsk, 'id'>, value: string): string | undefined {
+  if (ask.id !== 'END') return undefined
+  const minutes = Number(value)
+  if (minutes < 60) return `${minutes} Minuten`
+  if (minutes === 60) return '1 Stunde'
+  const hours = Math.floor(minutes / 60)
+  return `${hours}${minutes % 60 === 30 ? '½' : ''} Stunden`
+}
+
+/**
+ * Eine graue Hinweiszeile. `kind`: was die Karte wird bzw. ändert (`null` =
+ * noch unklar). Nur Aufgabe und Termin lassen sich im Planer wiederholen.
+ */
+export function hintText(hint: DictationHint, kind: DictationEntityKind | null): string {
+  const base = DICTATION_HINT_TEXTS[hint.code]
+  const text = hint.detail ? `${base} (${hint.detail})` : base
+  return hint.code === 'RECURRENCE' && (kind === 'TASK' || kind === 'EVENT')
+    ? `${text}. Nach dem Übernehmen im Eintrag möglich.`
+    : text
+}
+
+/**
+ * Die Hinweise einer Änderungskarte. Was erledigt oder gelöscht wird, lässt
+ * sich danach nicht mehr wiederholen: Der Hinweis dazu entfällt.
+ */
+export function changeHintTexts(
+  { op, hints }: Pick<DictationChangeDraft, 'op' | 'hints'>,
+  kind: DictationEntityKind | null,
+): string[] {
+  const ends = op === 'DONE' || op === 'DELETE'
+  return hints
+    .filter((hint) => !(ends && hint.code === 'RECURRENCE'))
+    .map((hint) => hintText(hint, kind))
+}
+
+/**
+ * Zu welchem Ort einer Besorgung «andere» führt: zum mehrdeutigen, sonst zum
+ * eben gewählten, sonst zum Hauptort.
+ */
+export function askedShopIndex(card: Pick<DictationCard, 'draft' | 'answers'>): number {
+  if (card.draft.kind !== 'ITEM') return 0
+  const { shops } = card.draft
+  const open = shops.findIndex((ref) => ref.kind === 'AMBIGUOUS')
+  if (open >= 0) return open
+  const chosen = card.answers?.find((answer) => answer.id === 'SHOP')?.value
+  return Math.max(
+    0,
+    shops.findIndex((ref) => ref.kind === 'MATCH' && ref.shopId === chosen),
   )
 }
 
@@ -534,6 +645,8 @@ function movedOnly(draft: DictationChangeDraft): boolean {
 export function applyCommitResults(
   record: DictationRecord,
   results: DictationCommitResultDto[],
+  /** Die heutigen Orte, für den Vermerk im aufbewahrten Diktat. */
+  shops: AskContext['shops'] = [],
 ): { record: DictationRecord } & CommitTally {
   const tally = emptyTally()
   const committed = { ...record.committed }
@@ -586,7 +699,7 @@ export function applyCommitResults(
   const answered = new Set(results.map((result) => result.entryId))
   const pendingCommit = record.pendingCommit.filter((entryId) => !answered.has(entryId))
   // Für das aufbewahrte Diktat: der Stand, der übernommen wurde.
-  const sections = traceAdopted(record, saved)
+  const sections = traceAdopted(record, saved, shops)
   return { record: { ...record, sections, cards, committed, pendingCommit }, ...tally }
 }
 
@@ -759,13 +872,13 @@ export function undoNotice(results: readonly DictationUndoResultDto[]): {
   const failed = results.filter((r) => r.status !== 'UNDONE' && r.status !== 'ALREADY')
   if (failed.length === 0) {
     return {
-      title: 'Diktat',
+      title: 'Erfassen',
       text: undone === 1 ? '1 Änderung zurückgenommen' : `${undone} Änderungen zurückgenommen`,
     }
   }
   if (failed.every((r) => r.status === 'EXPIRED') && undone === 0) {
     return {
-      title: 'Diktat',
+      title: 'Erfassen',
       text: 'Zu spät: Änderungen lassen sich 24 Stunden lang zurücknehmen.',
     }
   }
@@ -784,7 +897,7 @@ export function undoNotice(results: readonly DictationUndoResultDto[]): {
   const named = failed.slice(0, 2).map((r) => `${r.title ?? 'Eintrag'} (${reason(r)})`)
   const rest = failed.length - named.length
   const list = rest > 0 ? `${named.join(', ')} und ${rest} weitere` : named.join(', ')
-  return { title: 'Diktat', text: `${undone} zurückgenommen; nicht zurückgenommen: ${list}` }
+  return { title: 'Erfassen', text: `${undone} zurückgenommen; nicht zurückgenommen: ${list}` }
 }
 
 // ── Fehler beim Aufteilen ────────────────────────────────────────────────────
@@ -973,7 +1086,7 @@ export function dictationErrorMessage(code: string | null, dailyLimit: number): 
     case DICTATION_EMPTY:
       return 'Im Text wurde nichts zum Erfassen gefunden.'
     case 'DICTATION_DISABLED':
-      return 'Die Diktat-Erfassung ist nicht eingerichtet. Dein Text bleibt gespeichert.'
+      return 'Das Aufteilen ist nicht eingerichtet. Dein Text bleibt gespeichert.'
     case 'DICTATION_BUDGET_EXHAUSTED':
       return 'Das KI-Guthaben ist aufgebraucht. Dein Text bleibt gespeichert.'
     case 'DICTATION_UNAVAILABLE':
@@ -981,19 +1094,19 @@ export function dictationErrorMessage(code: string | null, dailyLimit: number): 
     case 'DICTATION_TIMEOUT':
       return 'Die KI hat nicht rechtzeitig geantwortet. Dein Text bleibt gespeichert.'
     case 'DICTATION_MISCONFIGURED':
-      return 'Die Diktat-Erfassung ist falsch eingerichtet. Dein Text bleibt gespeichert.'
+      return 'Das Aufteilen ist falsch eingerichtet. Dein Text bleibt gespeichert.'
     case 'DICTATION_DAILY_LIMIT':
-      return `Heute wurden schon ${dailyLimit} Diktate aufgeteilt. Dein Text bleibt gespeichert; ab morgen geht es wieder.`
+      return `Heute wurden schon ${dailyLimit} Texte aufgeteilt. Dein Text bleibt gespeichert; ab morgen geht es wieder.`
     case 'DICTATION_BUSY':
-      return 'Ein Diktat wird gerade aufgeteilt, bitte kurz warten.'
+      return 'Ein Text wird gerade aufgeteilt, bitte kurz warten.'
     case 'DICTATION_RESULT_EXPIRED':
       return 'Ergebnis nicht mehr vorhanden.'
     case 'DICTATION_UNPARSABLE':
       return 'Konnte nicht automatisch aufgeteilt werden. Dein Text bleibt gespeichert.'
     case 'DICTATION_TOO_LONG':
-      return 'Bitte in zwei Diktate aufteilen.'
+      return 'Bitte in zwei Texte aufteilen.'
     case DICTATION_QUEUE_EXPIRED:
-      return 'Dieses Diktat ist älter als 7 Tage und wurde nicht automatisch aufgeteilt. Zeitangaben wie ‹morgen› würden jetzt ab heute gerechnet. Bitte prüfe den Text und teile ihn neu auf.'
+      return 'Dieser Text ist älter als 7 Tage und wurde nicht automatisch aufgeteilt. Zeitangaben wie ‹morgen› würden jetzt ab heute gerechnet. Bitte prüfe den Text und teile ihn neu auf.'
     default:
       return 'Das hat nicht geklappt. Dein Text bleibt gespeichert.'
   }
@@ -1028,7 +1141,7 @@ export function showUsage(status: DictationStatusDto): boolean {
 }
 
 /**
- * Über einem Diktat, das älter als 24 Stunden ist: «Diktat von Mo 30.11.,
+ * Über einem Text, der älter als 24 Stunden ist: «Erfasst am Mo 30.11.,
  * ‹morgen› = Di 01.12.». Sonst `null`. Der Tag ist der Zürcher Tag des
  * Diktats, «morgen» der Tag danach, so wie die Prüfliste gerechnet hat.
  */
@@ -1040,7 +1153,7 @@ export function sectionHeading(section: DictationSection, now: Date): string | n
   const today = localDateOf(now)
   const day = localDateOf(dictatedAt)
   const tomorrow = localDateOf(addLocalDays(startOfLocalDay(day), 1))
-  return `Diktat von ${formatDictationDay(day, today)}, ‹morgen› = ${formatDictationDay(tomorrow, today)}`
+  return `Erfasst am ${formatDictationDay(day, today)}, ‹morgen› = ${formatDictationDay(tomorrow, today)}`
 }
 
 // ── Auswahl unter Kandidaten ─────────────────────────────────────────────────

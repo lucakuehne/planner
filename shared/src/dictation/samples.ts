@@ -248,6 +248,8 @@ function refsOf(draft: DictationSampleDraft): DictationShopRef[] {
 }
 
 const ONLINE_SUFFIX = ' (online)'
+/** Zusatz eines Orts, der auf mehrere passte. */
+export const AMBIGUOUS_SUFFIX = ' (mehrdeutig)'
 
 function shopText(ref: DictationShopRef, names: ReadonlyMap<string, string>): string {
   switch (ref.kind) {
@@ -256,7 +258,7 @@ function shopText(ref: DictationShopRef, names: ReadonlyMap<string, string>): st
     case 'NEW':
       return ref.online ? `${ref.newShop}${ONLINE_SUFFIX}` : ref.newShop
     case 'AMBIGUOUS':
-      return `${ref.query} (mehrdeutig)`
+      return `${ref.query}${AMBIGUOUS_SUFFIX}`
   }
 }
 
@@ -367,16 +369,30 @@ export function sampleChanges(
   return changes
 }
 
-/** Eine Karte, wie sie gespeichert wird: Ergebnis, Korrekturen, beide Seiten. */
+/**
+ * Eine Karte, wie sie gespeichert wird: Ergebnis, Korrekturen, beide Seiten.
+ * Beantwortete Rückfragen stehen dabei, zählen aber nicht als Bearbeitung.
+ */
 export function sampleCardOf(
   card: DictationSampleWireCard,
   names: ReadonlyMap<string, string>,
 ): DictationSampleCard {
   const proposed = sampleSideOf(card.proposed, names)
   const adopted = card.adopted && sampleSideOf(card.adopted, names)
-  const changes = adopted ? sampleChanges(proposed, adopted) : []
+  const answered = new Set(card.answered)
+  const changes = (adopted ? sampleChanges(proposed, adopted) : []).map((change) =>
+    answered.has(change.field) ? { ...change, answered: true } : change,
+  )
+  // Bei anderer Art fehlen die Felder der neuen Art oben: Beantwortetes gehört trotzdem dazu.
+  if (adopted && adopted.kind !== proposed.kind) {
+    for (const field of answered) {
+      const after = adopted.values[field]
+      if (field in proposed.values || comparable(field, after) === '') continue
+      changes.push({ field, before: null, after: after!, answered: true })
+    }
+  }
   const separate = card.separate.map((draft) => sampleSideOf(draft, names))
-  const edited = changes.length > 0 || separate.length > 0
+  const edited = changes.some((change) => !change.answered) || separate.length > 0
   return {
     entryId: card.entryId,
     result: edited ? 'EDITED' : adopted === null ? 'DISCARDED' : 'KEPT',

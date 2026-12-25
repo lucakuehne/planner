@@ -52,7 +52,7 @@ import { remainingVoiceSeconds, voiceButtonState, voiceMaxSecondsOf } from '@/li
  * kommt höchstens eine Änderung genau dieses Eintrags mit «vorher → nachher»
  * und «Übernehmen». Übernommen wird wie jede Änderung per Diktat (Verlauf,
  * Regeln, Rückgängig). Gesagtes zu anderen Einträgen fällt weg: «Der Rest
- * bitte über Diktat».
+ * bitte über ‹Erfassen›».
  *
  * Ohne Empfang bleibt der Text stehen; nachgeschickt wird nichts.
  */
@@ -157,7 +157,7 @@ const announcement = computed(() => {
           ...(red.value ? ['Bitte genauer sagen oder die Knöpfe nutzen.'] : []),
         ]
       : ['Dazu war nichts für diesen Eintrag dabei.']
-    if (rest.value) parts.push('Der Rest bitte über Diktat.')
+    if (rest.value) parts.push('Der Rest bitte über «Erfassen».')
     return parts.join(' ')
   }
   return error.value ? '' : notice.value
@@ -371,7 +371,7 @@ const liveText = computed(() =>
         {{ liveText }}
       </p>
       <p :id="`${id}-help`" class="text-xs text-muted-foreground">
-        Gilt nur für diesen Eintrag; zählt wie ein Diktat.
+        Gilt nur für diesen Eintrag; zählt zum Tageslimit.
       </p>
       <p v-if="voice.notice.value" class="text-sm text-muted-foreground" role="status">
         {{ voice.notice.value.text }}
@@ -420,7 +420,7 @@ const liveText = computed(() =>
       </template>
       <p v-else>Dazu war nichts für diesen Eintrag dabei.</p>
       <p v-if="rest" class="text-muted-foreground" data-testid="completeness-voice-rest">
-        Der Rest bitte über Diktat.
+        Der Rest bitte über «Erfassen».
       </p>
       <div v-if="card" class="flex gap-2">
         <Button

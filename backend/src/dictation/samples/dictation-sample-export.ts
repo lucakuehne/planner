@@ -1,4 +1,5 @@
 import {
+  AMBIGUOUS_SUFFIX,
   APP_TIMEZONE,
   DICTATION_DATE_BASES,
   localDateOf,
@@ -26,6 +27,9 @@ import { loadContextNames } from '../dictation-context-names'
  * Ergänzt die Person ein Feld, das die KI leer liess, ist unklar, ob es gesagt
  * wurde: Es wird erwartet und in `checkByHand` genannt. Nicht so das Ende eines
  * Termins: Das verlangt die App, und die KI darf es nie erfinden.
+ *
+ * Antworten auf Rückfragen sagen nichts über einen Fehler der KI: Erwartet wird
+ * dort, was sie vorschlug (`withoutAnswers`).
  */
 
 type EvalCase = DictationSampleExport['cases'][number]
@@ -227,6 +231,38 @@ function endOnlyFromPerson(
   return unsaid && (field === 'endTime' || (field === 'endDate' && !said(model.endDate)))
 }
 
+/**
+ * Beantwortete Felder zurück auf den Vorschlag: «um acht» war mit 08:00 richtig
+ * verstanden, auch wenn die Person auf 20:00 wechselte, und ein nie gesagtes
+ * Ende bleibt leer. Von einem mehrdeutigen Ort bleibt das gehörte Wort. Nur die
+ * Art gilt wie gewählt; dann gibt es zu ihren Feldern keinen Vorschlag, und was
+ * die KI dazu sagte, prüft man von Hand.
+ */
+function withoutAnswers(
+  card: DictationSampleCard,
+  model: DictationModelEntry | undefined,
+  checkByHand: string[],
+): DictationSampleCard {
+  if (!card.adopted) return card
+  const heard = (name: string) =>
+    name.endsWith(AMBIGUOUS_SUFFIX) ? name.slice(0, -AMBIGUOUS_SUFFIX.length) : name
+  const values = { ...card.adopted.values }
+  const changes = card.changes.filter(({ field, before, answered }) => {
+    if (!answered || field === 'kind') return true
+    const target = FIELDS[card.adopted!.kind]?.[field]
+    if (target && !(field in card.proposed.values) && model && said(model[target[0]])) {
+      checkByHand.push(`${String(card.adopted!.values.title ?? '').trim()}: ${target[0]}`)
+    }
+    values[field] = Array.isArray(before)
+      ? before.map(heard)
+      : typeof before === 'string'
+        ? heard(before)
+        : before
+    return false
+  })
+  return { ...card, changes, adopted: { ...card.adopted, values } }
+}
+
 function expectedEntry(
   card: DictationSampleCard,
   model: DictationModelEntry | undefined,
@@ -287,6 +323,11 @@ function expectedEntry(
     if (target && isBlank(before) && !isBlank(after) && !endOnlyFromPerson(field, card, model)) {
       checkByHand.push(`${String(adopted.values.title ?? '').trim()}: ${target[0]}`)
     }
+  }
+
+  // Die Art hat die Person auf eine Frage hin gewählt: Ob sie gesagt war, zeigt nur der Text.
+  if (card.changes.some(({ field, answered }) => field === 'kind' && answered)) {
+    checkByHand.push(`${String(adopted.values.title ?? '').trim()}: kind`)
   }
 
   let title = String(adopted.values.title ?? '')
@@ -362,6 +403,7 @@ export function evalCaseOf(
   const checkByHand: string[] = []
   const known = (side: DictationSampleSide) => withKnownPlaces(side, places.shops)
   const entries = sample.outcome
+    .map((card, index) => withoutAnswers(card, sample.modelOutput[index], checkByHand))
     .flatMap((card, index) => [
       expectedEntry(
         { ...card, adopted: card.adopted && known(card.adopted) },

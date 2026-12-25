@@ -1,5 +1,10 @@
 # Spezifikation: Erfassen – ein Ort für Diktat und «+ Neu»
 
+> **Hinweis (25.12.2026, `docs/entwurf-rueckfragen.md`, 12):** Fenster und Seite heissen **«Erfassen»**
+> (vorher «Neu erfassen»), der erste Reiter **«Sprechen»** (vorher «Diktat»), der zweite weiterhin
+> **«Manuell»**. Auch der Abschnitt in den Einstellungen heisst «Erfassen». Adressen bleiben:
+> `/erfassen`, `?art=diktat`, `#diktat`. Wo die Abschnitte unten die alten Namen nennen, gelten die neuen.
+
 > **Hinweis (22.12.2026, Abschnitt 20):** «Neu erfassen» beginnt **immer mit dem Diktat**. Die
 > Formulare stehen unter dem zweiten, unauffälligen Reiter **«Manuell»** (Auswahl Termin · Aufgabe ·
 > Besorgung · Sendung, dann das Formular, «‹ Andere Art» zurück). Die zuletzt genutzte Art wird nicht

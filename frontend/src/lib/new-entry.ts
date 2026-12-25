@@ -32,12 +32,12 @@ export type NewEntryKind = (typeof NEW_ENTRY_KINDS)[number]
 export const ENTRY_KINDS = ['dictation', 'manual', ...NEW_ENTRY_KINDS] as const
 export type EntryKind = (typeof ENTRY_KINDS)[number]
 
-/** Die zwei Reiter, Diktat zuerst. */
+/** Die zwei Reiter, «Sprechen» zuerst. */
 export const ENTRY_TABS = ['dictation', 'manual'] as const
 export type EntryTab = (typeof ENTRY_TABS)[number]
 
 export const ENTRY_LABELS: Record<EntryKind, string> = {
-  dictation: 'Diktat',
+  dictation: 'Sprechen',
   manual: 'Manuell',
   event: 'Termin',
   task: 'Aufgabe',

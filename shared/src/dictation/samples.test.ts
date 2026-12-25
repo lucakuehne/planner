@@ -3,6 +3,7 @@ import type { DictationChangeDraft, DictationDraft } from '../contracts/dictatio
 import {
   dictationSampleDraftSchema,
   dictationSampleRequestSchema,
+  dictationSampleWireCardSchema,
   type DictationSampleWireCard,
 } from '../contracts/dictation-samples.js'
 import { SHOPS, context, modelEntry, said } from './__fixtures__/entwurf.js'
@@ -30,6 +31,7 @@ function card(
   adopted: DictationDraft | null,
   duplicate = false,
   separate: DictationDraft[] = [],
+  answered: string[] = [],
 ) {
   const wire: DictationSampleWireCard = {
     entryId: '00000000-0000-4000-8000-000000000001',
@@ -38,6 +40,7 @@ function card(
     adopted: adopted && toAdoptedSampleDraft(adopted, toSampleDraft(proposed)!),
     duplicate,
     separate: separate.map((draft) => toSampleDraft(draft)!),
+    answered,
   }
   return sampleCardOf(wire, names)
 }
@@ -142,6 +145,55 @@ describe('Korrekturen', () => {
     expect(rechecked).toMatchObject({ shops: [{ kind: 'MATCH', shopId: 'landi' }], relist: true })
     names.set('landi', 'LANDI')
     expect(card(item, rechecked).result).toBe('KEPT')
+  })
+})
+
+describe('Beantwortete Rückfragen', () => {
+  const moved = applyDraftEdit(task, { dueDate: '2026-12-11' }, edit)
+  const change = { field: 'dueDate', before: '2026-12-04', after: '2026-12-11' }
+
+  it('sind keine Korrektur, stehen aber dabei', () => {
+    expect(card(task, moved, false, [], ['dueDate'])).toMatchObject({
+      result: 'KEPT',
+      changes: [{ ...change, answered: true }],
+    })
+    // Von einem älteren Gerät: zählt wie bisher.
+    expect(card(task, moved)).toMatchObject({ result: 'EDITED', changes: [change] })
+    expect(card(task, moved).changes[0]).not.toHaveProperty('answered')
+  })
+
+  it('beantwortet und von Hand geändert: bearbeitet', () => {
+    const both = applyDraftEdit(moved, { title: 'Offerte Maler' }, edit)
+    const result = card(task, both, false, [], ['dueDate', 'fromDate'])
+    expect(result.result).toBe('EDITED')
+    expect(result.changes).toEqual([
+      { field: 'title', before: 'Offerte prüfen', after: 'Offerte Maler' },
+      { ...change, answered: true },
+    ])
+    expect(card(task, moved, false, [task], ['dueDate']).result).toBe('EDITED')
+    expect(card(task, null, false, [], ['dueDate'])).toMatchObject({
+      result: 'DISCARDED',
+      changes: [],
+    })
+  })
+
+  it('bei anderer Art stehen die beantworteten Felder der neuen Art dabei', () => {
+    const entry = modelEntry({ kind: 'UNKNOWN', title: 'Offerte prüfen' })
+    const untyped = draftFromModelEntry(entry, ctx)
+    const adopted = applyDraftEdit(task, { dueDate: '2026-12-11' }, edit)
+    const result = card(untyped, adopted, false, [], ['kind', 'dueDate', 'fromDate'])
+    expect(result.result).toBe('KEPT')
+    expect(result.changes).toEqual([
+      { field: 'kind', before: 'UNTYPED', after: 'TASK', answered: true },
+      { field: 'dueDate', before: null, after: '2026-12-11', answered: true },
+    ])
+  })
+
+  it('fehlt oder ist kaputt: die Probe kommt trotzdem an', () => {
+    const wire = { entryId: '00000000-0000-4000-8000-000000000001', modelEntry: {} }
+    const sent = { ...wire, proposed: toSampleDraft(task), adopted: null }
+    expect(dictationSampleWireCardSchema.parse(sent).answered).toEqual([])
+    expect(dictationSampleWireCardSchema.parse({ ...sent, answered: 7 }).answered).toEqual([])
   })
 })
 

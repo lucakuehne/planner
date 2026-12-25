@@ -447,7 +447,7 @@ describe('DictationParseService.parse', () => {
     expect(await httpError(t.service.parse(ctx, parseRequest()))).toMatchObject({
       status: 429,
       code: 'DICTATION_DAILY_LIMIT',
-      message: expect.stringContaining('50 Diktate'),
+      message: expect.stringContaining('50 Texte'),
     })
     expect(t.runsService.insertPending).not.toHaveBeenCalled()
     expect(t.createMessage).not.toHaveBeenCalled()

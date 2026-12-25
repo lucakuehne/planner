@@ -630,7 +630,7 @@ const SELECT =
   'flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm max-md:h-11 max-md:text-base'
 
 const title = computed(() => {
-  if (draftMode.value) return 'Sendung aus dem Diktat'
+  if (draftMode.value) return 'Sendung aus der Prüfliste'
   if (!isEdit.value) return 'Neue Sendung'
   return shipment.value?.title ?? 'Sendung'
 })

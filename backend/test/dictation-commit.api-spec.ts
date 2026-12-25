@@ -173,7 +173,7 @@ describe('Eintrag für Eintrag', () => {
         code: 'INVALID',
         path: 'kind',
         message:
-          'Diese alte Hinweiskarte ändert nichts. Bitte das Diktat neu aufteilen oder im Planer ändern.',
+          'Diese alte Hinweiskarte ändert nichts. Bitte den Text neu aufteilen oder im Planer ändern.',
       },
     })
     expect(results[3]).toMatchObject({ id: null, error: { code: 'INVALID', path: 'kind' } })

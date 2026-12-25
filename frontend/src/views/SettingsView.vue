@@ -125,7 +125,7 @@ const voiceText = computed(() => {
   const perRecording = formatVoiceMinutes(status.maxSeconds)
   const perDay = Math.round(status.dailySeconds / 60)
   return (
-    'Mit dem Mikrofon-Knopf im Diktat-Feld erkennt Deepgram deine Sprache live. Ton und Text ' +
+    'Mit dem Mikrofon-Knopf im Textfeld erkennt Deepgram deine Sprache live. Ton und Text ' +
     'gehen direkt von deinem Gerät zu Deepgram, werden dort nicht gespeichert und nicht zum Training ' +
     'benutzt; die Namen deiner Orte und Tags gehen als Stichwörter mit. Eine Aufnahme dauert ' +
     `höchstens ${perRecording}, zusammen höchstens ${perDay} Minuten am Tag. Die ` +
@@ -434,13 +434,13 @@ async function submitStatuses(): Promise<void> {
       </Card>
     </section>
 
-    <!-- ── Diktat ───────────────────────────────────────────────────────── -->
+    <!-- ── Erfassen ─────────────────────────────────────────────────────── -->
     <section id="diktat" class="scroll-mt-4 space-y-3">
       <div>
-        <h2 class="text-lg font-medium">Diktat</h2>
+        <h2 class="text-lg font-medium">Erfassen</h2>
         <p class="text-sm text-muted-foreground">
-          Alles in einem Zug diktieren: bei schmalem Bildschirm (Telefon hochkant) über den runden
-          Knopf (Reiter «Diktat»), sonst über «+ Neu».
+          Alles in einem Zug sagen oder schreiben: bei schmalem Bildschirm (Telefon hochkant) über
+          den runden Knopf (Reiter «Sprechen»), sonst über «+ Neu».
           <template v-if="voiceText">{{ voiceText }}</template>
           Claude teilt den Text in Aufgaben, Termine, Besorgungen und Sendungen auf, und du prüfst,
           bevor etwas angelegt wird. Ohne Empfang merkt sich die App den Text und teilt ihn auf,

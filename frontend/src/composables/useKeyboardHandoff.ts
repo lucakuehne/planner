@@ -30,7 +30,7 @@ function proxyElement(): HTMLInputElement {
   const input = document.createElement('input')
   input.type = 'text'
   input.setAttribute('data-focus-proxy', '')
-  input.setAttribute('aria-label', 'Neu erfassen')
+  input.setAttribute('aria-label', 'Erfassen')
   input.setAttribute('autocomplete', 'off')
   input.setAttribute('autocorrect', 'off')
   input.setAttribute('autocapitalize', 'off')

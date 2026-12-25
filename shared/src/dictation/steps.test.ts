@@ -332,6 +332,7 @@ describe('Aufbewahrte Diktate', () => {
         adopted: adopted && toSampleDraft(adopted),
         duplicate: false,
         separate: separate.map((draft) => toSampleDraft(draft)!),
+        answered: [],
       },
       new Map(),
     )
@@ -352,6 +353,7 @@ describe('Aufbewahrte Diktate', () => {
         adopted: toSampleDraft({ ...task, steps: [...dazu.steps] }),
         duplicate: false,
         separate: [],
+        answered: [],
       },
       new Map(),
     )

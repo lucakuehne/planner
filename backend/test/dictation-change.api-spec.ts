@@ -568,6 +568,33 @@ describe('Termine', () => {
     expect((await event(luca, physio.id)).status).toBe('PLANNED')
   })
 
+  it('ganztägig mit Uhrzeit, aber ohne Ende: abgelehnt mit Grund, nichts geändert', async () => {
+    const ferien = await createEvent(luca, {
+      title: 'Ferien',
+      isAllDay: true,
+      startDate: '2026-12-07',
+      endDate: '2026-12-07',
+    })
+    const before = await event(luca, ferien.id)
+    const target = await found(luca, { title: 'Ferien', targetKind: 'EVENT' })
+    const failed = await commitChange(luca, changeCard(target, 'UPDATE', { startTime: '14:00' }))
+    expect(failed).toMatchObject({
+      status: 'FAILED',
+      error: { code: 'INVALID', message: 'Ende fehlt', path: 'endTime' },
+    })
+    expect(await event(luca, ferien.id)).toEqual(before)
+    const changed = await commitChange(
+      luca,
+      changeCard(target, 'UPDATE', { startTime: '14:00', endTime: '15:00' }),
+    )
+    expect(changed.status).toBe('CHANGED')
+    expect(await event(luca, ferien.id)).toMatchObject({
+      isAllDay: false,
+      startsAt: '2026-12-07T13:00:00.000Z',
+      endsAt: '2026-12-07T14:00:00.000Z',
+    })
+  })
+
   it('Serienvorkommen verschieben: nur dieses, andere unverändert, Rückgängig', async () => {
     await createEvent(luca, {
       title: 'Training',

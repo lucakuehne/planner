@@ -380,7 +380,7 @@ const stateLine = computed(() => {
 
 <template>
   <ProcurementDialogFrame
-    :title="draftMode ? 'Artikel aus dem Diktat' : isEdit ? 'Artikel' : 'Neuer Artikel'"
+    :title="draftMode ? 'Artikel aus der Prüfliste' : isEdit ? 'Artikel' : 'Neuer Artikel'"
     :subtitle="draftMode && dictationDraft?.fragment ? `‹${dictationDraft.fragment}›` : undefined"
     testid="item-dialog"
     :embedded="embedded"

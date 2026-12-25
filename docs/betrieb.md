@@ -177,7 +177,7 @@ Während der Aufnahme nicht sperren und nicht die App wechseln: Das beendet die 
 
 ### Aufbewahrte Diktate
 
-Damit sich die Erkennung verbessern lässt, speichert der Server jedes übernommene oder verworfene Diktat in der Tabelle `dictation_samples`: ganzer Text, Vorschlag der KI, was daraus wurde, Zeitpunkt. Standardmässig **ein**, je Person abschaltbar (Einstellungen → Diktat), auch für bestehende Personen ab dem Ausrollen.
+Damit sich die Erkennung verbessern lässt, speichert der Server jedes übernommene oder verworfene Diktat in der Tabelle `dictation_samples`: ganzer Text, Vorschlag der KI, was daraus wurde, Zeitpunkt. Standardmässig **ein**, je Person abschaltbar (Einstellungen → Erfassen), auch für bestehende Personen ab dem Ausrollen.
 
 - **Frist:** 90 Tage (wählbar 30/90/365). Der stündliche Auftrag `dictation.cleanup` löscht Abgelaufenes; «Behalten» und Messfälle sind ausgenommen. Eine kürzere Frist gilt auch für schon Aufbewahrtes. Mit `JOBS_ENABLED=false` läuft nichts ab.
 - **Sicht:** In der App sieht jede Person nur ihre eigenen, auch Verwalter nur ihre. Wer Zugriff auf die Datenbank hat, kann sie lesen.

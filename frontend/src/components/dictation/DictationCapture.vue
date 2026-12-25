@@ -44,7 +44,7 @@ import DictationVoiceButton from './DictationVoiceButton.vue'
  * auf dem Gerät gesichert.
  *
  * `compact` ist die Form in der Prüfliste: ein weiteres Diktat
- * («+ Noch etwas diktieren») oder ein Diktat, das neu aufgeteilt wird.
+ * («+ Noch etwas erfassen») oder ein Diktat, das neu aufgeteilt wird.
  * Ohne `section` entsteht der Abschnitt mit dem ersten Zeichen. `layout`
  * `dialog` (Fenster «Neu erfassen», ab `md`) macht das grosse Feld höher; es
  * füllt das Fenster fester Höhe, ohne automatisches Wachsen, ein langer Text
@@ -146,7 +146,7 @@ const usage = computed(() => {
   const status = dictation.status.data.value
   const lines: string[] = []
   if (status && status.enabled && showUsage(status)) {
-    lines.push(`Heute ${status.usedToday} von ${status.dailyLimit} Diktaten`)
+    lines.push(`Heute ${status.usedToday} von ${status.dailyLimit} Texten aufgeteilt`)
   }
   if (voiceStatus.value && showVoiceUsage(voiceStatus.value)) {
     lines.push(voiceUsageLine(voiceStatus.value))
@@ -163,8 +163,8 @@ const action = computed(() =>
 )
 const placeholder = computed(() =>
   props.compact
-    ? '+ Noch etwas diktieren'
-    : 'Einfach alles diktieren: Termine, Aufgaben, Einkäufe, Pakete …',
+    ? '+ Noch etwas erfassen'
+    : 'Einfach alles sagen oder schreiben: Termine, Aufgaben, Einkäufe, Pakete …',
 )
 const inDialog = computed(() => props.layout === 'dialog')
 
@@ -172,7 +172,7 @@ const inDialog = computed(() => props.layout === 'dialog')
  * Über der Bildschirmtastatur bleiben (24.12.2026, `docs/spec-erfassen.md`,
  * 21): Auf der Seite `/erfassen` klebt die Knopfzeile mit offener Tastatur
  * unten über ihr, und das grosse Feld schrumpft auf den sichtbaren Rest. In
- * der Prüfliste («+ Noch etwas diktieren») und im Fenster rollt
+ * der Prüfliste («+ Noch etwas erfassen») und im Fenster rollt
  * `useKeepAboveKeyboard` die Knöpfe beim Fokussieren über die Tastatur.
  */
 const actions = ref<HTMLElement | null>(null)
@@ -456,7 +456,9 @@ function remove(): void {
     </template>
 
     <template v-else>
-      <label :for="id" class="sr-only">{{ compact ? 'Noch etwas diktieren' : 'Diktat' }}</label>
+      <label :for="id" class="sr-only">{{
+        compact ? 'Noch etwas erfassen' : 'Sprechen oder schreiben'
+      }}</label>
       <textarea
         v-show="!liveParts"
         :id="id"
@@ -485,7 +487,7 @@ function remove(): void {
         class="block w-full overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-input bg-background px-3 py-2 text-base"
         :class="[fieldSize, compact && 'min-h-24']"
         aria-live="off"
-        :aria-label="compact ? 'Noch etwas diktieren, Aufnahme läuft' : 'Diktat, Aufnahme läuft'"
+        :aria-label="compact ? 'Noch etwas erfassen, Aufnahme läuft' : 'Aufnahme läuft'"
         role="textbox"
         aria-readonly="true"
         aria-multiline="true"
@@ -522,10 +524,10 @@ function remove(): void {
         <span :class="tooLong && 'font-medium text-destructive'">{{ counter }}</span>
       </div>
       <p v-if="tooLong" class="shrink-0 text-sm text-destructive" role="alert">
-        Bitte in zwei Diktate aufteilen
+        Bitte in zwei Texte aufteilen
       </p>
       <p v-else-if="disabledService && section" class="shrink-0 text-sm text-muted-foreground">
-        Die Diktat-Erfassung ist nicht eingerichtet. Dein Text bleibt gespeichert.
+        Das Aufteilen ist nicht eingerichtet. Dein Text bleibt gespeichert.
       </p>
 
       <!-- Hinweise des Mikrofons: gesperrt, Meldung der letzten Aufnahme, Sperre von «Aufteilen». -->

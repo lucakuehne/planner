@@ -1,5 +1,14 @@
 # Spezifikation: Diktat-Erfassung, Stufe 1
 
+> **Hinweis (25.12.2026, Rückfragen, `docs/entwurf-rueckfragen.md`, 12):** Karten der Prüfliste fragen
+> fehlende Pflichtangaben mit Antwortknöpfen nach und bieten bei Annahmen den zweiten Wert an. Eine Marke,
+> die schon als Rückfrage dasteht, entfällt daneben. «n übernehmen» zählt nur, was wirklich gesendet wird;
+> daneben steht «n Fragen offen» bzw. «n Karten unvollständig». Der Geräte-Entwurf trägt neu das
+> freiwillige Feld `answers` je Karte (Unlesbares kostet nur die Antworten, nie die Karte), aufbewahrte
+> Diktate je Karte `answered`. In der Oberfläche heisst der Bereich **«Erfassen»**, der Reiter
+> **«Sprechen»**. Der Hinweis zur Wiederholung lautet neu «Wiederholung wird nicht eingerichtet» (früher
+> «Wiederholung in den Details einstellen», so noch unten). Schema und Anleitung an die KI sind unverändert.
+
 > **Hinweis (25.12.2026, Abläufe):** Das Schema an die KI hat neu 29 Eigenschaften und 2746 Zeichen
 > (`stepsInOrder`, `stepWaits`). Schritte können aufeinander folgen und Wartezeiten tragen, eine Aufgabe
 > ohne Schritte bekommt eine passende Vorlage vorgeschlagen, und «Einkauf ‹Ort›» wird ein Gang, wenn das

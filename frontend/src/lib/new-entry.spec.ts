@@ -44,8 +44,8 @@ const throwingStorage = {
 }
 
 describe('Arten und Reiter', () => {
-  it('haben zwei Reiter: Diktat zuerst, dann Manuell', () => {
-    expect(ENTRY_TABS.map((tab) => ENTRY_LABELS[tab])).toEqual(['Diktat', 'Manuell'])
+  it('haben zwei Reiter: Sprechen zuerst, dann Manuell', () => {
+    expect(ENTRY_TABS.map((tab) => ENTRY_LABELS[tab])).toEqual(['Sprechen', 'Manuell'])
   })
 
   it('zeigen unter «Manuell» Termin, Aufgabe, Besorgung, Sendung', () => {

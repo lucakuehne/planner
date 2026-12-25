@@ -295,7 +295,7 @@ describe('Alter (B.7)', () => {
       lastError: {
         code: DICTATION_QUEUE_EXPIRED,
         message:
-          'Dieses Diktat ist älter als 7 Tage und wurde nicht automatisch aufgeteilt. Zeitangaben wie ‹morgen› würden jetzt ab heute gerechnet. Bitte prüfe den Text und teile ihn neu auf.',
+          'Dieser Text ist älter als 7 Tage und wurde nicht automatisch aufgeteilt. Zeitangaben wie ‹morgen› würden jetzt ab heute gerechnet. Bitte prüfe den Text und teile ihn neu auf.',
       },
     })
     expect(next.sections[1]).toBe(other)
@@ -421,7 +421,7 @@ describe('queuedStatusText und queueOutcomeNotice (B.8)', () => {
       queuedStatusText(section({ lastError: { code: 'DICTATION_BUSY', message: 'x' } }), {
         online: true,
       }),
-    ).toBe('Ein anderes Diktat wird gerade aufgeteilt. Deins folgt automatisch.')
+    ).toBe('Ein anderer Text wird gerade aufgeteilt. Deiner folgt automatisch.')
     expect(queuedStatusText(section(), { online: true })).toBe('Wird gleich aufgeteilt …')
     expect(QUEUED_SAVED_LINE).toBe('Dein Text bleibt gespeichert.')
   })
@@ -435,7 +435,7 @@ describe('queuedStatusText und queueOutcomeNotice (B.8)', () => {
         after: section({ state: 'REVIEW' }),
         response: null,
       }),
-    ).toEqual({ title: 'Diktat aufgeteilt', body: 'Bereit zur Prüfung.', action: 'REVIEW' })
+    ).toEqual({ title: 'Text aufgeteilt', body: 'Bereit zur Prüfung.', action: 'REVIEW' })
     expect(
       queueOutcomeNotice({
         kind: 'LEFT_QUEUE',
@@ -448,7 +448,7 @@ describe('queuedStatusText und queueOutcomeNotice (B.8)', () => {
         response: null,
       }),
     ).toEqual({
-      title: 'Diktat nicht aufgeteilt',
+      title: 'Text nicht aufgeteilt',
       body: 'Die KI hat nicht rechtzeitig …',
       action: 'SHOW',
     })
@@ -663,7 +663,7 @@ describe('sendSection (B.4.2)', () => {
       lastError: { code: DICTATION_QUEUE_EXPIRED },
     })
     expect(fake.stored()?.sections[0]?.state).toBe('DRAFT')
-    expect(queueOutcomeNotice(outcome)?.title).toBe('Diktat nicht aufgeteilt')
+    expect(queueOutcomeNotice(outcome)?.title).toBe('Text nicht aufgeteilt')
   })
 
   it('eine andere gespeicherte parseId (zweiter Tab) wird gesendet', async () => {

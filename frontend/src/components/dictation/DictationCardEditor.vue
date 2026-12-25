@@ -18,6 +18,7 @@ import DictationPlacesField from './DictationPlacesField.vue'
 import DictationStepsField from './DictationStepsField.vue'
 import { injectDictation } from '@/composables/useDictation'
 import type { DictationCard } from '@/lib/dictation-drafts'
+import { askedShopIndex } from '@/lib/dictation-review'
 
 /**
  * Eine Karte bearbeiten, ohne die Prüfliste zu verlassen: die Hauptfelder
@@ -176,6 +177,9 @@ function shopOptions(
   return options
 }
 
+/** Das Ziel von «andere» unter mehreren Orten. */
+const askedShop = computed(() => askedShopIndex(props.card))
+
 /** Ein Ort einer Besorgung (der erste ist der Hauptort); «ohne Ort» entfernt ihn. */
 function editItemShop(index: number, event: Event): void {
   if (draft.value.kind !== 'ITEM') return
@@ -274,6 +278,7 @@ const shipmentDateField = computed(() => {
         <span :id="fieldId('places-label')" class="text-xs text-muted-foreground"> Orte </span>
         <DictationPlacesField
           :id="fieldId('places')"
+          data-ask-field="places"
           :model-value="draft.places"
           :shops="shops"
           :aria-labelledby="fieldId('places-label')"
@@ -340,6 +345,7 @@ const shipmentDateField = computed(() => {
             <label :for="fieldId('end')" class="text-xs text-muted-foreground">Ende</label>
             <input
               :id="fieldId('end')"
+              data-ask-field="endTime"
               type="time"
               :value="draft.endTime ?? ''"
               :class="INPUT"
@@ -392,6 +398,7 @@ const shipmentDateField = computed(() => {
         </label>
         <select
           :id="fieldId('shop')"
+          :data-ask-field="askedShop === 0 ? 'shops' : undefined"
           :value="shopValue(draft.shops[0] ?? null)"
           :class="INPUT"
           @change="editItemShop(0, $event)"
@@ -417,6 +424,7 @@ const shipmentDateField = computed(() => {
         </label>
         <select
           :id="fieldId(`shop-${index + 1}`)"
+          :data-ask-field="askedShop === index + 1 ? 'shops' : undefined"
           :value="shopValue(extra)"
           :class="INPUT"
           @change="editItemShop(index + 1, $event)"
@@ -454,6 +462,7 @@ const shipmentDateField = computed(() => {
           <label :for="fieldId('merchant')" class="text-xs text-muted-foreground">Händler</label>
           <select
             :id="fieldId('merchant')"
+            data-ask-field="merchant"
             :value="shopValue(draft.merchant)"
             :class="INPUT"
             @change="editShipmentShop('merchant', $event)"
@@ -468,12 +477,23 @@ const shipmentDateField = computed(() => {
             </option>
           </select>
         </div>
-        <div v-if="draft.shipmentType !== 'EXPECTED'" class="space-y-1">
+        <!-- Eine erwartete Sendung zeigt den Ort nur, wenn einer genannt wurde. -->
+        <div
+          v-if="
+            draft.shipmentType !== 'EXPECTED' || draft.pickupPlace || card.modelEntry.pickupPlace
+          "
+          class="min-w-0 space-y-1"
+        >
           <label :for="fieldId('place')" class="text-xs text-muted-foreground">
-            {{ draft.shipmentType === 'READY' ? 'Abholort' : 'Abgabeort' }}
+            {{
+              draft.shipmentType === 'READY' || draft.shipmentType === 'EXPECTED'
+                ? 'Abholort'
+                : 'Abgabeort'
+            }}
           </label>
           <select
             :id="fieldId('place')"
+            data-ask-field="pickupPlace"
             :value="shopValue(draft.pickupPlace)"
             :class="INPUT"
             @change="editShipmentShop('pickupPlace', $event)"

@@ -241,7 +241,7 @@ export const DICTATION_HINT_CODES = [
 ] as const
 export type DictationHintCode = (typeof DICTATION_HINT_CODES)[number]
 export const DICTATION_HINT_TEXTS: Record<DictationHintCode, string> = {
-  RECURRENCE: 'Wiederholung in den Details einstellen',
+  RECURRENCE: 'Wiederholung wird nicht eingerichtet',
   TASK_TIME: 'Uhrzeit im Kalender einplanen',
   SERIES_ONLY_THIS: 'Nur dieser Termin; die ganze Serie im Kalender ändern',
   STEPS_REPEATED: 'Zweimal genannt, kommt nur einmal dazu',
@@ -746,7 +746,7 @@ export const dictationParseRequestSchema = z.object({
     .string()
     .trim()
     .min(1, 'Der Text ist leer.')
-    .max(DICTATION_MAX_TEXT_CHARS, 'Bitte in zwei Diktate aufteilen.'),
+    .max(DICTATION_MAX_TEXT_CHARS, 'Bitte in zwei Texte aufteilen.'),
   /** Gerätezeit beim Absenden. Mehr als 5 min in der Zukunft oder 7 Tage zurück → Serverzeit. */
   dictatedAt: isoDateTime,
   /**
@@ -769,7 +769,7 @@ export const dictationResultPayloadSchema = z.object({
   truncated: z.boolean(),
   /**
    * Nur mit `target` (Paket V2): so viele erkannte Einträge betrafen nicht den
-   * festen Eintrag und fielen weg («Der Rest bitte über Diktat»). Fehlt bei
+   * festen Eintrag und fielen weg («Der Rest bitte über ‹Erfassen›»). Fehlt bei
    * älteren Ergebnissen: 0.
    */
   discarded: z.number().int().min(0).default(0),

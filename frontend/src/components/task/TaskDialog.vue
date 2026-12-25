@@ -334,7 +334,7 @@ const draftPlacesElsewhere = computed(() =>
 )
 const isEdit = computed(() => Boolean(props.task))
 const heading = computed(() => {
-  if (draftMode.value) return 'Aufgabe aus dem Diktat'
+  if (draftMode.value) return 'Aufgabe aus der Prüfliste'
   if (!props.task) return 'Neue Aufgabe'
   return props.task.parentTaskId ? 'Schritt bearbeiten' : 'Aufgabe bearbeiten'
 })

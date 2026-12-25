@@ -43,6 +43,7 @@ function build(
     adopted: DictationSampleDraft | null
     duplicate?: boolean
     separate?: DictationSampleDraft[]
+    answered?: string[]
   }>,
 ) {
   return evalCaseOf(
@@ -52,7 +53,7 @@ function build(
       note: null,
       referenceAt: new Date('2026-12-02T08:15:00Z'),
       modelOutput: cards.map((card) => card.model),
-      outcome: cards.map(({ proposed, adopted, duplicate, separate }, index) =>
+      outcome: cards.map(({ proposed, adopted, duplicate, separate, answered }, index) =>
         sampleCardOf(
           {
             entryId: `${index}`,
@@ -61,6 +62,7 @@ function build(
             adopted,
             duplicate: duplicate ?? false,
             separate: separate ?? [],
+            answered: answered ?? [],
           },
           new Map(),
         ),
@@ -278,6 +280,177 @@ describe('evalCaseOf', () => {
       const result = build([{ model, proposed: event, adopted: { ...event, location: 'Bern' } }])
       expect(result.expected.entries[0]!.fields.location).toEqual({ contains: ['Bern'] })
       expect(result.checkByHand).toEqual(['Zahnarzt: location'])
+    })
+  })
+
+  describe('Antworten auf Rückfragen', () => {
+    const event: DictationSampleDraft = {
+      kind: 'EVENT',
+      title: 'Znacht',
+      allDay: false,
+      date: '2026-12-11',
+      endDate: null,
+      startTime: '08:00',
+      endTime: null,
+      location: null,
+      description: null,
+      busy: true,
+    }
+    const model = {
+      ...EMPTY_MODEL_ENTRY,
+      kind: 'EVENT' as const,
+      title: 'Znacht',
+      date: { value: '2026-12-11', basis: 'NEXT_WEEKDAY' as const, weekday: 5, offset: 0 },
+      startTime: { value: '08:00', basis: 'BARE' as const },
+    }
+    const said = {
+      date: { value: '2026-12-11', basis: 'NEXT_WEEKDAY', weekday: 'FR' },
+      startTime: { value: '08:00', basis: 'BARE' },
+    }
+
+    it('Tag, Zeit und Ende: erwartet wird, was die KI sagte', () => {
+      const adopted = { ...event, date: '2026-12-04', startTime: '20:00', endTime: '22:00' }
+      const answered = ['date', 'endDate', 'startTime', 'endTime']
+      const result = build([{ model, proposed: event, adopted, answered }])
+      expect(result.expected.entries).toEqual([
+        { kind: 'EVENT', titleAny: ['Znacht'], fields: said },
+      ])
+      expect(result.checkByHand).toBeUndefined()
+      // Ohne Kennzeichnung (ältere Probe) wie bisher: eine Korrektur.
+      const [old] = build([{ model, proposed: event, adopted }]).expected.entries
+      expect(old!.fields.startTime).toMatchObject({ value: '20:00', basis: 'EXACT' })
+    })
+
+    it('daneben von Hand Geändertes bleibt eine Korrektur', () => {
+      const adopted = { ...event, title: 'Znacht mit Sandra', startTime: '20:00', location: 'Bern' }
+      const result = build([{ model, proposed: event, adopted, answered: ['startTime'] }])
+      expect(result.expected.entries[0]).toMatchObject({
+        titleAny: ['Znacht mit Sandra'],
+        fields: { startTime: said.startTime, location: { contains: ['Bern'] } },
+      })
+      expect(result.checkByHand).toEqual(['Znacht mit Sandra: location'])
+    })
+
+    it('Sendungsart: weder erwartet noch verboten, das Datum bleibt wie gesagt', () => {
+      const shipment: DictationSampleDraft = {
+        kind: 'SHIPMENT',
+        title: 'Paket',
+        shipmentType: null,
+        merchant: null,
+        pickupPlace: null,
+        expectedOn: '2026-12-04',
+        pickupUntil: null,
+        sendBy: null,
+        tracking: null,
+        note: null,
+        planTask: false,
+      }
+      const result = build([
+        {
+          model: { ...EMPTY_MODEL_ENTRY, kind: 'SHIPMENT', title: 'Paket', expectedOn: FRIDAY },
+          proposed: shipment,
+          adopted: {
+            ...shipment,
+            shipmentType: 'READY',
+            expectedOn: null,
+            pickupUntil: '2026-12-04',
+            planTask: true,
+          },
+          answered: ['shipmentType', 'expectedOn', 'pickupUntil', 'planTask'],
+        },
+      ])
+      expect(result.expected.entries).toEqual([
+        {
+          kind: 'SHIPMENT',
+          titleAny: ['Paket'],
+          fields: { expectedOn: { value: '2026-12-04', basis: 'WEEKDAY', weekday: 'FR' } },
+        },
+      ])
+      expect(result.checkByHand).toBeUndefined()
+    })
+
+    it('Ort: erwartet wird das gehörte Wort', () => {
+      const result = build([
+        {
+          model: { ...EMPTY_MODEL_ENTRY, kind: 'PURCHASE', title: 'Milch', places: ['Coo'] },
+          proposed: {
+            ...item,
+            quantity: null,
+            shops: [{ kind: 'AMBIGUOUS', query: 'Coo', shopIds: ['a', 'b'] }],
+          },
+          adopted: { ...item, quantity: null, shops: [{ kind: 'NEW', newShop: 'Coop City' }] },
+          answered: ['shops'],
+        },
+      ])
+      expect(result.expected.entries[0]!.fields).toEqual({ places: ['Coo'] })
+    })
+
+    it('Art: erwartet wie gewählt, aber von Hand zu prüfen', () => {
+      const result = build([
+        {
+          model: { ...EMPTY_MODEL_ENTRY, title: 'Offerte prüfen' },
+          proposed: { kind: 'UNTYPED', title: 'Offerte prüfen' },
+          adopted: { ...task, dueDate: null },
+          answered: ['kind'],
+        },
+      ])
+      expect(result.expected.entries).toMatchObject([{ kind: 'TASK' }])
+      expect(result.checkByHand).toEqual(['Offerte prüfen: kind'])
+    })
+
+    it('Art und danach mehr: Beantwortetes wird nie zum erwarteten KI-Wert', () => {
+      const after = (
+        entry: Partial<typeof EMPTY_MODEL_ENTRY>,
+        adopted: DictationSampleDraft,
+        answered: string[],
+      ) => {
+        const title = adopted.title
+        const result = build([
+          {
+            model: { ...EMPTY_MODEL_ENTRY, title, ...entry },
+            proposed: { kind: 'UNTYPED', title },
+            adopted,
+            answered: ['kind', ...answered],
+          },
+        ])
+        return { ...result.expected.entries[0], checkByHand: result.checkByHand }
+      }
+      const time = after(
+        { startTime: model.startTime },
+        { ...event, startTime: '20:00', endTime: '21:00' },
+        ['startTime', 'endTime', 'endDate'],
+      )
+      expect(time.fields).not.toHaveProperty('startTime')
+      expect(time.fields).not.toHaveProperty('endTime')
+      expect(time).not.toHaveProperty('mustNotHave')
+      // Das nie gesagte Ende braucht keine Prüfung, die gehörte Zeit schon.
+      expect(time.checkByHand).toEqual(['Znacht: startTime', 'Znacht: kind'])
+
+      const parcel = after(
+        {},
+        {
+          kind: 'SHIPMENT',
+          title: 'Paket',
+          shipmentType: 'RETURN',
+          merchant: null,
+          pickupPlace: null,
+          expectedOn: null,
+          pickupUntil: null,
+          sendBy: null,
+          tracking: null,
+          note: null,
+          planTask: false,
+        },
+        ['shipmentType'],
+      )
+      expect(parcel).toMatchObject({ fields: {}, checkByHand: ['Paket: kind'] })
+
+      const milk = after(
+        { places: ['Migros'] },
+        { ...item, quantity: null, shops: [{ kind: 'NEW', newShop: 'Migros City' }] },
+        ['shops'],
+      )
+      expect(milk).toMatchObject({ fields: {}, checkByHand: ['Milch: places', 'Milch: kind'] })
     })
   })
 

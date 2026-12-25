@@ -1,4 +1,5 @@
 import {
+  answerCard,
   applyDraftEdit,
   chooseTarget as chooseChangeTarget,
   DICTATION_DEFAULT_DAILY_LIMIT,
@@ -14,6 +15,7 @@ import {
   validateChangeDraft,
   validateDraft,
   withLeftOut,
+  type DictationAskId,
   type DictationChangeDraft,
   type DictationChangeOp,
   type DictationChangeValues,
@@ -210,7 +212,7 @@ watch(record, () => {
 
 /**
  * Eine Aufnahme pro Seite: Es gibt mehrere Felder (Hauptfeld, wartende
- * Texte, «+ Noch etwas diktieren»), aufnehmen darf nur eines.
+ * Texte, «+ Noch etwas erfassen»), aufnehmen darf nur eines.
  */
 const voiceTarget = shallowRef<VoiceTarget | null>(null)
 /**
@@ -545,8 +547,8 @@ export function useDictation(options: { runner?: boolean } = {}) {
         commitError.value = null
         if (outcome.response?.truncated) {
           showNotice(
-            'Diktat aufgeteilt',
-            'Höchstens 30 Karten pro Diktat; der Rest fiel weg. Bitte den Rest neu diktieren.',
+            'Text aufgeteilt',
+            'Höchstens 30 Karten pro Text; der Rest fiel weg. Bitte den Rest neu erfassen.',
           )
         }
       }
@@ -1090,6 +1092,37 @@ export function useDictation(options: { runner?: boolean } = {}) {
     void recheck([entryId], false)
   }
 
+  /**
+   * Eine Rückfrage der Karte beantworten (`docs/entwurf-rueckfragen.md`, Stufe
+   * 1). Geht ohne Empfang; was nicht (mehr) angeboten ist, ändert nichts.
+   */
+  function answer(entryId: string, id: DictationAskId, value: string): void {
+    const current = visible()
+    if (!current || committing.value || current.pendingCommit.includes(entryId)) return
+    updateCard(
+      entryId,
+      (card) => {
+        const next = answerCard(card, id, value, {
+          now: new Date(),
+          shops: shopList(),
+          tags: tags.data.value ?? [],
+          kindDay: sectionDayOf(current, card.sectionId, today()),
+        })
+        if (next === card) return card
+        // «Kommt nicht mit (Frist …)» wie bei `editChange` nachführen.
+        const task = next.previousDrafts.TASK
+        if (next.draft.kind !== 'CHANGE' || task?.kind !== 'TASK') {
+          return { ...next, lastError: null }
+        }
+        const draft = withLeftOut(next.draft, task, next.modelEntry, leftOutContext())
+        return { ...next, draft: validateChangeDraft(draft, editContext()), lastError: null }
+      },
+      { reconcile: true },
+    )
+    // Wie `switchKind`: Die neue Art kann ein Duplikat sein.
+    if (id === 'KIND') void recheck([entryId], false)
+  }
+
   // ── Unteraufgaben ───────────────────────────────────────────────────────
 
   /**
@@ -1102,7 +1135,7 @@ export function useDictation(options: { runner?: boolean } = {}) {
     if (!current) return
     if (current.pendingCommit.includes(entryId)) {
       // Vielleicht schon angelegt (Antwort verloren): Getrenntes entstünde doppelt.
-      showNotice('Diktat', 'Vielleicht schon gespeichert. Bitte zuerst nochmals «Übernehmen».')
+      showNotice('Erfassen', 'Vielleicht schon gespeichert. Bitte zuerst nochmals «Übernehmen».')
       return
     }
     const split = splitSteps(current, entryId, newUuid, editContext())
@@ -1114,7 +1147,7 @@ export function useDictation(options: { runner?: boolean } = {}) {
     void recheck([entryId, ...split.added], false)
     const count = split.added.length
     const notice = showNotice(
-      'Diktat',
+      'Erfassen',
       count === 1 ? 'Eine eigene Aufgabe' : `${count} eigene Aufgaben`,
       {
         label: 'Rückgängig',
@@ -1128,7 +1161,7 @@ export function useDictation(options: { runner?: boolean } = {}) {
     const latest = visible()
     const joined = latest && !committing.value ? undoSplit(latest, split, editContext()) : null
     if (!latest || !joined) {
-      showNotice('Diktat', 'Schon übernommen oder geändert, nichts zurückzunehmen.')
+      showNotice('Erfassen', 'Schon übernommen oder geändert, nichts zurückzunehmen.')
       return
     }
     if (
@@ -1187,7 +1220,7 @@ export function useDictation(options: { runner?: boolean } = {}) {
     const targetId = card && addableTarget(card)
     if (!card || !targetId || card.draft.kind !== 'TASK' || adding.value.has(entryId)) return
     if (refused()) {
-      showNotice('Diktat', 'Vielleicht schon gespeichert. Bitte zuerst nochmals «Übernehmen».')
+      showNotice('Erfassen', 'Vielleicht schon gespeichert. Bitte zuerst nochmals «Übernehmen».')
       return
     }
     let result: DictationTargetsResponse['results'][number] | undefined
@@ -1208,7 +1241,7 @@ export function useDictation(options: { runner?: boolean } = {}) {
       })
       result = response.results[0]
     } catch (error) {
-      showNotice('Diktat', error instanceof ApiError ? error.message : NO_SIGNAL_REVIEW)
+      showNotice('Erfassen', error instanceof ApiError ? error.message : NO_SIGNAL_REVIEW)
       return
     } finally {
       adding.value = new Set([...adding.value].filter((id) => id !== entryId))
@@ -1218,13 +1251,13 @@ export function useDictation(options: { runner?: boolean } = {}) {
     if (!latest || refused() || addableTarget(latest) !== targetId) return
     const added = addToTask(latest, targetId, result?.candidates ?? [], editContext())
     if (result?.targetGone || !added) {
-      showNotice('Diktat', 'Diese Aufgabe ist nicht mehr offen.')
+      showNotice('Erfassen', 'Diese Aufgabe ist nicht mehr offen.')
       void recheck([entryId], false)
       return
     }
     const refusal = addRefusal(added.draft)
     if (refusal) {
-      showNotice('Diktat', refusal)
+      showNotice('Erfassen', refusal)
       return
     }
     // Wer inzwischen anderswo tippt oder etwas geöffnet hat, behält den Fokus.
@@ -1371,7 +1404,7 @@ export function useDictation(options: { runner?: boolean } = {}) {
         // bringt die Karten samt `pendingCommit` zurück.
         const now = visible()
         if (!now) return false
-        const { record: next, ...more } = applyCommitResults(now, response.results)
+        const { record: next, ...more } = applyCommitResults(now, response.results, shopList())
         setRecord(next)
         addTally(tally, more)
       } catch (error) {
@@ -1438,7 +1471,7 @@ export function useDictation(options: { runner?: boolean } = {}) {
       if (notice) {
         const undoIds = [...tally.undoEntryIds]
         showNotice(
-          'Diktat übernommen',
+          'Übernommen',
           notice.text,
           notice.undo
             ? {
@@ -1480,7 +1513,7 @@ export function useDictation(options: { runner?: boolean } = {}) {
     const kept = keepSamples(current, null, { delayMs: DISCARD_UNDO_MS + 1000 })
     const what =
       kept.length > 0
-        ? 'Das Diktat bleibt zum Verbessern aufbewahrt (Einstellungen, Diktat).'
+        ? 'Das Diktat bleibt zum Verbessern aufbewahrt (Einstellungen, Erfassen).'
         : 'Text und Karten werden gelöscht.'
     showNotice('Prüfliste verworfen', what, {
       label: 'Rückgängig',
@@ -1534,6 +1567,7 @@ export function useDictation(options: { runner?: boolean } = {}) {
     editUntypedTitle,
     adopt,
     switchKind,
+    answer,
     chooseTarget,
     editChange,
     setChangeOp,

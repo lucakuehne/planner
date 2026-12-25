@@ -156,7 +156,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onDocumentKeydown)
             tabindex="-1"
             class="truncate text-lg font-semibold tracking-tight focus:outline-none"
           >
-            Neu erfassen
+            Erfassen
           </h1>
         </div>
       </template>

@@ -60,7 +60,7 @@ const leaveNote = () => undoButton.value?.$el.focus()
     </Button>
     <p class="text-xs text-muted-foreground">
       Text, Vorschlag und deine Korrekturen kommen auf deinen Server, auch wenn das Aufbewahren
-      ausgeschaltet ist. Ansehen und löschen: Einstellungen, Diktat.
+      ausgeschaltet ist. Ansehen und löschen: Einstellungen, Erfassen.
     </p>
   </div>
   <Button

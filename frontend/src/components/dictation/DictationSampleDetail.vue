@@ -8,7 +8,7 @@ import {
   useUpdateDictationSample,
 } from '@/api/queries'
 import Button from '@/components/ui/Button.vue'
-import { RESULT_LABELS, sampleRows, separateEntries } from '@/lib/dictation-samples'
+import { resultLabel, sampleRows, separateEntries } from '@/lib/dictation-samples'
 
 /**
  * Ein aufbewahrtes Diktat: der ganze Text und je Karte Vorschlag der KI gegen
@@ -60,7 +60,7 @@ const change = (body: DictationSampleUpdate) =>
         class="rounded-md border bg-background p-3"
       >
         <h3 class="pb-1 text-xs font-medium text-muted-foreground">
-          {{ RESULT_LABELS[card.result] }}{{ card.duplicate ? ' (mögliches Duplikat)' : '' }}
+          {{ resultLabel(card) }}{{ card.duplicate ? ' (mögliches Duplikat)' : '' }}
         </h3>
         <div
           class="hidden gap-x-3 pb-1 text-xs text-muted-foreground sm:grid sm:grid-cols-[8rem_minmax(0,1fr)_minmax(0,1fr)]"
@@ -85,7 +85,10 @@ const change = (body: DictationSampleUpdate) =>
               class="whitespace-pre-line break-words"
               :class="row.changed ? 'font-medium' : 'text-muted-foreground max-sm:sr-only'"
             >
-              <span class="sm:sr-only">→ übernommen: </span>{{ row.adopted }}
+              <span class="sm:sr-only">→ übernommen: </span>{{ row.adopted
+              }}<span v-if="row.answered" class="font-normal text-muted-foreground">
+                · per Antwort</span
+              >
             </dd>
           </div>
         </dl>

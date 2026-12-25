@@ -22,24 +22,23 @@ export const DICTATION_ERROR_STATUS: Record<DictationErrorCode, number> = {
 }
 
 export const DICTATION_ERROR_MESSAGES: Record<DictationErrorCode, string> = {
-  DICTATION_DISABLED: 'Die Diktat-Erfassung ist nicht eingerichtet. Dein Text bleibt gespeichert.',
+  DICTATION_DISABLED: 'Das Aufteilen ist nicht eingerichtet. Dein Text bleibt gespeichert.',
   DICTATION_BUDGET_EXHAUSTED: 'Das KI-Guthaben ist aufgebraucht. Dein Text bleibt gespeichert.',
   DICTATION_UNAVAILABLE: 'Der Dienst ist gerade nicht erreichbar. Dein Text bleibt gespeichert.',
   DICTATION_TIMEOUT: 'Die KI hat nicht rechtzeitig geantwortet. Dein Text bleibt gespeichert.',
-  DICTATION_MISCONFIGURED:
-    'Die Diktat-Erfassung ist falsch eingerichtet. Dein Text bleibt gespeichert.',
+  DICTATION_MISCONFIGURED: 'Das Aufteilen ist falsch eingerichtet. Dein Text bleibt gespeichert.',
   // Ohne Zahl; mit Zahl über `dictationDailyLimitMessage(limit)`.
   DICTATION_DAILY_LIMIT:
-    'Das Tageslimit für Diktate ist erreicht. Dein Text bleibt gespeichert; ab morgen geht es wieder.',
-  DICTATION_BUSY: 'Ein Diktat wird gerade aufgeteilt, bitte kurz warten.',
+    'Das Tageslimit fürs Aufteilen ist erreicht. Dein Text bleibt gespeichert; ab morgen geht es wieder.',
+  DICTATION_BUSY: 'Ein Text wird gerade aufgeteilt, bitte kurz warten.',
   DICTATION_RESULT_EXPIRED: 'Ergebnis nicht mehr vorhanden.',
   DICTATION_UNPARSABLE: 'Konnte nicht automatisch aufgeteilt werden. Dein Text bleibt gespeichert.',
-  DICTATION_TOO_LONG: 'Bitte in zwei Diktate aufteilen.',
+  DICTATION_TOO_LONG: 'Bitte in zwei Texte aufteilen.',
 }
 
-/** «Heute wurden schon 50 Diktate aufgeteilt. …» */
+/** «Heute wurden schon 50 Texte aufgeteilt. …» */
 export function dictationDailyLimitMessage(limit: number): string {
-  return `Heute wurden schon ${limit} Diktate aufgeteilt. Dein Text bleibt gespeichert; ab morgen geht es wieder.`
+  return `Heute wurden schon ${limit} Texte aufgeteilt. Dein Text bleibt gespeichert; ab morgen geht es wieder.`
 }
 
 export function dictationError(code: DictationErrorCode, message?: string): HttpException {

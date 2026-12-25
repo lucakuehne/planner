@@ -360,6 +360,7 @@ describe('Aufbewahrte Diktate und ältere Stände', () => {
         adopted: toSampleDraft(adopted),
         duplicate: false,
         separate: [],
+        answered: [],
       },
       new Map(),
     )

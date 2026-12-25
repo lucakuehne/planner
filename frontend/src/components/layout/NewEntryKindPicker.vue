@@ -3,8 +3,8 @@ import { ref, watch } from 'vue'
 import { ENTRY_LABELS, entryTabId as tabId, kindForKey, type EntryTab } from '@/lib/new-entry'
 
 /**
- * Die Reiter von «Neu erfassen»: **Diktat · Manuell**
- * (`docs/spec-erfassen.md`, 5.2 und 20). Das Diktat steht zuerst und ist
+ * Die Reiter von «Erfassen»: **Sprechen · Manuell**
+ * (`docs/spec-erfassen.md`, 5.2 und 20). «Sprechen» steht zuerst und ist
  * die Vorgabe; «Manuell» führt zur Auswahl Termin · Aufgabe · Besorgung ·
  * Sendung (`ManualKindChooser`) und von dort ins Formular. Ohne
  * eingerichtetes Diktat (und ohne Text oder Karten) blendet die Oberfläche

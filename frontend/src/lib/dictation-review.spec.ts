@@ -4,7 +4,9 @@ import {
   EMPTY_CHANGE_VALUES,
   taskSnapshot,
   validateChangeDraft,
+  EMPTY_MODEL_ENTRY,
   type DictationChangeDraft,
+  type DictationEventDraft,
   type DictationUndoResultDto,
   type DictationChangeNoticeDraft,
   type DictationDraft,
@@ -28,11 +30,16 @@ import {
   applyParseFailure,
   applyParseResponse,
   applyTargetsResponse,
+  answerNotice,
   applyTemplateAnswer,
+  askName,
+  askOptionName,
+  asksOf,
   cardsFromParse,
   checkedCount,
   clearPendingCommit,
   commitBatches,
+  commitCount,
   commitNotice,
   commitRequestOf,
   emptyTally,
@@ -49,7 +56,14 @@ import {
   duplicatesRequestOf,
   errorAction,
   firstAttentionCard,
+  hasOpenQuestion,
+  changeHintTexts,
+  askedShopIndex,
+  DICTATION_KIND_LABELS,
+  hintText,
   isRed,
+  openNote,
+  openNoteText,
   orderBySection,
   pruneSections,
   returnToField,
@@ -515,21 +529,20 @@ describe('Prüfliste: Meldungen', () => {
   it('dictationErrorMessage kennt jeden Code und den Netzfehler', () => {
     expect(dictationErrorMessage(null, 50)).toBe('Kein Empfang. Dein Text bleibt gespeichert.')
     const expected: Record<(typeof DICTATION_ERROR_CODES)[number], string> = {
-      DICTATION_DISABLED:
-        'Die Diktat-Erfassung ist nicht eingerichtet. Dein Text bleibt gespeichert.',
+      DICTATION_DISABLED: 'Das Aufteilen ist nicht eingerichtet. Dein Text bleibt gespeichert.',
       DICTATION_BUDGET_EXHAUSTED: 'Das KI-Guthaben ist aufgebraucht. Dein Text bleibt gespeichert.',
       DICTATION_UNAVAILABLE:
         'Der Dienst ist gerade nicht erreichbar. Dein Text bleibt gespeichert.',
       DICTATION_TIMEOUT: 'Die KI hat nicht rechtzeitig geantwortet. Dein Text bleibt gespeichert.',
       DICTATION_MISCONFIGURED:
-        'Die Diktat-Erfassung ist falsch eingerichtet. Dein Text bleibt gespeichert.',
+        'Das Aufteilen ist falsch eingerichtet. Dein Text bleibt gespeichert.',
       DICTATION_DAILY_LIMIT:
-        'Heute wurden schon 50 Diktate aufgeteilt. Dein Text bleibt gespeichert; ab morgen geht es wieder.',
-      DICTATION_BUSY: 'Ein Diktat wird gerade aufgeteilt, bitte kurz warten.',
+        'Heute wurden schon 50 Texte aufgeteilt. Dein Text bleibt gespeichert; ab morgen geht es wieder.',
+      DICTATION_BUSY: 'Ein Text wird gerade aufgeteilt, bitte kurz warten.',
       DICTATION_RESULT_EXPIRED: 'Ergebnis nicht mehr vorhanden.',
       DICTATION_UNPARSABLE:
         'Konnte nicht automatisch aufgeteilt werden. Dein Text bleibt gespeichert.',
-      DICTATION_TOO_LONG: 'Bitte in zwei Diktate aufteilen.',
+      DICTATION_TOO_LONG: 'Bitte in zwei Texte aufteilen.',
     }
     for (const code of DICTATION_ERROR_CODES) {
       expect(dictationErrorMessage(code, 50)).toBe(expected[code])
@@ -814,7 +827,7 @@ describe.runIf(formatReady)('sectionHeading (braucht S1)', () => {
         { ...section, dictatedAt: '2026-11-30T10:00:00.000Z' },
         new Date('2026-12-02T10:00:00.000Z'),
       ),
-    ).toBe('Diktat von Mo 30.11., ‹morgen› = Di 01.12.')
+    ).toBe('Erfasst am Mo 30.11., ‹morgen› = Di 01.12.')
   })
 })
 
@@ -917,7 +930,7 @@ describe('Aufteilen: Fehler führen in die Warteschlange oder zurück ins Feld (
 
   it('zu alt für die Warteschlange: eigene Meldung, kein Knopf', () => {
     expect(dictationErrorMessage(DICTATION_QUEUE_EXPIRED, 50)).toBe(
-      'Dieses Diktat ist älter als 7 Tage und wurde nicht automatisch aufgeteilt. Zeitangaben wie ‹morgen› würden jetzt ab heute gerechnet. Bitte prüfe den Text und teile ihn neu auf.',
+      'Dieser Text ist älter als 7 Tage und wurde nicht automatisch aufgeteilt. Zeitangaben wie ‹morgen› würden jetzt ab heute gerechnet. Bitte prüfe den Text und teile ihn neu auf.',
     )
     expect(dictationErrorMessage(DICTATION_QUEUE_EXPIRED, 50)).not.toContain(
       String.fromCharCode(0xdf),
@@ -1443,5 +1456,155 @@ describe('targetDetails', () => {
       b: 'Schritt von «Umzug»',
       c: 'ohne Orte und Schritte',
     })
+  })
+})
+
+describe('Rückfragen in der Prüfliste', () => {
+  const ctx = { now: NOW, shops: [] }
+  /** Termin morgen ab 14:30, ohne Ende: rot, und die Karte fragt «Wie lange?». */
+  const event = (over: Partial<DictationEventDraft> = {}): DictationEventDraft => ({
+    kind: 'EVENT',
+    title: 'Zahnarzt',
+    fragment: '',
+    flags: [red],
+    hints: [],
+    duplicate: null,
+    description: null,
+    allDay: false,
+    date: '2026-12-03',
+    endDate: null,
+    startTime: '14:30',
+    endTime: null,
+    location: null,
+    placeId: null,
+    busy: true,
+    tagIds: [],
+    ...over,
+  })
+  const asking = (over: Partial<DictationCard> = {}) =>
+    card(event(), { modelEntry: { ...EMPTY_MODEL_ENTRY, kind: 'EVENT' }, ...over })
+  /** Rot ohne Frage: das Datum fehlt. */
+  const undated = (over: Partial<DictationCard> = {}) =>
+    card(event({ date: null, flags: [{ ...red, field: 'date', code: 'DATE_MISSING' }] }), over)
+
+  it('commitCount zählt nur, was wirklich hinausgeht; checkedCount zählt alle Haken', () => {
+    const cards = [
+      card(taskDraft()),
+      card(itemDraft(), { checked: false }),
+      card(taskDraft({ flags: [yellow] })),
+      asking(),
+      card(notice(), { checked: true }),
+    ]
+    expect(commitCount(record(cards))).toBe(2)
+    expect(checkedCount(cards)).toBe(3)
+    expect(commitCount(record([asking()]))).toBe(0)
+  })
+
+  it('commitCount: Ungewisse gehen auch rot nochmals hinaus, keine zählt doppelt', () => {
+    const cards = [card(taskDraft()), asking(), asking({ checked: false })]
+    const pendingCommit = cards.map((c) => c.entryId)
+    expect(commitCount(record(cards, { pendingCommit }))).toBe(2)
+  })
+
+  it('openNote: zuerst Fragen, dann Rotes, in Anzeigereihenfolge; sonst nichts', () => {
+    const [first, second, bad] = [asking(), asking(), undated()]
+    expect(openNote(record([card(taskDraft()), bad, first, second]), ctx)).toEqual({
+      kind: 'QUESTION',
+      count: 2,
+      entryId: first.entryId,
+    })
+    expect(openNote(record([card(taskDraft()), bad]), ctx)).toEqual({
+      kind: 'RED',
+      count: 1,
+      entryId: bad.entryId,
+    })
+    expect(openNote(record([card(taskDraft())]), ctx)).toBeNull()
+  })
+
+  it('openNote: ohne Haken und Ungewisse zählen nicht', () => {
+    const cards = [asking({ checked: false }), undated({ checked: false }), asking(), undated()]
+    const pendingCommit = cards.map((c) => c.entryId)
+    expect(openNote(record(cards, { pendingCommit }), ctx)).toBeNull()
+    expect(asksOf(cards[2]!, pendingCommit, ctx)).toEqual([])
+    expect(hasOpenQuestion(asksOf(cards[2]!, [], ctx))).toBe(true)
+    expect(hasOpenQuestion(asksOf(cards[0]!, [], ctx))).toBe(false)
+  })
+
+  it('openNoteText', () => {
+    const text = (kind: 'QUESTION' | 'RED', count: number) =>
+      openNoteText({ kind, count, entryId: 'x' })
+    expect([text('QUESTION', 1), text('QUESTION', 3)]).toEqual(['1 Frage offen', '3 Fragen offen'])
+    expect([text('RED', 1), text('RED', 2)]).toEqual([
+      '1 Karte unvollständig',
+      '2 Karten unvollständig',
+    ])
+  })
+
+  it('Namen für Vorleser', () => {
+    expect(askName('Zahnarzt', { text: 'Wie lange?' })).toBe('Zahnarzt: Wie lange?')
+    expect(askName('', { text: 'Was ist das?' })).toBe('Karte: Was ist das?')
+    expect(['30', '60', '90', '120'].map((value) => askOptionName({ id: 'END' }, value))).toEqual([
+      '30 Minuten',
+      '1 Stunde',
+      '1½ Stunden',
+      '2 Stunden',
+    ])
+    expect(askOptionName({ id: 'TIME' }, '20:00')).toBeUndefined()
+    const [ask] = asksOf(asking(), [], ctx)
+    expect(answerNotice('Zahnarzt', ask!, '60')).toBe('Zahnarzt: Wie lange? 1 h.')
+    // Ein Datum endet schon mit einem Punkt.
+    const days = {
+      ...ask!,
+      text: 'Tag',
+      options: [{ value: 'x', label: 'Fr 04.12.', selected: true }],
+    }
+    expect(answerNotice('Znacht', days, 'x')).toBe('Znacht: Tag Fr 04.12.')
+  })
+
+  it('Änderungskarte: Was gelöscht oder erledigt wird, verspricht keine Wiederholung', () => {
+    const hints = [
+      { code: 'RECURRENCE' as const, detail: 'jeden Montag' },
+      { code: 'TASK_TIME' as const, detail: null },
+    ]
+    expect(changeHintTexts({ op: 'UPDATE', hints }, 'EVENT')).toHaveLength(2)
+    expect(changeHintTexts({ op: null, hints }, 'EVENT')).toHaveLength(2)
+    for (const op of ['DELETE', 'DONE'] as const) {
+      expect(changeHintTexts({ op, hints }, 'EVENT')).toEqual(['Uhrzeit im Kalender einplanen'])
+    }
+  })
+
+  it('«andere» führt bei mehreren Orten zum gefragten Ort', () => {
+    const match = (shopId: string) => ({ kind: 'MATCH' as const, shopId })
+    const unclear = { kind: 'AMBIGUOUS' as const, query: 'Coo', shopIds: ['b', 'c'] }
+    const index = (shops: DictationItemDraft['shops'], chosen?: string) =>
+      askedShopIndex({
+        draft: { kind: 'ITEM', shops } as DictationItemDraft,
+        ...(chosen
+          ? { answers: [{ id: 'SHOP', field: 'shops', value: chosen, options: [], set: {} }] }
+          : {}),
+      })
+    expect(index([match('a'), unclear])).toBe(1)
+    expect(index([match('a'), match('b')], 'b')).toBe(1)
+    expect(index([match('a'), match('b')])).toBe(0)
+    expect(index([])).toBe(0)
+  })
+
+  it('dieselbe Art heisst überall gleich', () => {
+    expect(DICTATION_KIND_LABELS.ITEM).toBe('Besorgung')
+  })
+
+  it('hintText: Wiederholung nur bei Aufgabe und Termin mit Zusatz', () => {
+    const hint = { code: 'RECURRENCE' as const, detail: 'jeden Montag' }
+    const long =
+      'Wiederholung wird nicht eingerichtet (jeden Montag). Nach dem Übernehmen im Eintrag möglich.'
+    const short = 'Wiederholung wird nicht eingerichtet (jeden Montag)'
+    expect(hintText(hint, 'EVENT')).toBe(long)
+    expect(hintText(hint, 'TASK')).toBe(long)
+    expect(hintText(hint, 'ITEM')).toBe(short)
+    expect(hintText(hint, 'SHIPMENT')).toBe(short)
+    expect(hintText(hint, null)).toBe(short)
+    expect(hintText({ code: 'TASK_TIME', detail: null }, 'TASK')).toBe(
+      'Uhrzeit im Kalender einplanen',
+    )
   })
 })

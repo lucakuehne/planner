@@ -199,7 +199,8 @@ export function validateDraft(draft: DictationDraft, shops?: ShopIds): Dictation
   return { ...draft, flags }
 }
 
-function resolveRef(
+/** Einen Ortsbezug gegen die heutigen Orte: Neues und Mehrdeutiges, das inzwischen eindeutig ist. */
+export function resolveShopRef(
   ref: DictationShopRef,
   shops: ReadonlyArray<{ id: string; name: string }>,
 ): DictationShopRef {
@@ -251,7 +252,7 @@ export function recheckDraft(draft: DictationDraft, ctx: DictationRecheckContext
       next = {
         ...next,
         tagIds: next.tagIds.filter((id) => ctx.tagIds.includes(id)),
-        places: next.places.map((ref) => resolveRef(ref, ctx.shops)),
+        places: next.places.map((ref) => resolveShopRef(ref, ctx.shops)),
       }
       break
     case 'EVENT':
@@ -262,13 +263,13 @@ export function recheckDraft(draft: DictationDraft, ctx: DictationRecheckContext
       }
       break
     case 'ITEM':
-      next = { ...next, shops: next.shops.map((ref) => resolveRef(ref, ctx.shops)) }
+      next = { ...next, shops: next.shops.map((ref) => resolveShopRef(ref, ctx.shops)) }
       break
     case 'SHIPMENT':
       next = {
         ...next,
-        merchant: next.merchant && resolveRef(next.merchant, ctx.shops),
-        pickupPlace: next.pickupPlace && resolveRef(next.pickupPlace, ctx.shops),
+        merchant: next.merchant && resolveShopRef(next.merchant, ctx.shops),
+        pickupPlace: next.pickupPlace && resolveShopRef(next.pickupPlace, ctx.shops),
       }
       break
   }

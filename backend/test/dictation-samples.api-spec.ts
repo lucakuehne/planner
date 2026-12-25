@@ -173,6 +173,32 @@ describe('Speichern', () => {
     expect(JSON.stringify(detail.cards)).not.toContain('gelöschter Ort')
   })
 
+  it('Antworten auf Rückfragen zählen als unverändert; ohne Angabe wie bisher', async () => {
+    const { text } = messreiheCase(SHORT)
+    for (const answered of [['quantity'], undefined]) {
+      const parsed = await split(luca)
+      const body = sampleBody(
+        parsed,
+        text,
+        {},
+        (draft) => ({ ...draft, quantity: '3 Säcke' }) as DictationDraft,
+      )
+      const cards = body.cards.map((card) => ({ ...card, answered }))
+      expect(await ok(luca.client.post(PATH, { ...body, cards }))).toEqual({ stored: true })
+    }
+    const { items } = await ok(luca.client.get(PATH))
+    expect(items).toMatchObject([
+      { kept: 0, edited: 1 },
+      { kept: 1, edited: 0 },
+    ])
+    const [old, marked] = await Promise.all(
+      items.map((item: { id: string }) => ok(luca.client.get(`${PATH}/${item.id}`))),
+    )
+    expect(marked.cards[0]).toMatchObject({ result: 'KEPT' })
+    expect(marked.cards[0].changes).toMatchObject([{ field: 'quantity', answered: true }])
+    expect(old.cards[0].changes[0]).not.toHaveProperty('answered')
+  })
+
   it('Schalter aus: der Server speichert nichts, ausser es ist ausdrücklich gemeldet', async () => {
     await ok(luca.client.patch('/settings', { dictationSamplesEnabled: false }))
     const parsed = await split(luca)

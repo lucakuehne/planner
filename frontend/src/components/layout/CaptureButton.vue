@@ -6,7 +6,7 @@ import { openFromDefaults } from '@/composables/useNewEntry'
 /**
  * Der runde Knopf unten rechts auf dem Handy (unter `md`;
  * `docs/spec-erfassen.md`, 3.2 und 12): führt auf die Seite «Neu erfassen».
- * Sie beginnt immer mit dem Diktat (die Formulare stehen unter «Manuell»);
+ * Sie beginnt immer mit «Sprechen» (die Formulare stehen unter «Manuell»);
  * den Kontext (Tag-Filter, Kalenderanker) meldet die Ansicht an
  * (`NewEntryButton`). Der Tipp öffnet synchron, damit der
  * Fokus-Stellvertreter die Tastatur auf iOS öffnen kann.
@@ -22,9 +22,7 @@ const dictation = injectDictation()
   <button
     type="button"
     class="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-30 flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg md:hidden"
-    :aria-label="
-      dictation.hasCards.value ? 'Neu erfassen, Diktat bereit zur Prüfung' : 'Neu erfassen'
-    "
+    :aria-label="dictation.hasCards.value ? 'Erfassen, Prüfliste wartet' : 'Erfassen'"
     data-testid="capture-button"
     @click="openFromDefaults"
   >

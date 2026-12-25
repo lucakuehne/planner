@@ -311,7 +311,9 @@ describe('Antwort sagen (Paket V2)', () => {
   it('Meldungen: ohne Empfang, Eintrag weg, Tageslimit', () => {
     expect(voiceAnswerError(null)).toBe('Kein Empfang. Später nochmals versuchen.')
     expect(voiceAnswerError('TARGET_GONE')).toBe('Den Eintrag gibt es nicht mehr.')
-    expect(voiceAnswerError('DICTATION_DAILY_LIMIT')).toContain('Tageslimit')
+    expect(voiceAnswerError('DICTATION_DAILY_LIMIT')).toContain('Tageslimit fürs Aufteilen')
+    expect(voiceAnswerError('DICTATION_DISABLED')).toBe('Das Aufteilen ist nicht eingerichtet.')
+    expect(voiceAnswerError('DICTATION_BUSY')).toContain('Ein Text wird gerade aufgeteilt')
   })
 
   it('dieselbe parseId nur, solange der Aufruf noch laufen kann', () => {

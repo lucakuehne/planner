@@ -298,7 +298,7 @@ describe('Neu erfassen', () => {
   it('hat eine eigene Seite ohne Bodenleiste', () => {
     const ziel = router.resolve('/erfassen?art=diktat')
     expect(ziel.name).toBe('erfassen')
-    expect(ziel.meta.title).toBe('Neu erfassen')
+    expect(ziel.meta.title).toBe('Erfassen')
     expect(ziel.meta.vollseite).toBe(true)
     expect(ziel.meta.public).toBeFalsy()
     expect(ziel.query.art).toBe('diktat')

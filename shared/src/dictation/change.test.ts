@@ -15,6 +15,7 @@ import {
   changeToRequest,
   chooseTarget,
   editChangeValues,
+  isRedChange,
   materializeShift,
   recheckChange,
   revertRequest,
@@ -686,5 +687,68 @@ describe('stattdessen neu anlegen', () => {
     ) as DictationChangeDraft
     expect(d).toMatchObject({ targetState: 'FOUND', targetId: 'e1' })
     expect(d.flags.filter((f) => f.level === 'INVALID')).toEqual([])
+  })
+})
+
+describe('ganztägig bekommt eine Uhrzeit', () => {
+  const draft = (over: Partial<DictationChangeDraft> = {}) =>
+    validateChangeDraft(
+      {
+        ...changeDraftFromModel(
+          modelEntry({ kind: 'CHANGE', changeOp: 'UPDATE', targetTitle: 'Ferien' }),
+          { today: HEUTE, shops: SHOPS },
+          '',
+        ),
+        candidates: [
+          { entityKind: 'EVENT', entityId: 'x', label: 'Termin Ferien', score: 1, before: ferien },
+        ],
+        targetState: 'FOUND',
+        targetId: 'x',
+        changes: ch({ startTime: '14:00' }),
+        ...over,
+      },
+      { today: HEUTE },
+    )
+
+  it('ohne Ende: rot «Ende fehlt», nie eine Stunde angenommen', () => {
+    const applied = applyChange(ferien, 'UPDATE', ch({ startTime: '14:00' }))
+    expect(applied.after).toMatchObject({
+      allDay: false,
+      date: '2026-12-05',
+      endDate: null,
+      startTime: '14:00',
+      endTime: null,
+    })
+    expect(codes(applied.flags)).toEqual(['endTime END_MISSING'])
+    expect(changeSummary(ferien, 'UPDATE', applied, HEUTE)).toEqual([
+      { label: null, from: 'Sa 05.12. – So 06.12.', to: 'Sa 05.12., ab 14:00' },
+    ])
+    expect(changeToRequest(ferien, 'UPDATE', ch({ startTime: '14:00' }))).toEqual({
+      ok: false,
+      issues: [{ path: 'endTime', message: 'Ende fehlt' }],
+    })
+    expect(isRedChange(draft())).toBe(true)
+  })
+
+  it('mit Ende oder Dauer bereit', () => {
+    for (const end of [{ endTime: '15:30' }, { durationMinutes: 90 }]) {
+      const ready = draft({ changes: ch({ startTime: '14:00', ...end }) })
+      expect(ready.flags).toEqual([])
+      expect(isRedChange(ready)).toBe(false)
+    }
+  })
+
+  it('ein älterer Entwurf mit «eine Stunde angenommen» verliert die Marke', () => {
+    const old = draft({
+      flags: [
+        {
+          field: 'endTime',
+          level: 'UNSURE',
+          code: 'RECALCULATED',
+          detail: 'eine Stunde angenommen',
+        },
+      ],
+    })
+    expect(codes(old.flags)).toEqual(['endTime END_MISSING'])
   })
 })

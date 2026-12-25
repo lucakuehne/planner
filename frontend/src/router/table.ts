@@ -145,7 +145,7 @@ export const routes: RouteRecordRaw[] = [
         path: 'erfassen',
         name: 'erfassen',
         component: () => import('@/views/CaptureView.vue'),
-        meta: { title: 'Neu erfassen', vollseite: true },
+        meta: { title: 'Erfassen', vollseite: true },
       },
       // «Vervollständigen» als eigene Seite (Handy; Entwurf Orte, 7.8).
       {

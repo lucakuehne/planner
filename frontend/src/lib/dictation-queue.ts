@@ -306,7 +306,7 @@ export function queuedStatusText(section: DictationSection, context: { online: b
     return 'Der Dienst ist gerade nicht erreichbar. Es wird automatisch nochmals versucht.'
   }
   if (error?.code === 'DICTATION_BUSY') {
-    return 'Ein anderes Diktat wird gerade aufgeteilt. Deins folgt automatisch.'
+    return 'Ein anderer Text wird gerade aufgeteilt. Deiner folgt automatisch.'
   }
   return 'Wird gleich aufgeteilt …'
 }
@@ -321,11 +321,11 @@ export function queueOutcomeNotice(
 ): { title: string; body: string; action: 'REVIEW' | 'SHOW' } | null {
   if (outcome.kind !== 'LEFT_QUEUE' || !outcome.after) return null
   if (outcome.after.state === 'REVIEW') {
-    return { title: 'Diktat aufgeteilt', body: 'Bereit zur Prüfung.', action: 'REVIEW' }
+    return { title: 'Text aufgeteilt', body: 'Bereit zur Prüfung.', action: 'REVIEW' }
   }
   if (outcome.after.state === 'DRAFT' && outcome.after.lastError) {
     return {
-      title: 'Diktat nicht aufgeteilt',
+      title: 'Text nicht aufgeteilt',
       body: outcome.after.lastError.message,
       action: 'SHOW',
     }

@@ -91,6 +91,11 @@ export const dictationSampleWireCardSchema = z.object({
    * Einträge übernommen hat (die KI hat sie zu Unrecht zusammengefasst).
    */
   separate: z.array(dictationSampleDraftSchema).max(DICTATION_STEPS_WIRE_MAX).default([]),
+  /**
+   * Felder, deren übernommener Wert aus einer Rückfrage der Karte stammt
+   * (`answeredFields`): keine Korrektur an der KI. Ältere Geräte schicken es nicht.
+   */
+  answered: z.array(z.string()).default([]).catch([]),
 })
 export type DictationSampleWireCard = z.infer<typeof dictationSampleWireCardSchema>
 
@@ -141,12 +146,17 @@ export const dictationSampleCardSchema = z.object({
   entryId: z.string(),
   result: z.enum(DICTATION_SAMPLE_RESULTS),
   duplicate: z.boolean(),
-  /** Nur bei EDITED: Feld, Vorschlag der KI, übernommener Wert. `kind` = andere Art. */
+  /**
+   * Feld, Vorschlag der KI, übernommener Wert; `kind` = andere Art. Bei KEPT
+   * nur Beantwortetes.
+   */
   changes: z.array(
     z.object({
       field: z.string(),
       before: dictationSampleValueSchema,
       after: dictationSampleValueSchema,
+      /** Antwort auf eine Rückfrage, keine Korrektur. Fehlt bei älteren Proben. */
+      answered: z.boolean().optional(),
     }),
   ),
   proposed: dictationSampleSideSchema,

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
   DICTATION_FLAG_TEXTS,
-  DICTATION_HINT_TEXTS,
   canRestoreChange,
   formatDictationDay,
   type DictationExistingDuplicate,
@@ -12,13 +11,14 @@ import {
   type ShopDto,
   type TagDto,
 } from '@planner/shared'
-import { Check, Copy, Info, ListPlus, X } from 'lucide-vue-next'
+import { Check, CircleHelp, Copy, Info, ListPlus, X } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import Button from '@/components/ui/Button.vue'
+import { useCardAsks } from '@/composables/useCardAsks'
 import { injectDictation } from '@/composables/useDictation'
 import { formatDuration } from '@/composables/useFormat'
 import type { DictationCard } from '@/lib/dictation-drafts'
-import { DICTATION_KIND_LABELS, isRed } from '@/lib/dictation-review'
+import { DICTATION_KIND_LABELS, hintText, isCommittableKind } from '@/lib/dictation-review'
 import { addableTarget } from '@/lib/dictation-steps'
 import { TAGS_ENABLED } from '@/lib/features'
 import DictationCardEditor from './DictationCardEditor.vue'
@@ -26,6 +26,7 @@ import DictationChangeCard from './DictationChangeCard.vue'
 import DictationStepLines from './DictationStepLines.vue'
 import DictationTemplateChoice from './DictationTemplateChoice.vue'
 import DictationKindPicker, { KIND_ICONS } from './DictationKindPicker.vue'
+import DictationQuestionRow from './DictationQuestionRow.vue'
 
 /**
  * Eine Karte der Prüfliste.
@@ -34,6 +35,8 @@ import DictationKindPicker, { KIND_ICONS } from './DictationKindPicker.vue'
  * der Titel, rechts der Haken mit grosser Trefferfläche. Zeile 2: die
  * erkannten Felder als Marken; unsichere gelb mit
  * «?», ungültige rot mit «!» (nie nur Farbe), ein Tipp zeigt den Grund.
+ * Darunter Rückfragen mit Antwortknöpfen (`useCardAsks`); was sie fragen,
+ * steht nicht nochmals als Marke da.
  * Dann die Schritte, oder bei einer Aufgabe ohne Schritte die passende Vorlage.
  * Darunter grau: mögliches Duplikat, Hinweise, «kommt wieder auf die Liste»,
  * die geplante Abhol- bzw. Abgabe-Aufgabe; eingeklappt Satzteil und Gründe.
@@ -57,6 +60,8 @@ const emit = defineEmits<{
   /** Zweites Argument (nur Änderungskarten): eigene Überschrift der Vorschau. */
   showDuplicate: [DictationExistingDuplicate, string?]
   jumpTo: [string]
+  /** Eine Rückfrage wurde beantwortet: der Satz für Vorleser. */
+  answered: [string]
 }>()
 
 const dictation = injectDictation()
@@ -64,6 +69,20 @@ const pickerOpen = ref(false)
 const activeChip = ref<string | null>(null)
 
 const draft = computed(() => props.card.draft)
+
+const root = ref<HTMLElement | null>(null)
+const asks = useCardAsks({
+  card: () => props.card,
+  title: () => props.card.draft.title,
+  shops: () => props.shops,
+  open: () => props.open,
+  root,
+  toggleOpen: () => emit('toggleOpen'),
+  answered: (text) => emit('answered', text),
+})
+const rows = asks.rows
+/** «Was ist das?» steht da und ersetzt den Knopf «Art wählen». */
+const asksKind = computed(() => rows.value.some((ask) => ask.id === 'KIND'))
 /** «Als eigene Aufgaben» zurücknehmen: der Titel der ursprünglichen Aufgabe. */
 const rejoinTitle = computed(() =>
   props.card.splitFrom ? dictation.rejoinOffer(props.card.entryId) : null,
@@ -320,6 +339,7 @@ const chips = computed<Chip[]>(() => {
   const list = valueChips()
   const extra = new Map<DictationFlagField, Chip>()
   for (const flag of visibleFlags(d.flags)) {
+    if (asks.covered(flag)) continue
     const target = list.find((chip) => chip.fields.includes(flag.field))
     if (target) {
       target.flags.push(flag)
@@ -361,10 +381,12 @@ const allReasons = computed(() =>
   draft.value.kind === 'CHANGE_NOTICE' ? [] : visibleFlags(draft.value.flags).map(reasonOf),
 )
 
-const red = computed(() => isRed(draft.value))
+/** Der erste rote Grund, den nicht schon eine Rückfrage nennt. */
 const firstRedReason = computed(() => {
   if (draft.value.kind === 'CHANGE_NOTICE') return null
-  const flag = draft.value.flags.find((candidate) => candidate.level !== 'UNSURE')
+  const flag = draft.value.flags.find(
+    (candidate) => candidate.level !== 'UNSURE' && !asks.covered(candidate),
+  )
   return flag ? reasonOf(flag) : null
 })
 
@@ -372,11 +394,8 @@ const firstRedReason = computed(() => {
 const hints = computed(() => {
   const d = draft.value
   if (d.kind === 'CHANGE_NOTICE') return []
-  const lines = d.hints.map((hint) =>
-    hint.detail
-      ? `${DICTATION_HINT_TEXTS[hint.code]} (${hint.detail})`
-      : DICTATION_HINT_TEXTS[hint.code],
-  )
+  const kind = isCommittableKind(d.kind) ? d.kind : null
+  const lines = d.hints.map((hint) => hintText(hint, kind))
   if (d.kind === 'ITEM' && d.relist) lines.push('kommt wieder auf die Liste')
   if (d.kind === 'SHIPMENT' && d.planTask) {
     lines.push(d.shipmentType === 'READY' ? 'legt Abhol-Aufgabe an' : 'legt Abgabe-Aufgabe an')
@@ -429,7 +448,7 @@ function chipClass(chip: Chip): string {
   >
     <Info class="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
     <div class="min-w-0 flex-1 space-y-1 text-sm">
-      <p>Ältere Hinweiskarte: bitte das Diktat neu aufteilen oder im Planer ändern.</p>
+      <p>Ältere Hinweiskarte: bitte den Text neu aufteilen oder im Planer ändern.</p>
       <p class="font-medium">{{ draft.title }}</p>
       <p v-if="draft.fragment" class="text-muted-foreground">‹{{ draft.fragment }}›</p>
     </div>
@@ -451,21 +470,30 @@ function chipClass(chip: Chip): string {
     :open="open"
     @toggle-open="emit('toggleOpen')"
     @show-duplicate="(duplicate, heading) => emit('showDuplicate', duplicate, heading)"
+    @answered="emit('answered', $event)"
   />
 
   <article
     v-else
     :id="`dictation-card-${card.entryId}`"
+    ref="root"
     class="scroll-mt-4 space-y-2 rounded-lg border bg-card p-3"
     :class="[
-      (card.checked && red) || card.lastError ? 'border-destructive/60' : '',
+      (card.checked && firstRedReason) || card.lastError ? 'border-destructive/60' : '',
       card.lostCheck ? 'border-warning' : '',
     ]"
   >
     <!-- Zeile 1: Art, Titel, Haken -->
     <div class="flex items-start gap-2">
+      <span
+        v-if="asksKind"
+        class="flex size-11 shrink-0 items-center justify-center rounded-md border text-muted-foreground"
+        aria-hidden="true"
+      >
+        <CircleHelp class="size-5" />
+      </span>
       <button
-        v-if="draft.kind === 'UNTYPED'"
+        v-else-if="draft.kind === 'UNTYPED'"
         type="button"
         class="flex min-h-11 shrink-0 items-center gap-1 rounded-md border border-destructive/60 bg-destructive/10 px-2 text-sm font-medium text-destructive"
         :aria-expanded="pickerOpen"
@@ -516,7 +544,7 @@ function chipClass(chip: Chip): string {
       </button>
     </div>
 
-    <DictationKindPicker v-if="pickerOpen" :current="draft.kind" @pick="pick" />
+    <DictationKindPicker v-if="pickerOpen && !asksKind" :current="draft.kind" @pick="pick" />
 
     <!-- Zeile 2: Marken -->
     <ul v-if="chips.length > 0" class="flex flex-wrap gap-1.5" aria-label="Erkannt">
@@ -555,6 +583,16 @@ function chipClass(chip: Chip): string {
       </li>
     </ul>
     <p v-if="activeReasons" class="text-xs" role="status">{{ activeReasons }}</p>
+
+    <DictationQuestionRow
+      v-for="ask in rows"
+      :key="ask.id"
+      :ask="ask"
+      :card-title="draft.title"
+      :disabled="asks.disabled.value"
+      @answer="asks.answer(ask, $event)"
+      @other="asks.other(ask)"
+    />
 
     <!--
       Schritte; aufgeklappt zeigt sie der Editor. Ein Tipp öffnet die Karte wie
@@ -637,7 +675,7 @@ function chipClass(chip: Chip): string {
     <p v-if="card.lastError" class="text-sm text-destructive" role="alert">
       Nicht gespeichert: {{ card.lastError.message }}
     </p>
-    <p v-else-if="card.checked && red && firstRedReason" class="text-sm text-destructive">
+    <p v-else-if="card.checked && firstRedReason" class="text-sm text-destructive">
       Wird nicht übernommen: {{ firstRedReason }}
     </p>
 

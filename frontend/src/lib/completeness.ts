@@ -422,14 +422,14 @@ export function voiceAnswerError(code: string | null): string {
     case 'TARGET_GONE':
       return 'Den Eintrag gibt es nicht mehr.'
     case 'DICTATION_DAILY_LIMIT':
-      return 'Das Tageslimit für Diktate ist erreicht. Bitte die Knöpfe nutzen.'
+      return 'Das Tageslimit fürs Aufteilen ist erreicht. Bitte die Knöpfe nutzen.'
     case 'DICTATION_DISABLED':
     case 'DICTATION_MISCONFIGURED':
-      return 'Die Diktat-Erfassung ist nicht eingerichtet.'
+      return 'Das Aufteilen ist nicht eingerichtet.'
     case 'DICTATION_BUDGET_EXHAUSTED':
       return 'Das KI-Guthaben ist aufgebraucht.'
     case 'DICTATION_BUSY':
-      return 'Ein Diktat wird gerade aufgeteilt, bitte kurz warten.'
+      return 'Ein Text wird gerade aufgeteilt, bitte kurz warten.'
     case 'DICTATION_TOO_LONG':
       return 'Bitte kürzer sagen.'
     default:

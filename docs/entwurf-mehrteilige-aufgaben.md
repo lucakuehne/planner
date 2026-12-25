@@ -441,7 +441,7 @@ Der Nutzer hat das am 24.12.2026 ausdrücklich aufgehoben (Entscheid 6, Abschnit
 
 ### 9.1 Schalter (standardmässig ein)
 
-- Einstellungen → Diktat: Schalter **«Diktate zum Verbessern aufbewahren»**, Standard **ein**
+- Einstellungen → Erfassen: Schalter **«Diktate zum Verbessern aufbewahren»**, Standard **ein**
   (Entscheid vom 24.12.2026), je Person abschaltbar, mit Hinweistext, was gespeichert wird und wie
   lange. Aufbewahrt wird ab dem Ausrollen von P0; frühere Diktate gibt es nicht.
 - Zusätzlich in der Prüfliste (Menü «…») der Knopf **«Schlecht erkannt – aufbewahren»** für genau
@@ -476,7 +476,7 @@ Der Nutzer hat das am 24.12.2026 ausdrücklich aufgehoben (Entscheid 6, Abschnit
 
 ### 9.4 Ansicht
 
-- Einstellungen → Diktat → **«Aufbewahrte Diktate»**:
+- Einstellungen → Erfassen → **«Aufbewahrte Diktate»**:
   - Liste mit Datum, Textanfang (60 Zeichen) und Kennzeichen («2 bearbeitet, 1 verworfen»).
   - Detail: Volltext, daneben bzw. darunter (Handy) Modell gegen Übernommen je Karte.
   - Aktionen: «Löschen», «Behalten», «Als Messfall markieren», oben «Alle löschen».

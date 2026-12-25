@@ -19,7 +19,7 @@ import {
  * `docs/entwurf-orte-reihenfolge-nachfragen.md`, 10.3): Alles Gesagte betrifft
  * **einen** festen, bestehenden Eintrag. Aus der Antwort der KI wird höchstens
  * eine Änderungskarte für genau diesen Eintrag; alles andere fällt weg und
- * wird gezählt («Der Rest bitte über Diktat»).
+ * wird gezählt («Der Rest bitte über ‹Erfassen›»).
  *
  * Rein gerechnet, damit Server und Tests dieselbe Regel nutzen.
  */

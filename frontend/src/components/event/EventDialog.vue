@@ -598,7 +598,9 @@ async function save(scope: SeriesEditScope): Promise<void> {
         :class="embedded ? 'justify-end' : 'justify-between'"
       >
         <h2 v-if="!embedded" :id="headingId" class="text-lg font-semibold">
-          {{ draftMode ? 'Termin aus dem Diktat' : isEdit ? 'Termin bearbeiten' : 'Neuer Termin' }}
+          {{
+            draftMode ? 'Termin aus der Prüfliste' : isEdit ? 'Termin bearbeiten' : 'Neuer Termin'
+          }}
         </h2>
         <p
           v-if="draftMode && dictationDraft?.fragment"

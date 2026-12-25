@@ -221,7 +221,7 @@ function showMore(): void {
     >
       <ShoppingBasket class="size-8" aria-hidden="true" />
       <p class="text-sm">Nichts zu besorgen.</p>
-      <p class="text-xs">Mit «+ Neu» diktieren, was fehlt, oder unter «Manuell» eintragen.</p>
+      <p class="text-xs">Mit «+ Neu» sagen, was fehlt, oder unter «Manuell» eintragen.</p>
     </div>
 
     <section

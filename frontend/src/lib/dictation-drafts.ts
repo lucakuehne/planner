@@ -5,6 +5,7 @@ import {
   dictationShopRefSchema,
   storedDictationDraftSchema,
   storedModelEntrySchema,
+  type DictationAnswer,
   type DictationEntityKind,
   type DictationKindHistory,
   type DictationReviewCard,
@@ -78,6 +79,8 @@ export interface DictationCard extends DictationReviewCard, DictationKindHistory
   lastError: { message: string; path: string | null } | null
   /** «Als eigene Aufgaben»: aus einer Unteraufgabe dieser Karte (`entryId`) entstanden. */
   splitFrom?: string
+  /** Antworten auf Rückfragen der Karte (`answerCard`). Ob eine noch gilt, sagt der Stand. */
+  answers?: DictationAnswer[]
 }
 
 /** Ein «Als eigene Aufgaben», solange es sich zurücknehmen lässt. */
@@ -217,6 +220,20 @@ const cardSchema = z.object({
   lostCheck: z.boolean(),
   lastError: z.object({ message: z.string(), path: z.string().nullable() }).nullable(),
   splitFrom: z.string().optional(),
+  // Ältere Fassungen kennen das Feld nicht und lassen es weg; Unlesbares kostet
+  // nur die hervorgehobene Antwort, nie die Karte.
+  answers: z
+    .array(
+      z.object({
+        id: z.string(),
+        field: z.string(),
+        value: z.string(),
+        options: z.array(z.string()),
+        set: z.record(z.string(), z.unknown()),
+      }),
+    )
+    .optional()
+    .catch(undefined),
 })
 
 const splitSchema = z.object({ original: cardSchema, added: z.array(z.string()) })

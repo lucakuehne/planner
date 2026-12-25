@@ -46,9 +46,7 @@ function open(): void {
   <Button
     size="sm"
     class="relative max-md:hidden"
-    :aria-label="
-      dictation.hasCards.value ? 'Neu erfassen, Diktat bereit zur Prüfung' : 'Neu erfassen'
-    "
+    :aria-label="dictation.hasCards.value ? 'Neu erfassen, Prüfliste wartet' : 'Neu erfassen'"
     aria-haspopup="dialog"
     title="Neu erfassen"
     data-testid="new-entry"
